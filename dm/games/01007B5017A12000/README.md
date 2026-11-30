@@ -19,5 +19,9 @@ profile tables, not a completed full RomFS scan. Keep archives and binary
 outputs outside the repository. See [the new-game guide](../../../peanuts/docs/NEW-GAME.md)
 for private pack and test app preparation.
 
-No Peanuts device boot, driver comparison, companion or performance verification
-has been recorded for this profile. It is not in the release list.
+## Android validation
+
+On a KONKR Pocket FIT Elite, the tester built the game pack on-device in the
+Peanuts test app and confirmed that Sifu `v393216` (display version `0.1`) runs.
+In-game DLC access and a system-driver versus Turnip comparison were not
+verified. The profile remains experimental and is not in the release list.
