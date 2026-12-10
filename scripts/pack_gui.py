@@ -4,7 +4,7 @@
 # the arguments the window shows, so the command line and the window make the same pack.
 # Start it with scripts/bananative.command (macOS) or scripts/bananative.bat (Windows), which find or make the environment it needs (android/environment.yml).
 # Usage: <env python> scripts/pack_gui.py [<game folder | .nup file>]   (exit 1 when Tk is missing)
-import os, queue, re, signal, subprocess, sys, threading, time
+import os, queue, re, signal, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from typing import Any   # PEANUTS(upstream-candidate): Popen keyword values have heterogeneous platform-specific types.
 REPO = Path(__file__).resolve().parents[1]
@@ -39,6 +39,7 @@ def inspect(path):
 class App:
     def __init__(self, root, initial=None):
         self.root, self.proc, self.q, self.info, self.t0 = root, None, queue.Queue(), None, 0.0
+        self.mode = 'pack'
         root.title('Peanuts Native: prepare a game'); root.minsize(760, 560)
         f = ttk.Frame(root, padding=10); f.pack(fill='both', expand=True)
         f.columnconfigure(1, weight=1)
@@ -71,6 +72,15 @@ class App:
 
         t = ttk.LabelFrame(f, text='Tools', padding=8); t.grid(row=3, column=0, columnspan=3, sticky='ew', pady=8)
         self.tools = ttk.Label(t, text='checking…', justify='left'); self.tools.pack(anchor='w')
+        if WINDOWS:
+            windows_tools = ttk.Frame(t)
+            windows_tools.pack(anchor='w', pady=(6, 0))
+            self.test_b = ttk.Button(windows_tools, text='Test Windows ARM64 and D3D12',
+                                     command=lambda: self.start_windows('self-test'))
+            self.test_b.pack(side='left')
+            self.preview_b = ttk.Button(windows_tools, text='Preview D3D12',
+                                        command=lambda: self.start_windows('preview'))
+            self.preview_b.pack(side='left', padx=(6, 0))
 
         r = ttk.Frame(f); r.grid(row=4, column=0, columnspan=3, sticky='ew')
         r.columnconfigure(1, weight=1)
@@ -116,6 +126,9 @@ class App:
     def update_go(self):
         ok = bool(self.info and self.info[1]) and self.proc is None
         self.go.configure(state='normal' if ok else 'disabled')
+        if WINDOWS:
+            for button in (self.test_b, self.preview_b):
+                button.configure(state='normal' if self.proc is None else 'disabled')
 
     # running
     def command(self):
@@ -129,14 +142,29 @@ class App:
 
     def start(self):
         if not self.tools_ok and not messagebox.askyesno('Tools missing', 'Some tools the packer needs are missing (see "Tools"). Start anyway?'): return
-        cmd = self.command()
+        self.run(self.command(), mode='pack')
+
+    def start_windows(self, mode):
+        exe = Path(tempfile.gettempdir()) / 'banana-native-arm64' / 'PeanutsNative-D3D12-Preview.exe'
+        if not exe.is_file():
+            messagebox.showinfo('Windows preview unavailable', 'Build the preview with scripts/build_windows_arm64.ps1 first.')
+            return
+        self.run([str(exe), f'--{mode}'], mode=mode)
+
+    def run(self, cmd, *, mode):
+        if self.proc is not None: return
         self.clear(); self.say('$ ' + ' '.join(cmd), 'me'); self.no_job = False
         # stop() ends the packer with its subprocesses: on macOS they share its session; on Windows the packer puts them in a kill-on-close job (pack_android.py)
         group: dict[str, Any] = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if WINDOWS else {'start_new_session': True}   # pyright: ignore[reportAttributeAccessIssue]  # PEANUTS: Windows-only API absent from Darwin stubs.
-        self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', bufsize=1, cwd=str(REPO),
-                                     env=dict(os.environ, PYTHONUNBUFFERED='1', PYTHONUTF8='1'), **group)
+        try:
+            self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', bufsize=1, cwd=str(REPO),
+                                         env=dict(os.environ, PYTHONUNBUFFERED='1', PYTHONUTF8='1'), **group)
+        except OSError as e:
+            self.say(f'[RED] {e}', 'red'); self.set_stage('Could not start')
+            return
+        self.mode = mode
         self.t0 = time.monotonic(); self.set_stage('Starting'); self.bar.configure(mode='indeterminate'); self.bar.start(15)
-        self.go.configure(state='disabled'); self.stop_b.configure(state='normal'); self.open_b.configure(state='disabled')
+        self.update_go(); self.stop_b.configure(state='normal'); self.open_b.configure(state='disabled')
         threading.Thread(target=self.read, args=(self.proc,), daemon=True).start()
 
     def read(self, p):
@@ -150,11 +178,13 @@ class App:
             else:
                 try: os.killpg(self.proc.pid, signal.SIGTERM)   # the packer and its rewriter / shader subprocesses (one session)
                 except ProcessLookupError: pass
-            self.say('stopping… (a later run resumes: finished modules and translated shaders are kept)', 'me')
+            self.say('stopping… (a later run resumes: finished modules and translated shaders are kept)' if self.mode == 'pack' else 'Stopping…', 'me')
 
     def close(self):
         if self.proc and self.proc.poll() is None:
-            if not messagebox.askyesno('Preparing', 'A pack is being prepared. Stop it and quit?'): return
+            activity = {'pack': 'A pack is being prepared.', 'self-test': 'A self-test is running.',
+                        'preview': 'A preview is open.'}[self.mode]
+            if not messagebox.askyesno('Banana Native', f'{activity} Stop it and quit?'): return
             self.stop()
         self.root.destroy()
 
@@ -176,6 +206,11 @@ class App:
 
     def line(self, s):
         self.say(s, 'red' if s.startswith('[RED]') else None)
+        if self.mode == 'preview' and s.startswith('D3D12 preview ready.'):
+            self.bar.stop()
+            self.bar.configure(mode='determinate')
+            self.bar['value'] = 1000
+            self.set_stage('D3D12 preview open')
         if 'are not in a job' in s: self.no_job = True   # pack_android.windows_job failed: stop() ends the tree with taskkill
         if m := RE_SPLIT.match(s): return self.determinate(int(m[1]), int(m[2]), 'Splitting the shaders out of the dump')
         if m := RE_BUILD.match(s): return self.determinate(int(m[1]), int(m[2]), 'Building the shader library' + (f' ({m[3]})' if m[3] else ''))
@@ -201,9 +236,14 @@ class App:
         elif ev[0] == 'exit':
             rc, el = ev[1], time.monotonic() - self.t0
             self.bar.stop(); self.bar.configure(mode='determinate'); self.proc = None
-            if rc == 0: self.bar['value'] = 1000; self.set_stage(f'Done in {el / 60:.1f} min. On the phone, put the pack next to the game: <title ID>-work/android-pack (only android-pack).')
+            if rc == 0 and self.mode == 'preview': self.bar['value'] = 1000; self.set_stage('D3D12 preview closed')
+            elif rc == 0 and self.mode == 'self-test': self.bar['value'] = 1000; self.set_stage('Windows ARM64 and D3D12 self-test passed')
+            elif rc == 0: self.bar['value'] = 1000; self.set_stage(f'Done in {el / 60:.1f} min. On the phone, put the pack next to the game: <title ID>-work/android-pack (only android-pack).')
             else: self.set_stage(f'Stopped (exit code {rc}) after {el / 60:.1f} min: see the log'); self.bar['value'] = 0
-            self.stop_b.configure(state='disabled'); self.open_b.configure(state='normal'); self.update_go()
+            self.stop_b.configure(state='disabled')
+            show_pack = self.info and (self.mode == 'pack' or Path(self.out.get().strip() or self.info[4]).is_dir())
+            self.open_b.configure(state='normal' if show_pack else 'disabled')
+            self.mode = 'pack'; self.update_go()
         elif ev[0] == 'tools':
             self.tools_ok = all(ok for what, ok, _ in ev[1] if not what.startswith('Tk')); self.has_zstd = any(ok for what, ok, _ in ev[1] if what == 'zstd')
             self.tools.configure(text='\n'.join(f'{"✓" if ok else "✗"}  {what}' + (f'   {d}' if d else '') for what, ok, d in ev[1]))

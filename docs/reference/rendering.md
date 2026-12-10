@@ -1,8 +1,15 @@
 # Rendering
 
-The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. Each entry: symptom, cause, fix, the games it was found on. The [symptom index](../agents/symptoms.md) lists every symptom.
+The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each entry: symptom, cause, fix, the games it was found on. The [symptom index](../agents/symptoms.md) lists every symptom.
 
 ## Driver loading
+
+### NVN and display startup on Windows
+
+- **Symptom:** a native Windows guest fails while opening the display service, before creating its NVN resources.
+- **Cause:** the SDK normally starts the NVIDIA Horizon driver and opens a `vi` session. The direct D3D12 backend owns both the host device and the presentation window.
+- **Fix:** `graphics_bridge.cpp` resolves the SDK's graphics bootstrap imports to the D3D12 device, NVN dispatch table and Win32 display objects. The NVN loader resolves the full table on startup. Unsupported methods report their name when called. Texture storage calculations use the shared NVN layout implementation.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
 
 ### A Qualcomm custom driver silently falls back on Android 15
 
@@ -13,6 +20,48 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md). Related earlier stub: [Forgejo PR 32](https://git.eden-emu.dev/moceure/BananaNative/pulls/32). API contract: [Android NDK Binder](https://developer.android.com/ndk/reference/group/ndk-binder#aibinder_class_settransactioncodetofunctionnamemap).
 
 ## Textures and formats
+
+### A guest clears a texture before binding draw attachments on Windows
+
+- **Symptom:** `Windows D3D12 NVN entry not implemented: nvnCommandBufferClearTexture` stops the first NVN submission.
+- **Cause:** the texture clear carries its own image and rectangle. Applying it to the current render target would select the wrong image or inherit unrelated draw state.
+- **Fix:** `graphics_bridge.cpp` captures the texture snapshot in `OP_CLEAR_TEX`. D3D12 replay clears the selected 2D RGBA8 target with that rectangle, independently of the draw scissor or coordinate origin. This path supports a single mip and layer with a full channel mask.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
+
+### A D3D12 draw follows an NVN state setup command list
+
+- **Symptom:** a guest submits a list starting with `OP_BIND_VBUF1` and ending without a draw. The following list draws using the vertex layout and render state from that submission.
+- **Cause:** NVN state belongs to the queue across command handles. Each D3D12 command list starts with its own state.
+- **Fix:** keep the decoded NVN state per queue and configure the D3D12 draw from it, including the DXIL program, vertex streams, uniforms, and texture and sampler bindings. `--self-test` checks rendered pixels when setup and draw use separate command lists. The translated path currently supports a single RGBA8 color attachment and triangle draws.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
+
+### An NVN image copy scales into the Windows swap chain
+
+- **Symptom:** drawing advances into the first scene, then `nvnCommandBufferCopyTextureToTexture` tries to copy a 1280×720 source into a 1920×1080 destination.
+- **Cause:** NVN accepts rectangles of different sizes for this color copy. D3D12's `CopyTextureRegion` uses the same extent on both sides.
+- **Fix:** equal-size copies use `CopyTextureRegion`. A scaled copy into an RGBA8 render target draws a triangle covering the destination rectangle and samples the source rectangle with the NVN filtering choice. The startup graphics regression checks the selected pixels and that neighboring destination pixels are preserved.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
+
+### The Windows guest samples a block-linear BC7 mip chain
+
+- **Symptom:** `Unsupported NVN DXIL sampled texture view` when a draw binds a 3360×816 BC7 texture with four mip levels.
+- **Cause:** the D3D12 sampler path allocated and uploaded only mip zero even when the texture and view exposed the full chain.
+- **Fix:** allocate all the texture's levels, deswizzle each one into its D3D12 upload footprint, and copy it into the corresponding subresource. The SRV exposes the level range requested by the NVN view.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
+
+### D3D12 waits between command handles reduce startup frame rate
+
+- **Symptom:** the Windows guest renders its opening scene, but the render thread is repeatedly sampled inside command submission and the frame count trails the audio clock.
+- **Cause:** submitting each NVN command handle and each barrier separately waits for more GPU fences than the guest requested. Vertex and uniform uploads also create new D3D12 resources on every draw.
+- **Fix:** replay the handles of one NVN submission in order on one D3D12 command list. Resource transitions and a UAV barrier order the supported GPU operations. The submission fence protects reuse of mapped vertex and uniform upload pages.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
+
+### Per-draw D3D12 descriptor heaps slow sprite menus
+
+- **Symptom:** a Windows sprite menu runs below the display refresh rate while the same game's title screen can keep up.
+- **Cause:** replay allocated and bound shader-visible SRV and sampler heaps for each textured draw and a separate SRV heap for each blit. The menu repeats those operations across several render targets.
+- **Fix:** suballocate distinct descriptor slots from reusable shader-visible pages. Switch heaps only when the current page runs out of slots, and recycle slots after the command-list fence completes. The timing log separates command recording and fence waits from DXGI presentation.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
 
 ### Rotating texture pools select the wrong image
 
@@ -694,6 +743,7 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Symptom:** text a game renders into textures for the title and the menus comes out upside down, while the scene looks right.
 - **Cause:** a game that never calls `nvnDeviceSetWindowOriginMode` keeps NVN's default, lower-left (OpenGL), where NDC y = -1 lands on a render target's first memory row. Read as upper-left, every texture the game renders and samples came out flipped and cancelled out, but not the text, and the game copies the frame with `MIRROR_Y`.
 - **Fix:** viewport and scissor rectangles, fragment coordinates, copies and texture coordinates address the same memory rows in both conventions, so the host flips the direction inside the viewport (negative viewport height) and flips the window image at present and in raw screenshots (`g_origin_ll` in `nvn_mtl.m`). Facing also follows the [raster flip captured at queue initialization](#queue-initialization-captures-the-raster-origin).
+- **Windows:** the D3D12 viewport keeps a positive height. The offline translator emits a second DXIL vertex shader with clip-space Y reversed for lower-left queues. Draws and texture copies use NVN memory row coordinates. DXGI presentation and screenshots reverse the rows for lower-left windows. An affected draw in [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md) samples the offscreen menu list through two render targets before presentation.
 - **Found on:** [The Legend of Zelda: Link's Awakening](../../dm/games/01006BB00C6F0000/README.md); the six games before it all switch to upper-left.
 - **Note:** the window's Y-direction system register under this origin is open ([Open: the window Y-direction register `SR_Y_DIRECTION`](shaders.md#open-the-window-y-direction-register-sr_y_direction)); the OpenGL layer renders through this origin ([GL orientation through the lower-left origin](#gl-orientation-through-the-lower-left-origin)), and Absolum combines it with a viewport swizzle ([Viewport swizzles applied as a flipped viewport](#viewport-swizzles-applied-as-a-flipped-viewport)).
 

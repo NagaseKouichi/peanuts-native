@@ -1,0 +1,996 @@
+#include "hipc.h"
+#include "horizon.h"
+
+#include <windows.h>
+#include <bcrypt.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+namespace {
+
+constexpr uint32_t invalid_handle = 0xe401, no_sessions = 0xce01, peer_closed = 0xf601;
+constexpr uint32_t not_registered = 0xe15, not_initialized = 0x415, unsupported = 0xf001;
+constexpr uint32_t sfci = 0x49434653, sfco = 0x4f434653, special = 1u << 31;
+// Match the default local user in dm/host/hle_account.c.
+constexpr std::array<uint64_t, 2> local_user{0x78626c0000000001, 0x53574e4154495645};
+struct LaunchUser {
+    uint32_t magic = 0xc79497ca;
+    uint32_t has_user = 1;
+    std::array<uint64_t, 2> uid = local_user;
+    std::array<std::byte, 0x70> reserved{};
+};
+static_assert(sizeof(LaunchUser) == 0x88);
+constexpr LaunchUser launch_user;
+
+uint32_t list_local_users(int32_t *count, void *users, int capacity) noexcept
+{
+    if (!windows_guest_writable(reinterpret_cast<uint64_t>(count), sizeof(*count)) || capacity < 0 ||
+        (capacity && !windows_guest_writable(reinterpret_cast<uint64_t>(users), sizeof(local_user))))
+        return 0xcc01;
+    if (capacity) std::memcpy(users, local_user.data(), sizeof(local_user));
+    *count = capacity ? 1 : 0;
+    return 0;
+}
+
+uint32_t local_nickname(char *name, const void *user) noexcept
+{
+    if (!windows_guest_writable(reinterpret_cast<uint64_t>(name), 33) ||
+        !windows_guest_readable(reinterpret_cast<uint64_t>(user), sizeof(local_user)))
+        return 0xcc01;
+    if (std::memcmp(local_user.data(), user, sizeof(local_user))) return 0xd07c;
+    std::memset(name, 0, 33);
+    std::memcpy(name, "Player", 6);
+    return 0;
+}
+
+uint64_t system_language()
+{
+    constexpr std::array supported{"ja", "en-US", "en-GB", "fr", "fr-CA", "de", "it", "es", "es-419",
+                                   "nl", "pt", "pt-BR", "ru", "ko", "zh-Hans", "zh-Hant", "pl", "th"};
+    char explicit_code[8]{};
+    const auto size = GetEnvironmentVariableA("DM_LANG", explicit_code, sizeof(explicit_code));
+    if (size && size < sizeof(explicit_code)) {
+        const std::string_view requested(explicit_code, size);
+        if (std::ranges::find(supported, requested) != supported.end()) {
+            uint64_t packed = 0;
+            std::memcpy(&packed, requested.data(), requested.size());
+            return packed;
+        }
+    }
+    wchar_t locale[LOCALE_NAME_MAX_LENGTH]{};
+    GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH);
+    const std::wstring_view code(locale);
+    struct Locale { std::wstring_view windows; std::string_view horizon; };
+    constexpr Locale languages[] = {
+        {L"en-GB", "en-GB"}, {L"fr-CA", "fr-CA"}, {L"es-419", "es-419"},
+        {L"es-MX", "es-419"}, {L"pt-BR", "pt-BR"}, {L"zh-TW", "zh-Hant"},
+        {L"zh-HK", "zh-Hant"}, {L"zh", "zh-Hans"}, {L"ja", "ja"}, {L"fr", "fr"},
+        {L"de", "de"}, {L"it", "it"}, {L"es", "es"}, {L"ko", "ko"},
+        {L"nl", "nl"}, {L"pt", "pt"}, {L"ru", "ru"},
+    };
+    std::string_view result = "en-US";
+    for (const auto &language : languages) {
+        const auto length = language.windows.size();
+        if (code.starts_with(language.windows) && (code.size() == length || code[length] == L'-')) {
+            result = language.horizon;
+            break;
+        }
+    }
+    uint64_t packed = 0;
+    std::memcpy(&packed, result.data(), result.size());
+    return packed;
+}
+
+std::wstring environment_path(const wchar_t *name)
+{
+    const DWORD length = GetEnvironmentVariableW(name, nullptr, 0);
+    if (!length) return {};
+    std::wstring path(length, L'\0');
+    const DWORD written = GetEnvironmentVariableW(name, path.data(), length);
+    if (!written || written >= length) throw std::runtime_error("Cannot read the configured Horizon path");
+    path.resize(written);
+    return path;
+}
+
+bool directory_is_local(const std::wstring &path)
+{
+    const auto flags = GetFileAttributesW(path.c_str());
+    return flags != INVALID_FILE_ATTRIBUTES && (flags & FILE_ATTRIBUTE_DIRECTORY) && !(flags & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+uint32_t save_error(DWORD error) noexcept
+{
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return 0x202;
+    if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS) return 0x402;
+    if (error == ERROR_DISK_FULL || error == ERROR_HANDLE_DISK_FULL) return 0x7d002;
+    return 0x2ee02;
+}
+
+uint32_t save_path(const std::wstring &root, std::string_view path, std::wstring &file, DWORD &flags)
+{
+    if (path.empty() || path.front() != '/' || !directory_is_local(root)) return 0x2ee02;
+    file = root;
+    flags = FILE_ATTRIBUTE_DIRECTORY;
+    size_t start = 1;
+    while (start < path.size()) {
+        const auto end = path.find('/', start);
+        const auto part = path.substr(start, end == path.npos ? path.npos : end - start);
+        if (part.empty() || part == "." || part == ".." || part.back() == '.' || part.back() == ' ' ||
+            part.find_first_of("\\:<>\"|?*") != part.npos) return 0x2ee02;
+        wchar_t name[0x301];
+        const auto length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, part.data(), static_cast<int>(part.size()), name, 0x300);
+        if (!length) return 0x2ee02;
+        file.push_back(L'\\');
+        file.append(name, length);
+        flags = GetFileAttributesW(file.c_str());
+        if (flags == INVALID_FILE_ATTRIBUTES) {
+            const auto error = GetLastError();
+            if (end == path.npos && error == ERROR_FILE_NOT_FOUND) return 0;
+            return save_error(error);
+        }
+        if (flags & FILE_ATTRIBUTE_REPARSE_POINT) return 0x2ee02;
+        if (end == path.npos) return 0;
+        if (!(flags & FILE_ATTRIBUTE_DIRECTORY)) return 0x202;
+        start = end + 1;
+    }
+    return 0;
+}
+
+} // namespace
+
+std::span<const HostImport> windows_account_imports() noexcept
+{
+    static const std::array imports{
+        HostImport{"_ZN2nn7account12ListAllUsersEPiPNS0_3UidEi", reinterpret_cast<uint64_t>(list_local_users)},
+        HostImport{"_ZN2nn7account13ListOpenUsersEPiPNS0_3UidEi", reinterpret_cast<uint64_t>(list_local_users)},
+        HostImport{"_ZN2nn7account11GetNicknameEPNS0_8NicknameERKNS0_3UidE", reinterpret_cast<uint64_t>(local_nickname)},
+    };
+    return imports;
+}
+
+HorizonIpc::HorizonIpc() : language_(system_language())
+{
+    docked_ = environment_path(L"DM_OPMODE") == L"1";
+    input_.set_docked(docked_);
+    auto save_root = environment_path(L"DM_HORIZON_SAVE");
+    if (!save_root.empty()) {
+        if (!directory_is_local(save_root)) throw std::runtime_error("DM_HORIZON_SAVE must name a local directory");
+        account_save_path_ = save_root + L"\\account";
+        device_save_path_ = save_root + L"\\device";
+    }
+    if (const auto path = environment_path(L"DM_HORIZON_ROMFS"); !path.empty()) romfs_.open(path.c_str());
+    if (const auto title = environment_path(L"DM_GAME"); title.size() == 16 &&
+        title.find_first_not_of(L"0123456789abcdefABCDEF") == std::wstring::npos)
+        addon_base_ = (std::stoull(title, nullptr, 16) & ~uint64_t{0xff}) + 0x1000;
+    const auto dir = environment_path(L"DM_HORIZON_DLC");
+    if (dir.empty()) return;
+    if (!addon_base_) throw std::runtime_error("DM_GAME is required for DLC storage");
+    for (const auto &entry : std::filesystem::directory_iterator(dir)) {
+        const auto name = entry.path().stem().wstring();
+        if (entry.path().extension() != L".bin" || name.size() != 16 ||
+            name.find_first_not_of(L"0123456789abcdefABCDEF") != std::wstring::npos) continue;
+        const auto id = std::stoull(name, nullptr, 16);
+        if (id <= addon_base_ || id - addon_base_ > 2000) continue;
+        auto [slot, inserted] = addons_.try_emplace(id);
+        if (inserted) slot->second.open(entry.path().c_str());
+    }
+}
+
+void HorizonIpc::Storage::open(const wchar_t *path)
+{
+    const HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                    FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) throw std::runtime_error("Cannot open a Horizon RomFS image");
+    LARGE_INTEGER bytes{};
+    HANDLE mapping = nullptr;
+    if (GetFileSizeEx(file, &bytes) && bytes.QuadPart >= 0x50)
+        mapping = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
+    CloseHandle(file);
+    if (!mapping) throw std::runtime_error("Cannot map a Horizon RomFS image");
+    view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+    CloseHandle(mapping);
+    if (!view) throw std::runtime_error("Cannot read a mapped Horizon RomFS image");
+    size = static_cast<uint64_t>(bytes.QuadPart);
+}
+
+HorizonIpc::Storage::~Storage() { if (view) UnmapViewOfFile(view); }
+
+HorizonIpc::~HorizonIpc()
+{
+    for (const auto &session : sessions_) {
+        if (session.event) CloseHandle(session.event);
+        if (session.file.handle) CloseHandle(session.file.handle);
+    }
+    for (const auto &domain : domains_)
+        for (const auto &file : domain.files) if (file.handle) CloseHandle(file.handle);
+    for (const auto event : applet_events_) if (event) CloseHandle(event);
+}
+
+HorizonIpc::Session *HorizonIpc::find(uint32_t handle) noexcept
+{
+    if (!handle) return nullptr;
+    for (auto &session : sessions_)
+        if (session.handle == handle) return &session;
+    return nullptr;
+}
+
+uint32_t HorizonIpc::allocate(Service service) noexcept
+{
+    for (auto &session : sessions_) {
+        if (session.handle) continue;
+        if (next_ >= 0x40000000) return 0;
+        session = {};
+        session.handle = next_++;
+        session.service = service;
+        return session.handle;
+    }
+    return 0;
+}
+
+uint32_t HorizonIpc::connect_sm(uint64_t &handle) noexcept
+{
+    const auto session = allocate(Service::manager);
+    if (!session) return no_sessions;
+    handle = session;
+    return 0;
+}
+
+uint32_t HorizonIpc::close(uint32_t handle) noexcept
+{
+    auto *session = find(handle);
+    if (!session) return invalid_handle;
+    if (session->domain && --session->domain->references == 0) {
+        for (const auto &file : session->domain->files) if (file.handle) CloseHandle(file.handle);
+        *session->domain = {};
+    }
+    if (session->event) CloseHandle(session->event);
+    if (session->file.handle) CloseHandle(session->file.handle);
+    *session = {};
+    return 0;
+}
+
+uint64_t HorizonIpc::shared_memory_size(uint32_t handle) noexcept
+{
+    auto *session = find(handle);
+    if (!session) return 0;
+    if (session->service == Service::time_memory) return 0x1000;
+    if (session->service == Service::hid_memory) return HidInput::shared_size;
+    return 0;
+}
+
+void *HorizonIpc::wait_handle(uint32_t handle) noexcept
+{
+    const auto *session = find(handle);
+    return session ? session->event : nullptr;
+}
+
+uint32_t HorizonIpc::copy_applet_event(size_t index) noexcept
+{
+    auto &event = applet_events_[index];
+    if (!event) event = CreateEventW(nullptr, TRUE, index == 2 || (index == 5 && docked_) ||
+                                   (index == 0 && foreground_message_pending_), nullptr);
+    return copy_event(event);
+}
+
+uint32_t HorizonIpc::copy_event(HANDLE event) noexcept
+{
+    if (!event) return 0;
+    const auto handle = allocate(Service::kernel_event);
+    if (!handle) return 0;
+    auto *session = find(handle);
+    const auto process = GetCurrentProcess();
+    if (!DuplicateHandle(process, event, process, &session->event, SYNCHRONIZE | EVENT_MODIFY_STATE, FALSE, 0)) {
+        close(handle);
+        return 0;
+    }
+    return handle;
+}
+
+uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemory memory) noexcept
+{
+    const bool trace = GetEnvironmentVariableW(L"DM_SVC", nullptr, 0) != 0;
+    auto *session = find(handle);
+    if (!session) {
+        if (trace) {
+            std::fprintf(stderr, " [invalid HIPC handle %#x, header %#x %#x]", handle, m[0], m[1]);
+            for (size_t header = 4; header <= 16; header += 4)
+                if (m[header] == sfci) std::fprintf(stderr, " [CMIF cmd %u]", m[header + 2]);
+        }
+        return invalid_handle;
+    }
+    if (session->closed || shared_memory_size(handle) || session->event) return peer_closed;
+    if (trace) std::fprintf(stderr, " [HIPC header %#x %#x %#x]", m[0], m[1], m[2]);
+    const auto type = m[0] & 0xffff;
+    if (type == 2 || type == 15) {
+        session->closed = true;
+        return peer_closed;
+    }
+    const bool tipc = type >= 16;
+    const bool control = type == 5 || type == 7;
+    const bool domain = session->domain && !control && !tipc;
+    auto &initialized = domain ? session->domain->initialized : session->initialized;
+    const uint32_t descriptors = m[0] >> 16;
+    const bool input_buffer = !tipc && (descriptors == 0x10 || descriptors == 0x11);
+    const bool output_buffer = !tipc && descriptors == 0x100;
+    const bool input_path = !tipc && descriptors == 1;
+    const uint32_t receive_mode = (m[1] >> 10) & 15;
+    if ((descriptors && !input_buffer && !output_buffer && !input_path) || (m[1] & ~(special | 0x3fff)) ||
+        (receive_mode && (!output_buffer || receive_mode != 3)) ||
+        (!tipc && !control && type != 4 && type != 6))
+        return unsupported;
+
+    size_t data = 2;
+    const bool send_pid = (m[1] & special) != 0;
+    bool current_process = false;
+    if (send_pid) {
+        current_process = session->service == Service::applet_manager && m[2] == 3 && m[5] == 0xffff8001;
+        if (m[2] != 1 && !current_process) return unsupported;
+        data += current_process ? 4 : 3;
+    }
+    const auto descriptor = data;
+    if (input_buffer || output_buffer) data += 3; // One map-alias descriptor.
+    if (input_path || descriptors == 0x11) data += 2; // One input pointer descriptor.
+    const auto end = data + (m[1] & 0x3ff);
+    auto cm = (data + 3) & ~size_t{3};
+    if (end > m.size()) return invalid_handle;
+    // AutoSelect emits an unused receive-list entry when the server's pointer
+    // buffer is zero and the real output uses the map-alias descriptor.
+    if (receive_mode && (end + 2 > m.size() || m[end] || m[end + 1])) return unsupported;
+    auto service = session->service;
+    auto *save_file = &session->file;
+    auto storage = session->storage;
+    if (domain) {
+        if (cm + 4 > end) return invalid_handle;
+        const auto request = m[cm] & 0xff;
+        const auto object = m[cm + 1];
+        auto &objects = session->domain->objects;
+        if (!object || object > objects.size()) return invalid_handle;
+        save_file = &session->domain->files[object - 1];
+        storage = session->domain->storage[object - 1];
+        service = objects[object - 1];
+        if (service == Service::unused) return invalid_handle;
+        if (request == 2) { // Close a domain object.
+            if (save_file->handle) CloseHandle(save_file->handle);
+            *save_file = {};
+            session->domain->storage[object - 1] = nullptr;
+            objects[object - 1] = Service::unused;
+            std::ranges::fill(m, 0);
+            return 0;
+        }
+        if (request != 1 || (m[cm] & 0xff00)) return unsupported;
+        cm += 4;
+    }
+    const bool account_save = service == Service::account_save || service == Service::account_save_readonly;
+    const bool device_save = service == Service::device_save || service == Service::device_save_readonly;
+    const bool read_only_save = service == Service::account_save_readonly || service == Service::device_save_readonly;
+    if (input_buffer && service != Service::logger && service != Service::audio_device && service != Service::save_file)
+        return unsupported;
+    if (output_buffer && service != Service::random && service != Service::romfs_storage &&
+        service != Service::launch_parameter_accessor && service != Service::audio_device && service != Service::save_file &&
+        service != Service::add_on_content)
+        return unsupported;
+    if (input_path && !account_save && !device_save && service != Service::hid &&
+        service != Service::audio_device)
+        return unsupported;
+    if (!tipc && (cm + 4 > end || m[cm] != sfci))
+        return invalid_handle;
+    const auto command = tipc ? type - 16 : m[cm + 2];
+    const auto version = tipc ? 0 : m[cm + 1];
+    const auto token = tipc ? 0 : m[cm + 3];
+    const auto args = tipc ? data : cm + 4;
+    if (trace)
+        std::fprintf(stderr, " [HIPC type %u service %u cmd %u]", type, static_cast<unsigned>(service), command);
+    uint32_t result = unsupported, moved = 0, copied = 0, child = 0;
+    uint64_t output = 0;
+    HidInput::Vibration vibration_reply{};
+    const void *output_data = &output;
+    size_t output_size = 0;
+    uint64_t buffer_address = 0, buffer_size = 0;
+    if (input_path) {
+        const uint32_t packed = m[descriptor];
+        buffer_address = m[descriptor + 1] | (uint64_t{(packed >> 12) & 15} << 32) |
+                         (uint64_t{(packed >> 6) & 63} << 36);
+        buffer_size = packed >> 16;
+    }
+    if (output_buffer || input_buffer) {
+        const auto alias = descriptor + (descriptors == 0x11 ? 2 : 0);
+        if (descriptors == 0x11 && ((m[descriptor] >> 16) || m[descriptor + 1])) return unsupported;
+        const uint32_t high = m[alias + 2];
+        buffer_address = m[alias + 1] | (uint64_t{high >> 28} << 32) |
+                         (uint64_t{(high >> 2) & 0x3fffff} << 36);
+        buffer_size = m[alias] | (uint64_t{(high >> 24) & 0xf} << 32);
+        if (trace) std::fprintf(stderr, " [%s buffer %#llx size %#llx]", output_buffer ? "output" : "input", static_cast<unsigned long long>(buffer_address),
+                                static_cast<unsigned long long>(buffer_size));
+    }
+    const auto open_object = [&](Service target) {
+        if (domain) {
+            auto &objects = session->domain->objects;
+            auto slot = std::ranges::find(objects, Service::unused);
+            if (slot != objects.end()) {
+                *slot = target;
+                child = static_cast<uint32_t>(slot - objects.begin() + 1);
+            }
+        } else {
+            moved = allocate(target);
+        }
+        return moved || child ? 0u : no_sessions;
+    };
+    const auto open_storage = [&](const Storage &image) {
+        if (!image.view) return uint32_t{0x202};
+        const auto status = open_object(Service::romfs_storage);
+        if (!status) {
+            if (domain) session->domain->storage[child - 1] = &image;
+            else find(moved)->storage = &image;
+        }
+        return status;
+    };
+    if (control) {
+        if (command == 0 && !session->domain) { // ConvertCurrentObjectToDomain.
+            auto slot = std::ranges::find_if(domains_, [](const auto &item) { return !item.references; });
+            if (slot == domains_.end()) result = no_sessions;
+            else {
+                session->domain = &*slot;
+                slot->references = 1;
+                slot->initialized = initialized;
+                slot->objects[0] = service;
+                slot->storage[0] = storage;
+                result = 0;
+                output = 1;
+                output_size = sizeof(uint32_t);
+            }
+        } else if (command == 2 || (command == 4 && args < end)) { // CloneCurrentObject[Ex].
+            moved = allocate(service);
+            result = moved ? 0 : no_sessions;
+            if (auto *clone = find(moved)) {
+                clone->initialized = initialized;
+                clone->storage = storage;
+                clone->domain = session->domain;
+                if (clone->domain) ++clone->domain->references;
+            }
+        } else if (command == 3) { // Guest filesystem paths use the pointer descriptor.
+            result = 0;
+            output = service == Service::file_system || service == Service::hid ? 0x1000 : 0;
+            output_size = sizeof(uint16_t);
+        }
+    } else if (service == Service::manager) {
+        if (command == 0 && send_pid) {
+            initialized = true;
+            result = 0;
+        } else if (command == 1 && args + 2 <= end) {
+            uint64_t name;
+            std::memcpy(&name, &m[args], sizeof(name));
+            if (trace)
+                std::fprintf(stderr, " [sm:GetService %.8s]", reinterpret_cast<const char *>(&name));
+            if (!initialized) result = not_initialized;
+            else {
+                Service target = Service::unused;
+                if (name == 0x746573) target = Service::settings; // "set"
+                else if (name == 0x6d6c) target = Service::log_service; // "lm"
+                else if (name == 0x77613a78746365) target = Service::error_writer; // "ectx:aw"
+                else if (name == 0x753a656d6974) target = Service::time_service; // "time:u"
+                else if (name == 0x7672732d707366) target = Service::file_system; // "fsp-srv"
+                else if (name == 0x676e727363) target = Service::random; // "csrng"
+                else if (name == 0x454f74656c707061) target = Service::applet_manager; // "appletOE"
+                else if (name == 0x30753a636361) target = Service::account_service; // "acc:u0"
+                else if (name == 0x753a636f61) target = Service::add_on_content; // "aoc:u"
+                else if (name == 0x646968) target = Service::hid; // "hid"
+                else if (name == 0x753a6e6572647561) target = Service::audio_renderer_manager; // "audren:u"
+                result = target == Service::unused ? not_registered : open_object(target);
+            }
+        }
+    } else if (service == Service::settings && !tipc && command == 0) {
+        result = 0;  // GetLanguageCode
+        output = language_;
+        output_size = sizeof(output);
+    } else if (service == Service::log_service && !tipc && command == 0 && send_pid && args + 2 <= end) {
+        result = open_object(Service::logger); // OpenLogger
+    } else if (service == Service::logger && !tipc &&
+               ((command == 0 && input_buffer) || (command == 1 && args < end))) {
+        // The retail logging interface accepts packets and destinations with no output.
+        // Protocol: https://switchbrew.org/wiki/Log_services
+        result = 0;
+    } else if (service == Service::error_writer && !tipc && command == 0) {
+        // CreateContextRegistrar. The SDK holds this object for later error reporting.
+        // Protocol: https://switchbrew.org/wiki/Glue_services#ectx:aw
+        result = open_object(Service::error_registrar);
+    } else if (service == Service::time_service && !tipc && (command == 0 || command == 4)) {
+        result = open_object(Service::system_clock); // Standard user and local clocks.
+    } else if (service == Service::time_service && !tipc && command == 3) {
+        result = open_object(Service::time_zone); // GetTimeZoneService
+    } else if (service == Service::time_service && !tipc && command == 20) {
+        copied = allocate(Service::time_memory); // GetSharedMemoryNativeHandle
+        result = copied ? 0 : no_sessions;
+    } else if (service == Service::system_clock && !tipc && command == 0) {
+        FILETIME time;
+        GetSystemTimePreciseAsFileTime(&time);
+        const uint64_t ticks = (static_cast<uint64_t>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+        output = ticks / 10000000 - 11644473600; // Convert FILETIME to POSIX seconds.
+        output_size = sizeof(output);
+        result = 0;
+    } else if (service == Service::file_system && !tipc && command == 1 && send_pid && args + 2 <= end) {
+        // Bind the proxy to this process before it can open files or storage.
+        initialized = true;
+        result = 0;
+    } else if (service == Service::file_system && !tipc && command == 1005 && initialized) {
+        // GetGlobalAccessLogMode. Access logging to the console or SD card is disabled.
+        output_size = sizeof(uint32_t);
+        result = 0;
+    } else if (service == Service::file_system && !tipc && command == 200 && initialized) {
+        result = open_storage(romfs_);
+    } else if (service == Service::file_system && !tipc && command == 202 && initialized && args + 4 <= end) {
+        uint64_t id;
+        std::memcpy(&id, &m[args + 2], sizeof(id));
+        const auto addon = addons_.find(id);
+        result = addon == addons_.end() ? 0x202 : open_storage(addon->second);
+    } else if (service == Service::hid && !tipc && command == 0 && send_pid && args + 2 <= end) {
+        uint64_t process;
+        std::memcpy(&process, &m[args], sizeof(process));
+        if (process == GetCurrentProcessId() || !process) result = open_object(Service::hid_resource);
+    } else if (service == Service::hid_resource && !tipc && command == 0) {
+        copied = allocate(Service::hid_memory);
+        result = copied ? 0 : no_sessions;
+    } else if (service == Service::hid && !tipc && (command == 103 || command == 104 || command == 109)) {
+        input_.activate(command != 104);
+        result = 0;
+    } else if (service == Service::hid && !tipc && command == 100 && args < end) {
+        input_.set_styles(m[args]);
+        result = 0;
+    } else if (service == Service::hid && !tipc && command == 101) {
+        output = input_.styles();
+        output_size = sizeof(uint32_t);
+        result = 0;
+    } else if (service == Service::hid && command == 102 && input_path) {
+        std::array<uint32_t, 10> ids{};
+        if (buffer_size > sizeof(ids) || buffer_size % sizeof(uint32_t) ||
+            (buffer_size && !memory.readable(memory.context, buffer_address, buffer_size))) result = 0xcc01;
+        else {
+            if (buffer_size) std::memcpy(ids.data(), reinterpret_cast<const void *>(buffer_address), buffer_size);
+            input_.set_ids(std::span(ids).first(buffer_size / sizeof(uint32_t)));
+            result = 0;
+        }
+    } else if (service == Service::hid && !tipc && command == 106 && args < end) {
+        const auto id = m[args];
+        if (id < 8 || id == 0x20) {
+            copied = copy_event(input_.style_event(id));
+            result = copied ? 0 : no_sessions;
+        } else result = 0x1c01;
+    } else if (service == Service::hid && !tipc && command == 120 && args < end) {
+        joy_hold_type_ = m[args]; // SetNpadJoyHoldType
+        result = 0;
+    } else if (service == Service::hid && !tipc && command == 121) {
+        output = joy_hold_type_;
+        output_size = sizeof(output);
+        result = 0;
+    } else if (service == Service::hid && !tipc && command == 203) {
+        result = open_object(Service::vibration_list);
+    } else if (service == Service::vibration_list && !tipc && command == 0 && args < end) {
+        // The SDK can register handles for controller styles and player slots
+        // that are currently disconnected.
+        try {
+            vibration_handles_.insert(m[args]);
+            result = 0;
+        } catch (const std::bad_alloc &) {
+            result = no_sessions;
+        }
+    } else if (service == Service::hid && !tipc && (command == 200 || command == 202 || command == 211 || command == 220) &&
+               args < end) {
+        const auto handle = m[args];
+        const auto id = (handle >> 8) & 0xff;
+        const auto side = (handle >> 16) & 1;
+        const bool connected = input_.has_vibration(id);
+        if (command == 200) {
+            output = connected ? 1 + (uint64_t(1 + side) << 32) : 0; // type, actuator position.
+            output_size = sizeof(output);
+        } else if (command == 202) {
+            vibration_reply = input_.vibration(id, side);
+            output_data = &vibration_reply;
+            output_size = sizeof(vibration_reply);
+        } else {
+            output = connected;
+            output_size = 1;
+        }
+        result = 0;
+    } else if (service == Service::hid && !tipc && command == 201 && args + 5 <= end) {
+        const auto handle = m[args];
+        const auto id = (handle >> 8) & 0xff;
+        if (vibration_handles_.contains(handle)) {
+            std::memcpy(vibration_reply.data(), &m[args + 1], sizeof(vibration_reply));
+            input_.vibrate(id, (handle >> 16) & 1, vibration_reply);
+        }
+        result = 0;
+    } else if (service == Service::hid && !tipc && command == 204 && args < end) {
+        input_.permit_vibration((m[args] & 0xff) != 0);
+        result = 0;
+    } else if (service == Service::hid && !tipc && command == 205) {
+        output = input_.vibration_permitted();
+        output_size = 1;
+        result = 0;
+    } else if (service == Service::audio_renderer_manager && !tipc && (command == 2 || command == 4) && args + 2 <= end) {
+        result = open_object(Service::audio_device);
+    } else if (service == Service::audio_device && !tipc) {
+        switch (command) {
+        case 1: case 2: case 7: case 8: {
+            if ((!input_path && !input_buffer) || !buffer_size || buffer_size > 0x100 ||
+                !memory.readable(memory.context, buffer_address, buffer_size)) {
+                result = 0xcc01;
+                break;
+            }
+            if (command == 1 || command == 7) {
+                if (args >= end) break;
+                audio_volume_ = m[args];
+            } else {
+                output = audio_volume_;
+                output_size = sizeof(uint32_t);
+            }
+            result = 0;
+            break;
+        }
+        case 0: case 3: case 6: case 10: case 13: case 14: {
+            constexpr char speaker[] = "AudioBuiltInSpeakerOutput";
+            if (!output_buffer || buffer_size < 0x100 || !memory.writable(memory.context, buffer_address, 0x100)) {
+                result = 0xcc01;
+                break;
+            }
+            auto *name = reinterpret_cast<char *>(buffer_address);
+            std::memset(name, 0, 0x100);
+            std::memcpy(name, speaker, sizeof(speaker));
+            if (command == 0 || command == 6 || command == 14) {
+                output = 1;
+                output_size = sizeof(uint32_t);
+            }
+            result = 0;
+            break;
+        }
+        case 4: case 11: case 12:
+            copied = copy_applet_event(4); // The attached desktop output is stable for this session.
+            result = copied ? 0 : no_sessions;
+            break;
+        case 5:
+            output = 2;
+            output_size = sizeof(uint32_t);
+            result = 0;
+            break;
+        case 21:
+            output_size = sizeof(uint8_t);
+            result = 0;
+            break;
+        }
+    } else if (service == Service::file_system && !tipc && (command == 51 || command == 53) &&
+               initialized && args + 11 <= end) {
+        const auto space = m[args] & 0xff;
+        const auto type = m[args + 10] & 0xff;
+        if (trace) std::fprintf(stderr, " [save space %u type %u]", space, type);
+        const bool account = type == 1 && std::memcmp(local_user.data(), &m[args + 4], sizeof(local_user)) == 0;
+        const auto &path = account ? account_save_path_ : device_save_path_;
+        if (space == 1 && (account || type == 3) && !path.empty() && directory_is_local(path)) {
+            auto target = account ? Service::account_save : Service::device_save;
+            if (command == 53) target = account ? Service::account_save_readonly : Service::device_save_readonly;
+            result = open_object(target);
+        } else result = 0x202;
+    } else if ((account_save || device_save) && !tipc && command == 10 && !read_only_save) {
+        // Writes on this local filesystem use write-through file handles.
+        result = 0;
+    } else if ((account_save || device_save) && input_path) {
+        if (!buffer_size || buffer_size > 0x301 || !memory.readable(memory.context, buffer_address, buffer_size)) result = 0xcc01;
+        else {
+            const auto *path = reinterpret_cast<const char *>(buffer_address);
+            const auto *end_path = static_cast<const char *>(std::memchr(path, 0, buffer_size));
+            if (end_path) {
+                try {
+                    std::wstring file;
+                    DWORD attributes;
+                    result = save_path(account_save ? account_save_path_ : device_save_path_,
+                                       std::string_view(path, end_path - path), file, attributes);
+                    if (!result) {
+                        result = unsupported;
+                        if (command == 7) {
+                            if (attributes == INVALID_FILE_ATTRIBUTES) result = 0x202;
+                            else {
+                                output = attributes & FILE_ATTRIBUTE_DIRECTORY ? 0 : 1;
+                                output_size = sizeof(uint32_t);
+                                result = 0;
+                            }
+                        } else if (command == 8 && args < end) {
+                            const auto mode = m[args];
+                            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY))
+                                result = 0x202;
+                            else if ((mode & 3) && !(mode & ~7u) && (!read_only_save || mode == 1)) {
+                                const DWORD access = (mode & 1 ? GENERIC_READ : 0) |
+                                                     (mode & 2 ? GENERIC_WRITE | FILE_READ_ATTRIBUTES : 0);
+                                const auto native = CreateFileW(file.c_str(), access, FILE_SHARE_READ, nullptr,
+                                                                OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT |
+                                                                (mode & 2 ? FILE_FLAG_WRITE_THROUGH : 0), nullptr);
+                                if (native == INVALID_HANDLE_VALUE) result = save_error(GetLastError());
+                                else if (GetFileType(native) != FILE_TYPE_DISK) {
+                                    CloseHandle(native);
+                                    result = 0x2ee02;
+                                } else {
+                                    result = open_object(Service::save_file);
+                                    if (result) CloseHandle(native);
+                                    else if (domain) session->domain->files[child - 1] = {native, mode};
+                                    else find(moved)->file = {native, mode};
+                                }
+                            }
+                        } else if (command == 0 && args + 4 <= end && !read_only_save) {
+                            LARGE_INTEGER size{};
+                            std::memcpy(&size, &m[args + 2], sizeof(size));
+                            if (attributes != INVALID_FILE_ATTRIBUTES) result = 0x402;
+                            else if (size.QuadPart < 0 || m[args] != 0) result = 0xca01;
+                            else {
+                                const auto native = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                                                FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH, nullptr);
+                                if (native == INVALID_HANDLE_VALUE) result = save_error(GetLastError());
+                                else {
+                                    result = GetFileType(native) == FILE_TYPE_DISK &&
+                                             SetFilePointerEx(native, size, nullptr, FILE_BEGIN) && SetEndOfFile(native)
+                                                 ? 0 : save_error(GetLastError());
+                                    CloseHandle(native);
+                                    // Roll back only a file this command created itself.
+                                    if (result) DeleteFileW(file.c_str());
+                                }
+                            }
+                        } else if (command == 2 && !read_only_save) {
+                            result = CreateDirectoryW(file.c_str(), nullptr) ? 0 : save_error(GetLastError());
+                        }
+                    }
+                } catch (const std::bad_alloc &) { result = no_sessions; }
+            } else result = 0x2ee02;
+        }
+    } else if (service == Service::save_file && save_file->handle && !tipc) {
+        const auto native = static_cast<HANDLE>(save_file->handle);
+        LARGE_INTEGER file_size{};
+        if (command == 4) {
+            if (GetFileSizeEx(native, &file_size)) {
+                output = file_size.QuadPart;
+                output_size = sizeof(output);
+                result = 0;
+            } else result = save_error(GetLastError());
+        } else if (command == 2) {
+            result = !(save_file->mode & 2) || FlushFileBuffers(native) ? 0 : save_error(GetLastError());
+        } else if (command == 3 && args + 2 <= end && (save_file->mode & 2)) {
+            LARGE_INTEGER size;
+            std::memcpy(&size, &m[args], sizeof(size));
+            if (size.QuadPart < 0) result = 0xca01;
+            else result = SetFilePointerEx(native, size, nullptr, FILE_BEGIN) && SetEndOfFile(native)
+                            ? 0 : save_error(GetLastError());
+        } else if (args + 6 <= end && ((command == 0 && output_buffer && (save_file->mode & 1)) ||
+                                      (command == 1 && input_buffer && (save_file->mode & 2)))) {
+            LARGE_INTEGER offset;
+            uint64_t size;
+            std::memcpy(&offset, &m[args + 2], sizeof(offset));
+            std::memcpy(&size, &m[args + 4], sizeof(size));
+            const bool read = command == 0;
+            if (offset.QuadPart < 0 || size > buffer_size || size > MAXDWORD || size > uint64_t(INT64_MAX - offset.QuadPart))
+                result = 0xca01;
+            else if (size && !(read ? memory.writable : memory.readable)(memory.context, buffer_address, size))
+                result = 0xcc01;
+            else if (!read && !(save_file->mode & 4) &&
+                     (!GetFileSizeEx(native, &file_size) || uint64_t(offset.QuadPart) + size > uint64_t(file_size.QuadPart)))
+                result = 0x307202;
+            else if (!SetFilePointerEx(native, offset, nullptr, FILE_BEGIN)) result = save_error(GetLastError());
+            else {
+                DWORD transferred = 0;
+                bool ok = !size || (read ? ReadFile(native, reinterpret_cast<void *>(buffer_address), static_cast<DWORD>(size), &transferred, nullptr)
+                                         : WriteFile(native, reinterpret_cast<const void *>(buffer_address), static_cast<DWORD>(size), &transferred, nullptr));
+                if (ok && !read && (m[args] & 1)) ok = FlushFileBuffers(native);
+                result = ok ? 0 : save_error(GetLastError());
+                if (ok && read) {
+                    output = transferred;
+                    output_size = sizeof(output);
+                }
+            }
+        }
+    } else if (service == Service::romfs_storage && storage && !tipc && command == 4) {
+        output = storage->size;
+        output_size = sizeof(output);
+        result = 0;
+    } else if (service == Service::romfs_storage && storage && command == 0 && output_buffer && args + 4 <= end) {
+        uint64_t offset, size;
+        std::memcpy(&offset, &m[args], sizeof(offset));
+        std::memcpy(&size, &m[args + 2], sizeof(size));
+        if (offset > storage->size || size > storage->size - offset || size > buffer_size) result = 0xca01;
+        else if (size && !memory.writable(memory.context, buffer_address, size)) result = 0xcc01;
+        else {
+            if (size) std::memcpy(reinterpret_cast<void *>(buffer_address), static_cast<const std::byte *>(storage->view) + offset, size);
+            result = 0;
+        }
+    } else if (service == Service::applet_manager && !tipc && command == 0 && current_process && args + 2 <= end) {
+        result = open_object(Service::application_proxy);
+    } else if (service == Service::application_proxy && !tipc) {
+        // IApplicationProxy's interfaces have independent object lifetimes.
+        switch (command) {
+        case 0: result = open_object(Service::common_state_getter); break;
+        case 1: result = open_object(Service::self_controller); break;
+        case 2: result = open_object(Service::window_controller); break;
+        case 3: result = open_object(Service::audio_controller); break;
+        case 4: result = open_object(Service::display_controller); break;
+        case 11: result = open_object(Service::library_applet_creator); break;
+        case 20: result = open_object(Service::application_functions); break;
+        case 1000: result = open_object(Service::applet_debug); break;
+        }
+    } else if (service == Service::add_on_content && !tipc) {
+        if (command == 2 && send_pid && args + 2 <= end) {
+            output = addons_.size();
+            output_size = sizeof(uint32_t);
+            result = 0;
+        } else if (command == 3 && send_pid && output_buffer && args + 4 <= end) {
+            const auto first = std::min<size_t>(m[args], addons_.size());
+            const auto count = std::min<size_t>(m[args + 1], addons_.size() - first);
+            const auto bytes = count * sizeof(uint32_t);
+            if (bytes > buffer_size || (bytes && !memory.writable(memory.context, buffer_address, bytes))) result = 0xcc01;
+            else {
+                auto addon = std::next(addons_.begin(), first);
+                for (size_t i = 0; i < count; ++i, ++addon) {
+                    const auto index = static_cast<uint32_t>(addon->first - addon_base_);
+                    std::memcpy(reinterpret_cast<void *>(buffer_address + i * sizeof(index)), &index, sizeof(index));
+                }
+                output = count;
+                output_size = sizeof(uint32_t);
+                result = 0;
+            }
+        } else if (command == 5 && send_pid && args + 2 <= end) {
+            output = addon_base_;
+            output_size = sizeof(output);
+            result = 0;
+        } else if (command == 8 || command == 10) {
+            copied = copy_applet_event(6); // The launch's add-on list is fixed.
+            result = copied ? 0 : no_sessions;
+        } else if ((command == 7 || command == 11 || command == 12) && send_pid && args + 4 <= end) {
+            result = addons_.contains(addon_base_ + m[args]) ? 0 : 0x202;
+        } else if (command == 50 && send_pid && args + 2 <= end) {
+            result = 0;
+        }
+    } else if (service == Service::account_service && !tipc) {
+        if ((command == 100 || command == 140 || command == 160) && send_pid && args + 2 <= end) {
+            initialized = true; // InitializeApplicationInfo
+            result = 0;
+        } else if (command == 0) {
+            output = 1; // GetUserCount
+            output_size = sizeof(uint32_t);
+            result = 0;
+        } else if (command == 150) {
+            output_size = sizeof(uint8_t); // The local applet imposes no user-switch lock.
+            result = 0;
+        } else if (command == 101 && args + 4 <= end && initialized) {
+            if (std::memcmp(local_user.data(), &m[args], sizeof(local_user)) == 0)
+                result = open_object(Service::account_manager);
+            else result = 0xd07c; // User not found.
+        } else if (command == 4 || (command == 51 && args < end && !(m[args] & 1))) {
+            output_data = local_user.data(); // GetLastOpenedUser or TrySelectUserWithoutInteraction.
+            output_size = sizeof(local_user);
+            result = 0;
+        } else if (command == 1 && args + 4 <= end) {
+            output = std::memcmp(local_user.data(), &m[args], sizeof(local_user)) == 0;
+            output_size = sizeof(uint8_t);
+            result = 0;
+        }
+    } else if (service == Service::account_manager && !tipc && command == 0) {
+        output_size = sizeof(uint8_t); // The local user is unlinked from network services.
+        result = 0;
+    } else if (service == Service::application_functions && !tipc && command == 1 && args < end) {
+        if (m[args] == 2 && preselected_user_pending_) {
+            result = open_object(Service::launch_parameter);
+            if (!result) preselected_user_pending_ = false;
+        } else result = 0x480; // No data in this launch-parameter channel.
+    } else if (service == Service::launch_parameter && !tipc && command == 0) {
+        result = open_object(Service::launch_parameter_accessor);
+    } else if (service == Service::launch_parameter_accessor && !tipc && command == 0) {
+        output = sizeof(launch_user);
+        output_size = sizeof(output);
+        result = 0;
+    } else if (service == Service::launch_parameter_accessor && command == 11 && output_buffer && args + 2 <= end) {
+        uint64_t offset;
+        std::memcpy(&offset, &m[args], sizeof(offset));
+        if (offset > sizeof(launch_user) || buffer_size > sizeof(launch_user) - offset) result = 0x3ee80;
+        else if (buffer_size && !memory.writable(memory.context, buffer_address, buffer_size)) result = 0xcc01;
+        else {
+            if (buffer_size) std::memcpy(reinterpret_cast<void *>(buffer_address),
+                                          reinterpret_cast<const std::byte *>(&launch_user) + offset, buffer_size);
+            result = 0;
+        }
+    } else if (service == Service::application_functions && !tipc && command == 21) {
+        output = language_; // GetDesiredLanguage
+        output_size = sizeof(output);
+        result = 0;
+    } else if (service == Service::application_functions && !tipc && command == 22 && args < end) {
+        termination_result_ = m[args]; // SetTerminateResult
+        result = 0;
+    } else if (service == Service::application_functions && !tipc && command == 40) {
+        application_running_ = true; // NotifyRunning
+        output_size = sizeof(uint8_t);
+        output = application_running_;
+        result = 0;
+    } else if (service == Service::application_functions && !tipc && command == 130) {
+        // SDK 21's SetupGpuErrorHandler obtains this event during applet startup.
+        copied = copy_applet_event(3);
+        result = copied ? 0 : no_sessions;
+    } else if (service == Service::application_functions && !tipc && command == 210) {
+        // SDK 21 uses this event to refresh the cached initial operation mode.
+        copied = copy_applet_event(5);
+        result = copied ? 0 : no_sessions;
+    } else if (service == Service::window_controller && !tipc && command == 1) {
+        output = GetCurrentProcessId(); // Applet resource user ID for the sole application.
+        output_size = sizeof(output);
+        result = 0;
+    } else if (service == Service::window_controller && !tipc && command == 10) {
+        result = 0; // The sole application owns the foreground.
+    } else if (service == Service::common_state_getter && !tipc && (command == 5 || command == 6 || command == 9)) {
+        output = command == 9 ? 1 : docked_; // Focus, operation mode, or performance mode.
+        output_size = sizeof(uint8_t);
+        result = 0;
+    } else if (service == Service::common_state_getter && !tipc && command == 0) {
+        copied = copy_applet_event(0);
+        result = copied ? 0 : no_sessions;
+    } else if (service == Service::common_state_getter && !tipc && command == 1) {
+        if (foreground_message_pending_) {
+            foreground_message_pending_ = false;
+            if (applet_events_[0]) ResetEvent(applet_events_[0]);
+            output = 15; // FocusStateChanged: the standalone application begins in the foreground.
+            output_size = sizeof(uint32_t);
+            result = 0;
+        } else result = 0x680; // No messages in the applet queue.
+    } else if (service == Service::self_controller && !tipc && command == 1) {
+        if (exit_locks_ != UINT32_MAX) {
+            ++exit_locks_;
+            result = 0;
+        }
+    } else if (service == Service::self_controller && !tipc && command == 2) {
+        if (exit_locks_) --exit_locks_;
+        result = 0;
+    } else if (service == Service::self_controller && !tipc && (command == 11 || command == 12 || command == 14) && args < end) {
+        const uint8_t bit = command == 11 ? 1 : command == 12 ? 2 : 4;
+        applet_notifications_ = static_cast<uint8_t>((applet_notifications_ & ~bit) | ((m[args] & 1) ? bit : 0));
+        result = 0;
+    } else if (service == Service::self_controller && !tipc && command == 13 && args < end) {
+        focus_policy_ = m[args] & 0xffffff;
+        result = 0;
+    } else if (service == Service::self_controller && !tipc && command == 16 && args < end) {
+        suspend_out_of_focus_ = m[args] & 1;
+        result = 0;
+    } else if (service == Service::self_controller && !tipc && (command == 9 || command == 91)) {
+        copied = copy_applet_event(command == 91 ? 1 : 2);
+        result = copied ? 0 : no_sessions;
+    } else if (service == Service::self_controller && !tipc && command == 90) {
+        output_size = sizeof(uint64_t); // The standalone process has accumulated no applet suspend time.
+        result = 0;
+    } else if (service == Service::common_state_getter && !tipc && command == 900 && args < end) {
+        exit_to_library_applet_ = m[args] & 1;
+        result = 0;
+    } else if (service == Service::random && command == 0 && output_buffer) {
+        if (!buffer_size) result = 0;
+        else if (buffer_size > UINT32_MAX || !memory.writable(memory.context, buffer_address, buffer_size)) result = 0xcc01;
+        else if (BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(buffer_address), static_cast<ULONG>(buffer_size),
+                                 BCRYPT_USE_SYSTEM_PREFERRED_RNG) >= 0) result = 0;
+    }
+
+    if (trace) std::fprintf(stderr, " [service result %#x]", result);
+    std::ranges::fill(m, 0);
+    const bool has_handle = moved || copied;
+    if (has_handle) {
+        m[2] = moved ? 1u << 5 : 1u << 1;
+        m[3] = moved ? moved : copied;
+    }
+    const size_t data_start = has_handle ? 4 : 2;
+    if (tipc) {
+        m[1] = (has_handle ? special : 0) | 1u;
+        m[data_start] = result;
+    } else {
+        const size_t output_words = (output_size + 3) / 4;
+        const size_t head = domain ? 8 : 4;
+        if (domain) m[4] = child ? 1 : 0;
+        const size_t raw_words = head + 4 + output_words + (child ? 1 : 0);
+        m[1] = (has_handle ? special : 0) | static_cast<uint32_t>(raw_words);
+        m[head] = sfco;
+        m[head + 1] = version;
+        m[head + 2] = result;
+        m[head + 3] = token;
+        if (output_size) std::memcpy(&m[head + 4], output_data, output_size);
+        if (child) m[head + 4 + output_words] = child;
+    }
+    return 0;
+}

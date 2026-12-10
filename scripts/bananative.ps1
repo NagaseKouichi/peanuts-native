@@ -3,6 +3,7 @@
 # it downloads micromamba (github.com/mamba-org/micromamba-releases) when there is none on PATH, and the packages from conda-forge, about 400 MB in all,
 # into <folder>\bananative\ (asked once). The environment's path is remembered in .bananative-env in the repository (not committed). Usage:
 #   scripts\bananative.bat                       the window
+#   scripts\bananative.bat library [...]         the Windows game library
 #   scripts\bananative.bat pack <game> [...]     scripts/pack_android.py <game folder | .nup file> [its options]
 #   scripts\bananative.bat check                 check the environment's tools
 #   scripts\bananative.bat setup [<folder>]      make (or remake) the environment in <folder>\bananative\
@@ -95,9 +96,10 @@ $dn = Join-Path $envDir 'dotnet'
 if (Test-Path $dn) { $env:DOTNET_ROOT = $dn }
 switch ($cmd) {
     'gui' { & $py (Join-Path $Repo 'scripts\pack_gui.py') @rest }
+    'library' { & $py (Join-Path $Repo 'scripts\windows_launcher.py') @rest }
     'pack' { & $py (Join-Path $Repo 'scripts\pack_android.py') @rest }
     'check' { & $py $Check }
     'python' { & $py @rest }
-    default { Die "unknown command $cmd (gui, pack, check, setup, python)" }
+    default { Die "unknown command $cmd (gui, library, pack, check, setup, python)" }
 }
 exit $LASTEXITCODE

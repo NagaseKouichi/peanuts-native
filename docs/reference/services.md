@@ -12,6 +12,27 @@ SDK calls and system services the host answers (`dm/host/hle_*.c`). Each entry: 
 - **Found on:** [Super Mario Galaxy](../../dm/games/010099C022B96000/README.md) (SDK 18): `nn::hid::InitializeTouchScreen(int, int)`, the SDK 18 overload of the hooked `InitializeTouchScreen()`; [Super Mario Odyssey](../../dm/games/0100000000010000/README.md) (SDK 7): `account::OpenPreselectedUser`, then `bcat::Initialize`, then `audio::AcquireAudioDeviceSwitchNotification`, and a null read in `account::GetLastOpenedUser`.
 - **Note:** the same abort from other services: `ec::InitializeForShopServiceAccessors` ([Shop service accessors](#shop-service-accessors)), `pctl::IsFreeCommunicationAvailable` ([Parental controls and free communication](#parental-controls-and-free-communication)), `oe::FinishStartupLogo` ([The startup logo](#the-startup-logo)), `hid::VibrationNode::Update` ([Vibration values flushed by the SDK's vibration graph](#vibration-values-flushed-by-the-sdks-vibration-graph)), `audio::GetAudioDeviceOutputVolume` ([Audio device output volume and names](audio.md#audio-device-output-volume-and-names)), `capsrv::InitializeForApplication` ([Album calls fail with no album](#album-calls-fail-with-no-album)), `settings::LanguageCode` ([Language codes](#language-codes)), and the rest of this file.
 
+### CMIF control requests and domain objects on Windows
+
+- **Symptom:** the Windows SDK starts `lm` at boot, then issues `Break` with result `0xe401` or `0xf001` inside `nninitInitializeSdkModule`.
+- **Cause:** the SDK resolves `lm` through TIPC, then sends CMIF control requests to query the pointer buffer and convert the session into a domain before it opens its logger. Missing service sessions and control replies leave the client unable to open the domain object.
+- **Fix:** `windows/host/hipc.cpp` responds to both control request types, tracks domain object IDs and writes those IDs into CMIF domain replies. `lm` opens an `ILogger` object and accepts log packets as the retail service does. `DM_SVC=1` traces session requests and `Break` reports the guest result and return addresses. [HIPC](https://switchbrew.org/wiki/IPC_Marshalling), [Log services](https://switchbrew.org/wiki/Log_services).
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md#found-on-this-game).
+
+### Guest buffer addresses in Windows IPC
+
+- **Symptom:** `csrng` opens successfully but its request fails with `0xcc01`. `DM_SVC=1` shows that the output buffer address lost its high bits.
+- **Cause:** the SDK's map-alias buffer writer in this build encodes 39 bits of the pointer. Windows high-entropy ASLR can place the host stack above that range.
+- **Fix:** the Windows ARM64 executable uses the standard ASLR range so Windows places its guest-accessible stack and allocations below the SDK's limit. `csrng` validates the decoded output buffer against guest memory before filling it with the Windows system random generator. [Windows linker documentation](https://learn.microsoft.com/en-us/cpp/build/reference/highentropyva-support-64-bit-aslr).
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md#found-on-this-game).
+
+### Foreground applet initialization on Windows
+
+- **Symptom:** Windows reaches `nnMain` and reads a null applet controller, or waits indefinitely for the first applet message during SDK startup.
+- **Cause:** the SDK opens `appletOE` as a domain, retrieves the application interfaces and creates the GPU-error worker before receiving a foreground notification.
+- **Fix:** the Windows applet domain binds the application process, owns the application interfaces and hands out copied event handles. The host models the applet's initial foreground transition by queuing `FocusStateChanged`. Receiving it drains the message and clears the event. [Applet Manager protocol](https://switchbrew.org/wiki/AM_services).
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md#found-on-this-game).
+
 ### SDK 3.6.0 answered as SDK 4
 
 - SDK 3.6.0 booted to its frame loop with the provisional profile as generated and no host change: the services, the NVN API version (53, as for every SDK up to 10), the audio output and the heap all answered as for SDK 4.
@@ -305,6 +326,29 @@ Most service calls can be found before they crash, before the first boot or the 
 <!-- PEANUTS end -->
 
 ## Input
+
+### Windows keyboard edges wait for the controller poll
+
+- **Symptom:** keyboard input in a Windows rhythm game reaches the SDK a frame or more after dispatch.
+- **Cause:** the game window stored the key state, and the HID host next published it when the 16 ms controller timer ran. The game's own poll then waited for the latest Npad sample.
+- **Fix:** publish each keyboard transition and focus-loss release to the active player-one rings from the window message. Use the latest cached controller state so keyboard dispatch does not poll controllers. The timer still maintains controller history.
+- **Check:** the Windows HID self-test checks that pressing a key and clearing it update the Handheld ring before returning. `DM_HORIZON_LATENCY_TRACE` reports dispatch, publication and SDK read times.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md#found-on-this-game).
+
+### Windows recognizes a HID gamepad that XInput cannot see
+
+- **Symptom:** Windows lists a connected gamepad, and all four `XInputGetState` calls report that no controller is connected.
+- **Cause:** the device exposes a standard HID gamepad collection without an XInput interface. The Windows host only polled XInput.
+- **Fix:** the game window registers joystick and gamepad Raw Input collections. The Windows HID parser decodes reports through each device's descriptor, and the host publishes the result through the shared Npad slots. XUSB collections identified by `IG_` continue through XInput. Devices with nonstandard button numbering can have a hardware mapping shared by every title.
+- **Found on:** 8BitDo Lite 2 over Bluetooth in D-input mode, on the Windows ARM64 host.
+
+### Windows controller outside XInput slot zero
+
+- **Symptom:** a Windows XInput controller on a nonzero index is ignored, including when the game only reads player one.
+- **Cause:** the Windows HID host polled one hard-coded XInput index and published only one Npad slot.
+- **Fix:** enumerate the four XInput indices and assign their controllers to the Handheld and FullKey slots the game enables. Keep existing assignments on hot-plug. Publish current input and device type through shared memory, signal the Npad style event on connect and disconnect, and route vibration to the controller assigned to the requested slot.
+- **Check:** Windows ARM64 `--self-test` covers a controller connected on a nonzero index, a second controller in a nonconsecutive player slot, keyboard merging, analog input, disconnect notification and vibration routing.
+- **Found on:** Windows HID host and its synthetic controller tests.
 
 ### Controller disconnect between style and player lookup
 
@@ -959,9 +1003,10 @@ Most service calls can be found before they crash, before the first boot or the 
 
 ### Nintendo-extension glyphs for button icons
 
-- **Symptom:** controller-button icons in text show as `?`.
+- **Symptom:** controller-button icons in text show as `?` or unrelated symbols.
 - **Cause:** those glyphs come from the system shared font's Nintendo-extension set (private-use code points; Mario's `GameMsg/Key.msbt` uses U+E0E0–E0F0 for A/B/X/Y/L/R/ZL/ZR/SL/SR/D-pad/+/−, U+E0AB–E0AE for D-pad directions, U+E090–E097 for stick arrows, U+E100/E101 for sticks).
 - **Fix:** `dm/tools/make_ext_font.py` generates a stand-in `nintendo_ext.ttf` with those icons; the host serves it for shared-font type 5 (`DM_FONT_DIR` or `DM_SHARED_FONT_EXT`) and a desktop font for the other types.
+- **Windows:** `seguisym.ttf` assigns its own glyphs to the same private-use code points, so a game can draw unrelated icons in otherwise readable text. The Windows build embeds the generated font through `make_ext_font.py --c-header` and serves it for type 5 from `WindowsFonts`. The parasol practice in [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md#found-on-this-game) requests U+E0E0 (A), U+E0EC (D-pad down) and U+E0F0 (Minus).
 - **Note:** to find which code points a title uses, scan the `TXT2` sections of its MSBT files for U+E000–F8FF.
 - **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md).
 
@@ -1239,6 +1284,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** `PlayReport::Send` returns a nontrivial `AsyncContext` in the caller's x8 storage that expects an initialized state and connects to `prepo:u` if unhandled.
 - **Fix:** in `dm/host/hle_offline.c`, `h_prepo_SendU` invokes the guest's `nn::prepo::AsyncContext::AsyncContext(Result)` constructor with `RES_OK` via x8, completing the asynchronous telemetry report offline without requiring a service session.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md).
+
+### The Windows HID ring republished an odd sequence
+
+- **Symptom:** the Windows guest window opens and then hangs before presenting a frame. The main thread stays in `nn::hid::detail::GetNpadStates`.
+- **Cause:** the SDK's reader retries a slot with an odd sequence, treating it as a write in progress. The Windows input producer used the payload's sampling number as the slot's sequence, so an old odd slot stayed invalid even after the producer moved on.
+- **Fix:** `hid_input.cpp` marks the slot odd while writing and even when publishing. Each ring keeps consecutive sampling numbers in the payload that the SDK returns to the game.
+- **Check:** the Windows ARM64 self-test reads two published Handheld slots using the SDK's even-sequence and consecutive-sample checks. With `DM_HORIZON_INPUT_TRACE=1`, the real SDK reports 16 Handheld samples with attributes `0x3f` and sees the press and release published from the Win32 window.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
 
 <!-- PEANUTS(upstream-candidate) begin -->
 ### Older SDK ControllerSupportArg reads past buffer end in ctrl_arg_parse

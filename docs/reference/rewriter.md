@@ -11,6 +11,15 @@ The NSO rewriter (`dm/tools/patch_nso.py`) and its per-build tables (`dm/tools/s
 - **Fix:** install `capstone>=5,<6` (README and CI). `patch_nso.py` checks the major version (`cs_version()`) before it disassembles anything, and the NSP script checks it before building or surveying, so the extraction is not wasted; both print the install command for the Python that runs them. Capstone 6 is not supported.
 - **Found on:** [Celeste](../../dm/games/01002B30028F6000/README.md#found-on-this-game).
 
+## Windows ARM64
+
+### Stack writeback with a guest x18 operand
+
+- **Symptom:** the Windows rewriter rejects an SDK instruction such as `stp x18, x19, [sp, #-0x10]!`.
+- **Cause:** Windows reserves hardware x18 for its thread environment block. Virtualizing the guest's x18 with the ordinary scratch sequence changes SP before the displaced instruction reads it, and Windows reserves only 16 bytes below the live stack pointer.
+- **Fix:** the Windows rewrite reserves an aligned scratch frame below both original stack positions, substitutes the captured guest SP as the instruction's writeback base, and restores guest x18, the scratch registers, and the resulting SP. The native NSO fixture exercises pre-index stores and post-index loads.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md#found-on-this-game).
+
 ## Patches across updates
 
 ### Function-matched cuts for unregistered builds

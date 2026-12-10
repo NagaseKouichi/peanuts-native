@@ -1065,7 +1065,7 @@ def package_current(lib_dir, pkg):
 
 def map_keys(path):
     """The keys of a shader_map.tsv (column 4 of its package rows)"""
-    with open(path) as f: return {c[3] for c in (l.rstrip('\n').split('\t') for l in f) if len(c) > 4 and c[0].endswith('.bin')}
+    with open(path, encoding='utf-8') as f: return {c[3] for c in (l.rstrip('\n').split('\t') for l in f) if len(c) > 4 and c[0].endswith('.bin')}
 
 
 def table_lines(path):

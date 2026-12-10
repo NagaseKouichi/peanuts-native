@@ -4,6 +4,28 @@ The audio renderer (`dm/host/hle_audren.c`), AudioOut, audio devices and codecs.
 
 ## Audio renderer
 
+### Windows waveOut queue shifts rhythm cues
+
+- **Symptom:** a rhythm game's keyboard input reaches the SDK, while notes heard from Windows can land later than the game's beat timeline.
+- **Cause:** the Windows CPU audio worker renders on a 5 ms cadence for this title and submits the PCM through `waveOut`. Queued samples play later than their SDK render time. The worker can also leave longer gaps between renders or lose blocks when output rejects them.
+- **Fix:** pace output from shared WASAPI buffer events and refill only to the target padding. Request the endpoint's low shared period when its mix format matches the guest rate and stereo layout. A partial PCM block can span two events. The worker requests MMCSS audio scheduling and flushes queued audio when the guest stops or restarts the renderer. `waveOut` remains the fallback when WASAPI is unavailable.
+- **Check:** `DM_HORIZON_LATENCY_TRACE` reports WASAPI padding or `waveOut` frames ahead of the playback cursor, plus staging, rejected writes and render gaps. Measuring sound at the listener requires an external timing reference.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md#found-on-this-game) on the Windows ARM64 host.
+
+### The SDK CPU renderer flushes data cache on Windows
+
+- **Symptom:** the Windows guest opens its CPU audio renderer, then raises `0xc000001d` when it creates a reverb effect.
+- **Cause:** the SDK's `FlushDataCache` uses `DC CIVAC`, which this Windows ARM64 user process cannot execute. Native Windows memory is coherent for its CPU users. The output and graphics APIs manage cache visibility for their device buffers.
+- **Fix:** the Windows host resolves the SDK's data-cache flush to a memory barrier. The renderer size query and open go through the SDK's CPU/manual path, using the size that backend requests.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
+
+### The Windows SDK CPU renderer opens without producing sound
+
+- **Symptom:** the game starts on Windows and responds to input, but opening the SDK's CPU renderer alone produces no PCM.
+- **Cause:** the renderer is in manual execution mode. The host must call the SDK's renderer regularly and feed its device sink to the Windows audio device.
+- **Fix:** start a worker through the SDK's thread API and pace the renderer from the Windows performance counter. Use the SDK update mutex while generating its command list. The SDK runs the DSP commands, and the Windows host reads the bounded SDK 21 device sink and queues stereo PCM to the default Windows output. The host joins the worker before closing the renderer.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
+
 ### Running the SDK's own renderer on the CPU
 
 Check whether the SDK carries the renderer: list the `sdk` module's exports for `nn::audio::server::` and `nn::audio::dsp::CommandListProcessor`. If they are there ([Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md), SDK 16), do not write a mixer:

@@ -1,5 +1,5 @@
 # Generic NSO rewriter: Switch aarch64 module → an image that can execute natively on Apple systems.
-# Usage: patch_nso.py <NSO file> <output dir> <module name> [--target apple|android]
+# Usage: patch_nso.py <NSO file> <output dir> <module name> [--target apple|android|windows]
 # Rewrites (the Apple kernel modifies x18 and tpidr_el0; Horizon's thread area, svc and timers have no counterpart on Apple):
 #   x18 read/write      → thread slot K18 (TSD, via tpidrro_el0; --target android: the block at [tpidr_el0 + 0x10], see "Targets")
 #   mrs tpidr_el0       → read thread slot KTLS; msr tpidr_el0 → write KTLS
@@ -55,11 +55,13 @@ progress('load')
 # tpidrro_el0 + key page entry (the key number × 8). android: Linux keeps tpidrro_el0 at 0 for arm64 tasks and tpidr_el0 is Bionic's thread pointer, whose TCB word 2
 # (TLS_SLOT_APP, left to applications) holds the host's slot block (dm/host/plat/plat_android.c); a slot is [tpidr_el0 + 0x10] + key page entry (the slot's offset in the block).
 # The android form is one instruction longer (ldr after the mrs); the loader refuses a module of the other target (fixups TARGET_ANDROID). android/PORTING.md "Thread slots"
+# Windows keeps the TEB in x18. Its key page also records the TEB-relative address of the host's Win32 TLS slot.
+# Each Windows gate traps at a registered breakpoint; the host reads and resumes the ARM64 exception context.
 ARGS = sys.argv[1:]
 TARGET = 'apple'
 if '--target' in ARGS:
     ti = ARGS.index('--target')
-    if ti + 1 >= len(ARGS) or ARGS[ti + 1] not in ('apple', 'android'): sys.exit('[RED] --target takes apple or android')
+    if ti + 1 >= len(ARGS) or ARGS[ti + 1] not in ('apple', 'android', 'windows'): sys.exit('[RED] --target takes apple, android or windows')
     TARGET = ARGS[ti + 1]; del ARGS[ti:ti + 2]
 # PEANUTS: --xmod <file> (scripts/pack_android.py, for a module of a build with code mods; "Cross-module branches" near the end of this file). Without it nothing below differs
 XMOD = None
@@ -67,7 +69,7 @@ if '--xmod' in ARGS:
     xi = ARGS.index('--xmod')
     if xi + 1 >= len(ARGS): sys.exit('[RED] --xmod takes the layout file')
     XMOD = ARGS[xi + 1]; del ARGS[xi:xi + 2]
-if len(ARGS) != 3: sys.exit('usage: patch_nso.py <NSO file> <output dir> <module name> [--target apple|android]')
+if len(ARGS) != 3: sys.exit('usage: patch_nso.py <NSO file> <output dir> <module name> [--target apple|android|windows]')
 src, outdir, NAME = ARGS
 # An NSO, or an NRO (a module the game loads at run time with nn::ro, Super Smash Bros. Ultimate's fighter code), rewritten as an NSO of the same layout would be. nso.py checks the file
 # against its header before anything is allocated (a damaged module stops here with a [RED] line)
@@ -221,6 +223,7 @@ for off, ob, nb, why in cuts:
 # Key page indices are fixed; the key page content is written by the loader as "actual key number × 8".
 KEYS = {'K18': 508, 'KTLS': 509, 'KTLR': 510, 'KGATE': 511}
 KEY_INDEX = {k: i for i, k in enumerate(('K18', 'KTLS', 'KTLR', 'KGATE'))}
+if TARGET == 'windows': KEY_INDEX['TEB_TLS'] = len(KEY_INDEX)
 
 # ---- Unreal console variables in main (dm/tools/ue_cvar.py finds them by their registered names, without a build ID) ----
 # The fixups table names each one's TAutoConsoleVariable (UE_CVAR:<name>); the host writes those the profile decides on (hle_fpslock.c, hle_uecvar.c)
@@ -301,8 +304,11 @@ def emit_key_addr(reg, kind):
     fix.append((len(patch), kind)); emit(ADRP(reg, here(), KEY_PAGE_OFF)); emit(LDRX(reg, reg, KEY_INDEX[kind]))
 
 def emit_tp(reg):
-    """reg = this thread's slot base (Targets above): mrs tpidrro_el0, or on android mrs tpidr_el0; ldr reg,[reg,#0x10]"""
+    """reg = this thread's slot base (Targets above)."""
     if TARGET == 'android': emit(MRS_TPIDR(reg)); emit(LDRX(reg, reg, 2))
+    elif TARGET == 'windows':
+        emit_key_addr(reg, 'TEB_TLS')
+        emit(ADDR(reg, 18, reg)); emit(LDRX(reg, reg))
     else: emit(MRS_TPIDRRO(reg))
 
 def emit_slot_addr(base, key_reg, kind):
@@ -352,9 +358,40 @@ def sp_delta(ins):
     assert not re.match(r'(sp|wsp),', ins.op_str), f'writes sp: {ins.address:x} {ins.op_str}'
     return 0
 
+def site_windows_sp_writeback(ins, delta):
+    """Run a stack-memory instruction with its guest SP held in a scratch register.
+
+    The temporary frame sits below both SP values, so a pre-index store and a
+    post-index load cannot touch its spills. SP stays aligned and all scratch
+    registers are restored before the new guest SP becomes the hardware SP.
+    """
+    if delta % 16 or not any(op.type == ARM64_OP_MEM and ins.reg_name(op.mem.base) == 'sp' for op in ins.operands):
+        sys.exit(f'[RED] Unsupported Windows x18 stack writeback at {ins.address:#x}')
+    S, T, K = pick(regs_in(ins), 3)
+    frame = 32 + max(0, -delta)
+    assert frame + max(0, delta) <= 0xFFF
+    start = here()
+    emit(SUBI(31, 31, frame))
+    emit(STP(S, T, 31, 0)); emit(STRX(K, 31, 2))
+    emit_tp(K); emit_slot_addr(K, S, 'K18'); emit(LDRX(S, K))
+    emit(ADDI(T, 31, frame))
+    word = subst(ins, S)
+    shifted = (word & ~(31 << 5)) | (T << 5)
+    if (word >> 5) & 31 != 31 or dis(shifted, here()).op_str != dis(word, here()).op_str.replace('[sp', f'[x{T}'):
+        sys.exit(f'[RED] Cannot relocate Windows x18 stack writeback at {ins.address:#x}')
+    emit(shifted)
+    emit(STRX(S, K))
+    emit(LDRX(K, 31, 2)); emit(LDP(S, T, 31, 0))
+    emit(ADDI(31, 31, frame + delta))
+    emit(B(here(), ins.address + 4))
+    return start
+
+
 def site_plain(ins):
     S, T = pick(regs_in(ins))
     dlt = sp_delta(ins)
+    if TARGET == 'windows' and dlt:
+        return site_windows_sp_writeback(ins, dlt)
     save = -16 if dlt == 0 else -112          # Instructions that modify sp write below sp, so the scratch save is placed deep in the reserved area
     assert dlt == 0 or dlt >= -96, f'sp delta {dlt} at {ins.address:x}'
     start = here()
@@ -367,6 +404,8 @@ def site_plain(ins):
 def site_sp(ins):
     """Destination is sp and a source is x18 (Engage's alloca: mov x18, sp; sub x18, x18, x0; mov sp, x18). site_plain saves its scratch relative to the old sp and would restore it relative to the new one:
     copy the old sp into T first, and after the instruction restore S / T relative to T (without writeback, ldp may use the base register as a destination). x18 is not written, so the slot is not written back"""
+    if TARGET == 'windows':
+        sys.exit(f'[RED] Windows cannot restore x18 rewrite scratch after changing sp at {ins.address:#x}')
     S, T = pick(regs_in(ins))
     start = here()
     emit(STP(S, T, 31, -16)); emit_tp(T); emit_slot_addr(T, S, 'K18'); emit(LDRX(S, T))
@@ -416,8 +455,10 @@ def site_pcrel(ins):
 def site_br(ins, base, count):
     """Jump table br x18: target = base + 4i. Stash x16 in the red zone → equally spaced landing pads → restore x16 → original target."""
     start = here()
-    emit(STUR(16, 31, -16)); emit(STUR(17, 31, -24))   # x16 / x17 are temporary registers that can stay live within a function; save them to the red zone before borrowing
-    emit_tp(16); emit_slot_addr(16, 17, 'K18'); emit(LDRX(16, 16)); emit(LDUR(17, 31, -24))
+    if TARGET == 'windows': emit(STP_PRE(16, 17, 31, -16))
+    else: emit(STUR(16, 31, -16)); emit(STUR(17, 31, -24))
+    emit_tp(16); emit_slot_addr(16, 17, 'K18'); emit(LDRX(16, 16))
+    if TARGET != 'windows': emit(LDUR(17, 31, -24))
     padbase = start + 4 * 24
     delta = padbase - base
     op = ADDI if delta >= 0 else SUBI; dl = abs(delta)
@@ -431,7 +472,8 @@ def site_br(ins, base, count):
     tails = padbase + 4 * count
     for i in range(count): emit(B(here(), tails + 8 * i))
     for i in range(count):
-        emit(0xF85F0000 | (31 << 5) | 16)      # ldur x16,[sp,#-16]
+        if TARGET == 'windows': emit(LDP_POST(16, 17, 31, 16))
+        else: emit(LDUR(16, 31, -16))
         emit(B(here(), base + 4 * i))
     return start
 
@@ -439,15 +481,20 @@ def site_br_tab(ins, targets):
     """Offset-table br x18 (ldrsw x18,[xB,x18,lsl #2]; add x18,x18,xB): target = table base + signed entry; the table is constant, so all targets are read at rewrite time.
     x16 = guest x18, compared with each target in turn (adrp + add put the target address in x17); on a match restore x16 / x17 and jump to the original target; no match → brk (the original bounds check already stops out-of-range indices)"""
     start = here()
-    emit(STUR(16, 31, -16)); emit(STUR(17, 31, -24))   # as in site_br: save x16 / x17 to the red zone before borrowing
+    windows = TARGET == 'windows'
+    if windows: emit(STP_PRE(16, 17, 31, -16))
+    else: emit(STUR(16, 31, -16)); emit(STUR(17, 31, -24))
     emit_tp(16); emit_slot_addr(16, 17, 'K18'); emit(LDRX(16, 16))
     uniq = sorted(set(targets))
     pads = here() + 4 * (4 * len(uniq) + 1)
+    pad_size = 8 if windows else 12
     for k, t in enumerate(uniq):
-        emit(ADRP(17, here(), t)); emit(ADDI(17, 17, t & 0xFFF)); emit(CMPR(16, 17)); emit(BEQ(here(), pads + 12 * k))
+        emit(ADRP(17, here(), t)); emit(ADDI(17, 17, t & 0xFFF)); emit(CMPR(16, 17)); emit(BEQ(here(), pads + pad_size * k))
     emit(BRK(0x18))
     for t in uniq:
-        emit(LDUR(16, 31, -16)); emit(LDUR(17, 31, -24)); emit(B(here(), t))
+        if windows: emit(LDP_POST(16, 17, 31, 16))
+        else: emit(LDUR(16, 31, -16)); emit(LDUR(17, 31, -24))
+        emit(B(here(), t))
     return start
 
 def site_blr(ins):
@@ -469,10 +516,13 @@ def site_sysreg_x18(ins, source, dest):
     """PEANUTS: move between virtual slots when an MRS/MSR names guest x18."""
     value, addr, key = 16, 17, 15
     start = here()
-    emit(STP(value, addr, 31, -16)); emit(STUR(key, 31, -24))
+    windows = TARGET == 'windows'
+    if windows: emit(STP_PRE(value, addr, 31, -32)); emit(STRX(key, 31, 2))
+    else: emit(STP(value, addr, 31, -16)); emit(STUR(key, 31, -24))
     emit_tp(addr); emit_slot_addr(addr, key, source); emit(LDRX(value, addr))
     emit_tp(addr); emit_slot_addr(addr, key, dest); emit(STRX(value, addr))
-    emit(LDUR(key, 31, -24)); emit(LDP(value, addr, 31, -16))
+    if windows: emit(LDRX(key, 31, 2)); emit(LDP_POST(value, addr, 31, 32))
+    else: emit(LDUR(key, 31, -24)); emit(LDP(value, addr, 31, -16))
     emit(B(here(), ins.address + 4))
     return start
 
@@ -491,10 +541,13 @@ def site_tpidr_write(ins):
     if N == 18: return site_sysreg_x18(ins, 'K18', 'KTLS')   # PEANUTS: read the guest slot, not the live host register
     (T,) = pick({N}, 1)
     start = here()
-    emit(0xF81F0000 | (31 << 5) | T)           # stur xT,[sp,#-16]
     tmp = next(x for x in (16, 17) if x not in (N, T))
-    emit(STUR(tmp, 31, -24)); emit_tp(T); emit_slot_addr(T, tmp, 'KTLS'); emit(STRX(N, T)); emit(LDUR(tmp, 31, -24))
-    emit(0xF85F0000 | (31 << 5) | T)           # ldur xT,[sp,#-16]
+    windows = TARGET == 'windows'
+    if windows: emit(STP_PRE(T, tmp, 31, -16))
+    else: emit(STUR(T, 31, -16)); emit(STUR(tmp, 31, -24))
+    emit_tp(T); emit_slot_addr(T, tmp, 'KTLS'); emit(STRX(N, T))
+    if windows: emit(LDP_POST(T, tmp, 31, 16))
+    else: emit(LDUR(tmp, 31, -24)); emit(LDUR(T, 31, -16))
     emit(B(here(), ins.address + 4))
     return start
 
@@ -506,6 +559,10 @@ def emit_gate_call():
 
 def emit_registered_gate(kind, arg, off):
     """Call the host and continue in this stub. gates.tsv keys the call by the address of its ldp."""
+    if TARGET == 'windows':
+        gates.append((here(), kind, arg, off))
+        emit(BRK(0xF000))
+        return
     emit(STP_PRE(29, 30, 31, -16))
     emit_gate_call()
     emit(BLR(30))
@@ -528,14 +585,9 @@ def site_obs(off, oid, word):
     assert ins.mnemonic not in ('adr', 'adrp', 'b', 'bl', 'br', 'blr', 'ret', 'cbz', 'cbnz', 'tbz', 'tbnz') and not ins.mnemonic.startswith('b.') \
         and not (ins.mnemonic.startswith('ldr') and '[' not in ins.op_str) and not has18(ins), f'observation gate original instruction cannot be relocated {off:#x} {ins.mnemonic} {ins.op_str}'
     start = here()
-    emit(STP_PRE(29, 30, 31, -16))
-    emit_gate_call()
-    emit(BLR(30))
-    ret = here()
-    emit(LDP_POST(29, 30, 31, 16))
+    emit_registered_gate('obs', oid, off)
     emit(word)
     emit(B(here(), off + 4))
-    gates.append((ret, 'obs', oid, off))
     return start
 
 # ---- Exclusive windows ----
@@ -2413,8 +2465,7 @@ def spin_emit(g):
             ft = a + 4 * (len(n['ins']) - n.get('pre', 0))
             if not (i + 1 < len(R) and R[i + 1] == ft): fixes.append((len(patch), None, ft)); emit(0)   # the next instruction is not the next one copied
     pause = here()
-    emit(STP_PRE(29, 30, 31, -16)); emit_gate_call(); emit(BLR(30)); ret = here(); emit(LDP_POST(29, 30, 31, 16))
-    gates.append((ret, 'spin', 0, T)); emit(B(here(), cpy[T]))
+    emit_registered_gate('spin', 0, T); emit(B(here(), cpy[T]))
     def out(t):   # an exit taken by a conditional branch: through a b next to the copy
         if t not in tramp: tramp[t] = here(); emit(B(here(), t))
         return tramp[t]
@@ -2610,6 +2661,7 @@ with open(P('fixups.tsv'), 'w', encoding='utf-8', newline='\n') as f:
     if TWO: f.write(f'# BACK_OFF\t{BACK_OFF:#x}\n# BACK_LEN\t{BACK_LEN:#x}\n')   # the back patch area (TWO): its offset in the image, and its length, the last bytes of the file
     for k in KEY_INDEX: f.write(f'# KEY_{k}_IDX\t{KEY_INDEX[k]}\n')
     if TARGET == 'android': f.write('# TARGET_ANDROID\t1\n')   # the slot base of Targets above: an Apple host refuses this module, an Android host every other
+    if TARGET == 'windows': f.write('# TARGET_WINDOWS\t1\n')
     if FS_STATE_OFF:
         key = 'FPS_LIMIT_STATE_OFF' if LIMIT_STATE else 'FPS_STATE_OFF'
         f.write(f'# {key}\t{FS_STATE_OFF:#x}\n')

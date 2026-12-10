@@ -4,6 +4,29 @@ Guest threads, their synchronization and how the host schedules them. Each entry
 
 ## Thread creation and cores
 
+### Windows address arbitration scans the guest heap
+
+- **Symptom:** `DM_HORIZON_TIMING` reports milliseconds per `WaitForAddress` and `SignalToAddress` in a sprite menu, with negligible time waiting for the service lock.
+- **Cause:** the pointer check called `VirtualQuery` while holding the service lock. Windows walks the contiguous pages with matching attributes starting at the requested page. On large committed heaps the signal caller and the waiter both pay for a range scan, and the waiter may also block while the peer validates its pointer.
+- **Fix:** track protection for each committed guest heap page inside the Windows address space. Heap resize, permission changes, transfer memory and stack borrowing update the same table after the Windows operation succeeds. The SVC checks the pages it touches under the service lock. The arbiter's matching, priority and wake semantics are unchanged.
+- **Check:** the Windows NSO fixture accepts a read-only address for a plain signal and rejects a modifying signal. It also rejects access to the borrowed stack source and accepts it after the source is restored.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
+
+### Windows guest workers inherit the lowest-numbered host cores
+
+- **Symptom:** a guest waits for its workers while the Windows ARM64 device has unused performance cores.
+- **Cause:** the host mapped the guest's three core numbers onto the first three permitted Windows logical processor indices. Windows can number its efficiency cores before its faster cores.
+- **Fix:** rank permitted processors within the process's group by the Windows CPU set efficiency class when mapping the guest mask. The SDK continues to see its original guest core numbers and mask. The Windows timing log reports the guest main thread's CPU time and wall time inside Horizon services.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
+
+### Guest mutex handoff and condition waits on Windows
+
+- **Symptom:** Windows guest workers start and then abort at SVC `0x1b` while unlocking a contended SDK mutex.
+- **Cause:** Windows threads and native handles provide thread lifetime and waiting, while the SDK's mutex ownership and condition state live in guest words.
+- **Fix:** `horizon.cpp` lets the SDK take uncontended locks with its own atomic instructions. The arbitration SVCs queue contended waiters by priority and arrival, transfer ownership in the lock word before waking the next thread, and set the condition key before unlocking, as `hle_thread.c` does. Windows condition objects block the native threads while they are queued.
+- **Check:** the Windows NSO fixture verifies mutex release, condition signalling and delivery of the lock to the waiting thread. It also checks polling and updating an address through the arbiter used by the game's job queues.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
+
 ### Publishing a new thread's scheduler fields
 
 - **Symptom:** TSan reports `thread_main` writing `host_work` while `thr_runnable` reads it during a same-core yield (`t_notify_sched`, issue #411).
