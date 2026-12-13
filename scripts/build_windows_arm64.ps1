@@ -2,6 +2,7 @@ param(
     [string]$Compiler = 'aarch64-w64-mingw32-clang++.exe',
     [string]$ShaderCompiler = 'dxc.exe',
     [string]$FontPython = 'python.exe',
+    [string]$AstcEncoderSource,
     [string]$OutDir = (Join-Path ([IO.Path]::GetTempPath()) 'banana-native-arm64'),
     [switch]$Run
 )
@@ -36,8 +37,11 @@ $dxcPath = if ($dxc) {
 }
 if (-not $dxcPath) { throw '[RED] DirectX Shader Compiler not found. Pass -ShaderCompiler with the path to dxc.exe.' }
 $shaders = @(
-    @{ Profile = 'cs_6_0'; Entry = 'main'; Source = 'windows/host/selftest_compute.hlsl'; Symbol = 'selftest_compute_dxil' }
+    @{ Profile = 'cs_6_0'; Entry = 'main'; Source = 'windows/host/selftest_compute.hlsl'; Symbol = 'selftest_compute_dxil' },
+    @{ Profile = 'cs_6_0'; Entry = 'bounded_constants'; Source = 'windows/host/selftest_compute.hlsl'; Symbol = 'selftest_bounded_constants_dxil' }
     @{ Profile = 'vs_6_0'; Entry = 'vertex_main'; Source = 'windows/host/selftest_graphics.hlsl'; Symbol = 'selftest_vertex_dxil' }
+    @{ Profile = 'vs_6_0'; Entry = 'vertex_color'; Source = 'windows/host/selftest_graphics.hlsl'; Symbol = 'selftest_color_dxil' }
+    @{ Profile = 'ps_6_0'; Entry = 'feedback_main'; Source = 'windows/host/selftest_graphics.hlsl'; Symbol = 'selftest_feedback_dxil' }
     @{ Profile = 'ps_6_0'; Entry = 'fragment_main'; Source = 'windows/host/selftest_graphics.hlsl'; Symbol = 'selftest_fragment_dxil' }
     @{ Profile = 'vs_6_0'; Entry = 'vertex_main'; Source = 'windows/host/sprite_preview.hlsl'; Symbol = 'sprite_vertex_dxil' }
     @{ Profile = 'ps_6_0'; Entry = 'fragment_main'; Source = 'windows/host/sprite_preview.hlsl'; Symbol = 'sprite_fragment_dxil' }
@@ -76,6 +80,16 @@ $flags = @(
     '-I', (Join-Path $repo 'dm/gfx/tex')
     '-I', $output
 )
+if ($AstcEncoderSource) {
+    $astcSource = Join-Path (Resolve-Path -LiteralPath $AstcEncoderSource).Path 'Source'
+    if (-not (Test-Path -LiteralPath (Join-Path $astcSource 'astcenc.h') -PathType Leaf)) {
+        throw '[RED] -AstcEncoderSource must name the root of the Arm astc-encoder 5.3.0 source tree.'
+    }
+    $flags += '-DNVN_D3D12_ASTC', '-DASTCENC_DECOMPRESS_ONLY', '-DASTCENC_NEON=1', '-I', $astcSource
+    $sources += Get-ChildItem -LiteralPath $astcSource -Filter 'astcenc_*.cpp' -File |
+        Sort-Object Name | Select-Object -ExpandProperty FullName
+    Copy-Item -LiteralPath (Join-Path $AstcEncoderSource 'LICENSE.txt') -Destination (Join-Path $output 'astcenc-LICENSE.txt')
+}
 # The guest SDK encodes some IPC buffer addresses in 39 bits. Use the standard
 # ASLR range for this host so Windows places the main thread's stack below it.
 $layoutObject = Join-Path $output 'nvn_tex.obj'

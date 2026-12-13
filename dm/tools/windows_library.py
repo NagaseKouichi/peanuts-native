@@ -18,6 +18,8 @@ import romfs
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'scripts'))
 import pack_dump
+sys.path.insert(0, str(REPO / 'dm/games'))
+import game
 
 
 class Tree:
@@ -109,6 +111,7 @@ def build_key(settings):
 def build_shaders(staging, source, updates, version, main_fs, exefs, addons, env, shaders):
     if shaders and (shaders / 'dxil.tsv').is_file():
         return
+    selection = []
     if not shaders:
         import pack_android
 
@@ -123,13 +126,22 @@ def build_shaders(staging, source, updates, version, main_fs, exefs, addons, env
         cache = staging / 'vk'
         temp = staging / 'shader-work'
         temp.mkdir()
-        tools = dict(env, DMSH_VK_LOOSE='1', WORK=str(temp), J=str(min(8, os.cpu_count() or 1)))
+        jobs = min(8, os.cpu_count() or 1)
+        tools = dict(env, DMSH_VK_LOOSE='1', DMSH_VK_ZSTD_LEVEL='3', WORK=str(temp), J=str(jobs))
+        tools.update(pack_android.windows_shader_workers(sys.executable, jobs))
+        tools.pop('DMSH_VK_ABSENT_FILE', None)
+        if pack_android.absent_optional(profile, package, version):
+            tools['DMSH_VK_ABSENT_FILE'] = str(package / '_absent.tsv')
         print('Translating game shaders to SPIR-V', flush=True)
         subprocess.run([sys.executable, '-X', 'utf8', str(pack_android.VK_BUILD_WIN), '--target', 'vulkan', str(package),
                         str(cache)], env=tools, check=True)
         shaders = next((folder for folder in cache.rglob('spv') if any(folder.glob('*.spv'))), None)
         if not shaders:
             raise ValueError('The shader build produced no loose SPIR-V files')
+        selection = ['--nvn-base-modules']
+        pairs = profile.table('shader_pairs.tsv')
+        if pairs.is_file():
+            selection += ['--shader-pairs', str(pairs)]
         reflection = next(cache.rglob('dmsh_vk.lib'), None)
         if reflection:
             shutil.copy2(reflection, staging / 'dmsh_vk.lib')
@@ -137,7 +149,7 @@ def build_shaders(staging, source, updates, version, main_fs, exefs, addons, env
         raise ValueError('The shader folder has neither dxil.tsv nor loose SPIR-V files')
     print('Translating SPIR-V to DXIL', flush=True)
     subprocess.run([sys.executable, str(REPO / 'scripts/translate_windows_shaders.py'),
-                    str(shaders), str(staging / 'dxil'), '--triangle-pipelines'], env=env, check=True)
+                    str(shaders), str(staging / 'dxil'), '--triangle-pipelines', *selection], env=env, check=True)
 
 
 def prepare(settings, work):
@@ -156,6 +168,17 @@ def prepare(settings, work):
 
     work.mkdir(parents=True, exist_ok=True)
     key = build_key(settings)
+    npdm = exefs / 'main.npdm'
+    if not npdm.is_file() and version:
+        npdm = pack_dump.version_part(source, updates, 0, 'exefs') / 'main.npdm'
+    system_resource = 0
+    main_stack = 0x100000
+    if npdm.is_file():
+        with npdm.open('rb') as original:
+            header = original.read(0x20)
+        if len(header) == 0x20 and header.startswith(b'META'):
+            system_resource = int.from_bytes(header[0x14:0x18], 'little')
+            main_stack = int.from_bytes(header[0x1c:0x20], 'little') or main_stack
     build_id = uuid.uuid4().hex
     result = work / 'windows-builds' / build_id
     result.parent.mkdir(parents=True, exist_ok=True)
@@ -185,8 +208,55 @@ def prepare(settings, work):
         build_shaders(staging, source, updates, version, main_fs, exefs, addons, env, shaders)
         staging.rename(result)
     save_json(work / 'windows-build.json', {'key': key, 'directory': build_id, 'modules': names,
-                                            'id': info['id'], 'dlc_count': len(addons)})
+                                            'id': info['id'], 'dlc_count': len(addons),
+                                            'system_resource': system_resource, 'main_stack': main_stack})
     print(f'Prepared {info["name"]} with {len(addons)} add-ons', flush=True)
+
+
+def supports_realtime(profile, version):
+    # The Windows loader checks the actual NSO build and instruction words.
+    main = profile.builds().get(f'v{version}', {}).get('main')
+    if not main:
+        return False
+    return (any(row[:2] == [main, 'clock'] for row in profile.values('fps_plan')) and
+            any(row[:2] == [main, 'time_step_pair_f32'] and row[-1].startswith('60:')
+                for row in profile.values('fps_memory')))
+
+
+def realtime_versions(title):
+    if not title or not (game.find_dir(title) / 'game.tsv').is_file():
+        return set()
+    profile = game.load(title)
+    return {v[1:] for v in profile.builds() if v.startswith('v') and supports_realtime(profile, v[1:])}
+
+
+# Keep profiling, capture and save paths independent of the playback preset.
+REALTIME_DEFAULTS = {
+    'DM_HORIZON_REALTIME_FPS': '1', 'DM_HORIZON_WRITE_WATCH': '1',
+    'DM_HORIZON_MAIN_SPARE': '1', 'DM_HORIZON_WORKER_SPARE': '1', 'DM_HORIZON_WORKER_POOL': '1',
+    'DM_HORIZON_POLL_YIELDS': '1', 'DM_HORIZON_PROGRESS_YIELDS': '1',
+    'DM_D3D12_DXGI_VSYNC': '1', 'DM_D3D12_EARLY_SUBMIT': 'adaptive',
+    'DM_D3D12_DEFER_PRESENT_COPY': '1', 'DM_D3D12_SEPARATE_PRESENT': '1',
+    'DM_D3D12_PIPELINE_CACHE': '1', 'DM_D3D12_PIPELINE_WARMUP': '1',
+    'DM_D3D12_INDEPENDENT_PREFETCH': '1', 'DM_D3D12_ASTC_REFILL': '1',
+    'DM_D3D12_PLACE_SAMPLED': '1',
+    'DM_D3D12_BLOCK_SPARE': '1',
+    'DM_D3D12_BLOCK_WINDOW': '1',
+    'DM_D3D12_WARM_DECODERS': '1',
+    'DM_D3D12_SMALL_ASTC': '1',
+    'DM_D3D12_POOL_STORAGE': '1', 'DM_D3D12_POOL_TEXTURE_UPLOADS': '1',
+    'DM_D3D12_ASTC_HELPERS': '3', 'DM_D3D12_SPACE_SUBMITS': '1',
+    'DM_D3D12_SCAN_PIPELINES': '1', 'DM_D3D12_PREFETCH_COMPUTE': '1',
+    'DM_D3D12_BURST_SUBMIT': '1',
+    'DM_D3D12_PREDICT_GRAPHICS': '1',
+    'DM_D3D12_STARTUP_PIPELINES': '1',
+    'DM_D3D12_HISTORY_HELPERS': '1', 'DM_D3D12_PIPELINE_LOOKAHEAD': '1', 'DM_D3D12_REUSE_SAMPLED_VIEWS': '1',
+    'DM_D3D12_PREFETCH_ASTC': '7', 'DM_D3D12_PREFETCH_ARRAY_COPIES': '3',
+    'DM_D3D12_RETIRE_UPLOADS': '1', 'DM_D3D12_OVERLAP_POOL_RELEASE': '1',
+    'DM_D3D12_RETAIN_TARGETS': '2', 'DM_D3D12_REUSE_LAYERED_TARGETS': '1',
+    'DM_D3D12_PLACE_TARGETS': '2', 'DM_D3D12_RETAIN_FEEDBACK': '1',
+    'DM_D3D12_RETAIN_PACKED': '1',
+}
 
 
 def launch_spec(settings, work, host):
@@ -214,9 +284,36 @@ def launch_spec(settings, work, host):
         else:
             env.pop(variable, None)
     env['DM_HORIZON_DXIL'] = str(root / 'dxil' if (root / 'dxil').is_dir() else Path(settings['shaders']))
+    profile = game.load(build['id'])
+    if settings.get('realtime') and supports_realtime(profile, settings['version']):
+        for name, value in REALTIME_DEFAULTS.items():
+            env.setdefault(name, value)
+    if env.get('DM_D3D12_PIPELINE_CACHE') == '1':
+        cache = settings.get('pipeline_cache') or work / 'windows-pipeline-library-v2.bin'
+        env.setdefault('DM_D3D12_PIPELINE_CACHE_FILE', str(cache))
+    env.pop('DM_HORIZON_FPS_PLAN', None)
+    env.pop('DM_HORIZON_FPS_MEMORY', None)
+    if env.get('DM_HORIZON_REALTIME_FPS') == '1':
+        plan = profile.values('fps_plan')
+        memory = profile.values('fps_memory')
+        if not plan or not memory:
+            raise ValueError('No reviewed real-time frame clock for this game')
+        env['DM_HORIZON_FPS_PLAN'] = ';'.join(','.join(row) for row in plan)
+        env['DM_HORIZON_FPS_MEMORY'] = ';'.join(','.join(row) for row in memory)
+    alias = profile.int('mem_alias')
+    stack = profile.int('mem_stack')
+    heap = profile.int('mem_reserve') - 0x10000000 - alias - stack
+    display_version = profile.builds().get(f'v{settings["version"]}', {}).get('display', '')
+    env.update(DM_HORIZON_ALIAS_SIZE=hex(alias), DM_HORIZON_STACK_SIZE=hex(stack),
+               DM_HORIZON_APP_POOL=hex(profile.int('app_pool')),
+               DM_HORIZON_SYSTEM_RESOURCE=hex(build.get('system_resource', 0)),
+               DM_HORIZON_MAIN_STACK=hex(build.get('main_stack', 0x100000)),
+               DM_HORIZON_STDALLOC_CAP=hex(int(profile.get('stdalloc_cap', '0'), 0)),
+               DM_HORIZON_DISPLAY_VERSION=display_version,
+               DM_HORIZON_PROGRAM_ID=hex(int(profile.get('program_id', build['id']), 16)))
     frequency = '31250000' if build['id'].startswith('04') else '19200000'
     main, *dependencies = (str(root / 'nso' / name) for name in build['modules'])
-    return [str(host), '--run-game', main, '0xd0000000', frequency, *dependencies], env
+    return [str(host), '--run-game', main, hex(heap), frequency, *dependencies], env
 
 
 def main():

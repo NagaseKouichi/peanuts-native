@@ -7,8 +7,11 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -24,9 +27,13 @@ constexpr char close_symbol[] = "_ZN2nn5audio18CloseAudioRendererENS0_19AudioRen
 constexpr char execute_symbol[] = "_ZN2nn5audio29ExecuteAudioRendererRenderingENS0_19AudioRendererHandleE";
 constexpr char setup_symbol[] = "_ZN2nn5audio3dsp20CommandListProcessor5SetupEPKvm";
 constexpr char generate_symbol[] = "_ZN2nn5audio6server17AudioRenderSystem15GenerateCommandENS_4SpanISt4byteEE";
+constexpr char generate_raw_symbol[] = "_ZN2nn5audio6server17AudioRenderSystem15GenerateCommandEPvm";
 constexpr char update_symbol[] = "_ZN2nn5audio6server17AudioRenderSystem10UpdateImplEPvmS3_mPKvm";
+constexpr char update_raw_symbol[] = "_ZN2nn5audio6server17AudioRenderSystem6UpdateEPvmS3_mPKvm";
 constexpr char lock_symbol[] = "_ZN2nn2os12SdkMutexType4LockEv";
 constexpr char unlock_symbol[] = "_ZN2nn2os12SdkMutexType6UnlockEv";
+constexpr char mutex_lock_symbol[] = "_ZN2nn2os9LockMutexEPNS0_9MutexTypeE";
+constexpr char mutex_unlock_symbol[] = "_ZN2nn2os11UnlockMutexEPNS0_9MutexTypeE";
 using Parameters = std::array<uint32_t, 16>;
 using Frame = std::array<int16_t, 1024>;
 using ChangeRenderer = uint32_t (*)(void *, void *);
@@ -42,7 +49,13 @@ struct AudioCommands {
     size_t bytes = 0;
 };
 thread_local AudioCommands *active_commands;
-thread_local size_t render_mutex_offset = 0;
+thread_local void *generated_raw_system;
+using MutexOperation = void (*)(void *);
+struct RenderMutex {
+    size_t offset = 0;
+    MutexOperation lock = nullptr, unlock = nullptr;
+};
+thread_local RenderMutex render_mutex;
 
 uintptr_t plt_target(const uint32_t *code)
 {
@@ -57,38 +70,50 @@ uintptr_t plt_target(const uint32_t *code)
     return *reinterpret_cast<const uintptr_t *>(slot);
 }
 
-size_t find_render_mutex()
+RenderMutex find_render_mutex(const char *update)
 {
-    const auto code = guest_function<const uint32_t *>(update_symbol);
-    const auto lock = windows_guest_symbol(lock_symbol);
+    const auto code = guest_function<const uint32_t *>(update);
     constexpr size_t instructions = 24;
-    if (!code || !lock || !windows_guest_readable(reinterpret_cast<uint64_t>(code), instructions * sizeof(*code)))
-        return 0;
-    size_t offset = 0;
+    if (!code || !windows_guest_readable(reinterpret_cast<uint64_t>(code), instructions * sizeof(*code))) return {};
+    uint32_t system = 1;
+    std::array<size_t, 32> offsets{};
     for (size_t i = 0; i < instructions; ++i) {
         const auto word = code[i];
-        if ((word & 0xffc003ffu) == 0x91000000u)
-            offset = (word >> 10) & 0xfff;
-        if ((word & 0xfc000000u) == 0x94000000u) {
+        const auto dst = word & 31, base = (word >> 5) & 31, src = (word >> 16) & 31;
+        if ((word & 0xffe0ffe0u) == 0xaa0003e0u) {
+            offsets[dst] = offsets[src];
+            const bool alias = (system >> src) & 1;
+            system = (system & ~(1u << dst)) | (uint32_t(alias) << dst);
+        } else if ((word & 0xffc00000u) == 0x91000000u && base != 31 && ((system >> base) & 1)) {
+            offsets[dst] = (word >> 10) & 0xfff;
+            system &= ~(1u << dst);
+        } else if ((word & 0xfc000000u) == 0x94000000u) {
             const auto relative = static_cast<int32_t>(word << 6) / 16;
-            return plt_target(code + static_cast<ptrdiff_t>(i) + relative / 4) == lock ? offset : 0;
+            const auto lock = plt_target(code + static_cast<ptrdiff_t>(i) + relative / 4);
+            if (offsets[0] && lock) {
+                if (lock == windows_guest_symbol(lock_symbol))
+                    return {offsets[0], reinterpret_cast<MutexOperation>(lock), guest_function<MutexOperation>(unlock_symbol)};
+                if (lock == windows_guest_symbol(mutex_lock_symbol))
+                    return {offsets[0], reinterpret_cast<MutexOperation>(lock), guest_function<MutexOperation>(mutex_unlock_symbol)};
+            }
+            return {};
         }
     }
-    return 0;
+    return {};
 }
 
 struct CommandSpan { void *data; size_t bytes; };
 
-CommandSpan generate_commands(void *system, void *storage, size_t bytes)
+template<class Result, const char *Symbol>
+Result generate_commands(void *system, void *storage, size_t bytes)
 {
-    const auto generate = guest_function<CommandSpan (*)(void *, void *, size_t)>(generate_symbol);
-    if (!render_mutex_offset) return generate(system, storage, bytes);
-    const auto lock = guest_function<void (*)(void *)>(lock_symbol);
-    const auto unlock = guest_function<void (*)(void *)>(unlock_symbol);
-    auto *mutex = static_cast<uint8_t *>(system) + render_mutex_offset;
-    lock(mutex);
+    if constexpr (Symbol == generate_raw_symbol) generated_raw_system = system;
+    const auto generate = guest_function<Result (*)(void *, void *, size_t)>(Symbol);
+    if (!render_mutex.lock) return generate(system, storage, bytes);
+    auto *mutex = static_cast<uint8_t *>(system) + render_mutex.offset;
+    render_mutex.lock(mutex);
     const auto result = generate(system, storage, bytes);
-    unlock(mutex);
+    render_mutex.unlock(mutex);
     return result;
 }
 
@@ -107,7 +132,7 @@ Value field(const uint8_t *data, size_t offset)
     return value;
 }
 
-size_t get_pcm(AudioCommands list, Frame &pcm, unsigned rate, unsigned samples)
+size_t get_pcm(AudioCommands list, Frame &pcm, unsigned rate, unsigned samples, bool raw_commands)
 {
     if (!list.data || list.bytes < 0x20 ||
         !windows_guest_readable(reinterpret_cast<uint64_t>(list.data), list.bytes))
@@ -118,21 +143,26 @@ size_t get_pcm(AudioCommands list, Frame &pcm, unsigned rate, unsigned samples)
         return 0;
     size_t position = 0x20;
     const uint8_t *sink = nullptr;
-    // SDK 21 keeps a 16-byte command header without a magic word.
+    // The raw-buffer SDK uses a magic word. The span SDK uses a 16-byte header.
+    const size_t header_bytes = raw_commands ? 8 : 16;
+    const size_t sink_bytes = raw_commands ? 0x148 : 0x140;
     for (uint32_t i = 0; i < commands; ++i) {
-        if (list.bytes - position < 0x10) return 0;
+        if (list.bytes - position < header_bytes) return 0;
         const auto *command = list.data + position;
-        const auto bytes = field<uint16_t>(command, 2);
-        if (bytes < 0x10 || bytes > list.bytes - position) return 0;
-        if ((command[0] & 1) && command[1] == 0x14 && bytes == 0x140) sink = command;
+        if (raw_commands && field<uint32_t>(command, 0) != 0xcafebabe) return 0;
+        const auto bytes = field<uint16_t>(command, raw_commands ? 6 : 2);
+        if (bytes < header_bytes || bytes > list.bytes - position) return 0;
+        if (bytes == sink_bytes && (raw_commands ? command[4] && command[5] == 0x13 :
+                                                   (command[0] & 1) && command[1] == 0x14)) sink = command;
         position += bytes;
     }
     if (!sink) return 0;
-    const auto channels = field<uint32_t>(sink, 0x128);
+    const auto channel_offset = raw_commands ? 0x130u : 0x128u;
+    const auto channels = field<uint32_t>(sink, channel_offset);
     if (!channels || channels > 6) return 0;
     std::array<const int32_t *, 6> buffer{};
     for (uint32_t channel = 0; channel < channels; ++channel) {
-        const auto index = field<int16_t>(sink, 0x12c + channel * sizeof(int16_t));
+        const auto index = field<int16_t>(sink, channel_offset + sizeof(uint32_t) + channel * sizeof(int16_t));
         if (index < 0) return 0;
         const uint64_t address = mix + uint64_t(index) * samples * sizeof(int32_t);
         if (address < mix || !windows_guest_readable(address, samples * sizeof(int32_t))) return 0;
@@ -242,7 +272,13 @@ struct AudioWorker {
     void *thread = nullptr;
     HANDLE finish = nullptr, changed = nullptr;
     unsigned rate = 0, samples = 0;
-    size_t mutex_offset = 0;
+    RenderMutex mutex{};
+    bool raw_commands = false, effects = false;
+    void *raw_system = nullptr;
+    uint64_t raw_renders = 0, last_update = 0;
+    bool updated = false;
+    struct CapturedFrame { Frame pcm; size_t samples; };
+    std::deque<CapturedFrame> catch_up;
     // The low bit is the guest's running state. The sequence also distinguishes
     // a stop/start pair that happens between two audio worker wakeups.
     std::atomic<uint64_t> run_state{0};
@@ -260,7 +296,87 @@ struct AudioWorker {
     }
 };
 std::mutex workers_lock;
-std::map<void *, std::unique_ptr<AudioWorker>> workers;
+std::map<void *, std::shared_ptr<AudioWorker>> workers;
+std::mutex raw_audio_lock;
+std::condition_variable raw_frame_ready;
+
+AudioWorker::CapturedFrame render_raw(AudioWorker &worker, ChangeRenderer render, uint32_t &result)
+{
+    AudioCommands commands{};
+    const auto saved_mutex = render_mutex;
+    auto *saved_commands = active_commands;
+    render_mutex = worker.mutex;
+    generated_raw_system = nullptr;
+    active_commands = &commands;
+    result = render(worker.objects[0], worker.objects[1]);
+    active_commands = saved_commands;
+    render_mutex = saved_mutex;
+
+    AudioWorker::CapturedFrame frame{};
+    if (!result) {
+        if (generated_raw_system) worker.raw_system = generated_raw_system;
+        ++worker.raw_renders;
+        frame.samples = get_pcm(commands, frame.pcm, worker.rate, worker.samples, true);
+        raw_frame_ready.notify_all();
+    }
+    return frame;
+}
+
+uint32_t update_raw_audio(void *system, void *output, size_t output_size, void *performance,
+                          size_t performance_size, const void *input, size_t input_size)
+{
+    using Update = uint32_t (*)(void *, void *, size_t, void *, size_t, const void *, size_t);
+    const auto original = guest_function<Update>(update_raw_symbol);
+    if (!original) return 0xf001;
+    std::unique_lock lock(raw_audio_lock);
+    std::shared_ptr<AudioWorker> selected, unassigned;
+    unsigned available = 0;
+    {
+        const std::lock_guard registry_lock(workers_lock);
+        for (const auto &[handle, worker] : workers) {
+            if (!worker->raw_commands) continue;
+            if (worker->raw_system == system) {
+                selected = worker;
+                break;
+            }
+            if (!worker->raw_system) {
+                ++available;
+                unassigned = worker;
+            }
+        }
+    }
+    if (!selected && available == 1) {
+        selected = std::move(unassigned);
+        selected->raw_system = system;
+    }
+    if (!selected || !selected->effects) {
+        lock.unlock();
+        return original(system, output, output_size, performance, performance_size, input, input_size);
+    }
+    auto &worker = *selected;
+    if (worker.updated && worker.last_update == worker.raw_renders) {
+        using namespace std::chrono_literals;
+        const auto rendered = [&] { return worker.last_update != worker.raw_renders; };
+        if ((worker.run_state.load(std::memory_order_acquire) & 1) && worker.catch_up.empty())
+            raw_frame_ready.wait_for(lock, 15ms, rendered);
+        if (!rendered()) {
+            constexpr size_t queue_limit = 8;
+            if (worker.catch_up.size() >= queue_limit)
+                raw_frame_ready.wait_for(lock, 40ms, [&] { return worker.catch_up.size() < queue_limit; });
+            if (const auto render = guest_function<ChangeRenderer>(execute_symbol)) {
+                // Run the DSP before the next update can overwrite an effect's new-state bit.
+                uint32_t result;
+                auto frame = render_raw(worker, render, result);
+                if (frame.samples && worker.catch_up.size() < queue_limit)
+                    worker.catch_up.push_back(std::move(frame));
+            }
+        }
+    }
+    const auto result = original(system, output, output_size, performance, performance_size, input, input_size);
+    worker.updated = true;
+    worker.last_update = worker.raw_renders;
+    return result;
+}
 
 struct AudioScheduling {
     HMODULE library = LoadLibraryExW(L"avrt.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -287,7 +403,7 @@ void run_audio(void *data)
     auto &worker = *static_cast<AudioWorker *>(data);
     const auto render = guest_function<ChangeRenderer>(execute_symbol);
     if (!render) return;
-    render_mutex_offset = worker.mutex_offset;
+    render_mutex = worker.mutex;
     const AudioScheduling scheduling;
     const auto timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
                                              TIMER_MODIFY_STATE | SYNCHRONIZE);
@@ -339,12 +455,28 @@ void run_audio(void *data)
             }
             previous_render = counter.QuadPart;
         }
-        AudioCommands commands{};
-        active_commands = &commands;
-        const auto result = render(worker.objects[0], worker.objects[1]);
-        active_commands = nullptr;
+        uint32_t result = 0;
+        size_t samples = 0;
+        if (worker.raw_commands) {
+            const std::lock_guard lock(raw_audio_lock);
+            AudioWorker::CapturedFrame frame;
+            if (worker.catch_up.empty()) {
+                frame = render_raw(worker, render, result);
+            } else {
+                frame = worker.catch_up.front();
+                worker.catch_up.pop_front();
+                raw_frame_ready.notify_all();
+            }
+            pcm = frame.pcm;
+            samples = frame.samples;
+        } else {
+            AudioCommands commands{};
+            active_commands = &commands;
+            result = render(worker.objects[0], worker.objects[1]);
+            active_commands = nullptr;
+            samples = get_pcm(commands, pcm, worker.rate, worker.samples, false);
+        }
         ++rendered;
-        const size_t samples = get_pcm(commands, pcm, worker.rate, worker.samples);
         audible = false;
         if (samples) {
             audible = std::any_of(pcm.begin(), pcm.begin() + 2 * samples, [](auto sample) { return sample; });
@@ -493,9 +625,10 @@ void run_audio(void *data)
 void create_audio_worker(void *handle, const Parameters &parameters)
 {
     const unsigned rate = parameters[0], samples = parameters[1];
-    const auto mutex_offset = find_render_mutex();
+    const bool raw_commands = !windows_guest_symbol(generate_symbol) && windows_guest_symbol(generate_raw_symbol);
+    const auto mutex = find_render_mutex(raw_commands ? update_raw_symbol : update_symbol);
     if ((rate != 48000 && rate != 32000) || !samples || samples > Frame{}.size() / 2 ||
-        !mutex_offset || !windows_guest_symbol(unlock_symbol) || !windows_guest_symbol(generate_symbol) ||
+        !mutex.lock || !mutex.unlock || (!raw_commands && !windows_guest_symbol(generate_symbol)) ||
         !guest_function<ChangeRenderer>(execute_symbol))
         return;
     const auto allocate = guest_function<void *(*)(size_t)>("malloc");
@@ -504,12 +637,14 @@ void create_audio_worker(void *handle, const Parameters &parameters)
     const auto create = guest_function<Create>("_ZN2nn2os12CreateThreadEPNS0_10ThreadTypeEPFvPvES3_S3_mi");
     const auto start = guest_function<void (*)(void *)>("_ZN2nn2os11StartThreadEPNS0_10ThreadTypeE");
     if (!allocate || !release || !create || !start) return;
-    auto worker = std::make_unique<AudioWorker>();
+    auto worker = std::make_shared<AudioWorker>();
     std::memcpy(worker->objects, handle, sizeof(worker->objects));
     if (!worker->objects[0]) return;
     worker->rate = rate;
     worker->samples = samples;
-    worker->mutex_offset = mutex_offset;
+    worker->mutex = mutex;
+    worker->raw_commands = raw_commands;
+    worker->effects = parameters[6] != 0;
     worker->finish = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     worker->changed = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (!worker->finish || !worker->changed) return;
@@ -557,7 +692,7 @@ uint32_t audio_stop(void *object, void *state)
 
 void audio_close(void *object, void *state)
 {
-    std::unique_ptr<AudioWorker> worker;
+    std::shared_ptr<AudioWorker> worker;
     {
         const std::lock_guard lock(workers_lock);
         if (auto item = workers.find(object); item != workers.end()) {
@@ -649,7 +784,9 @@ std::span<const HostImport> windows_audio_imports() noexcept
         HostImport{stop_symbol, reinterpret_cast<uint64_t>(audio_stop)},
         HostImport{close_symbol, reinterpret_cast<uint64_t>(audio_close)},
         HostImport{setup_symbol, reinterpret_cast<uint64_t>(setup_commands)},
-        HostImport{generate_symbol, reinterpret_cast<uint64_t>(generate_commands)},
+        HostImport{generate_symbol, reinterpret_cast<uint64_t>(generate_commands<CommandSpan, generate_symbol>)},
+        HostImport{generate_raw_symbol, reinterpret_cast<uint64_t>(generate_commands<size_t, generate_raw_symbol>)},
+        HostImport{update_raw_symbol, reinterpret_cast<uint64_t>(update_raw_audio)},
     };
     return imports;
 }

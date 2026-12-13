@@ -13,6 +13,14 @@ The NSO rewriter (`dm/tools/patch_nso.py`) and its per-build tables (`dm/tools/s
 
 ## Windows ARM64
 
+### Repeated NSO constructors on Windows
+
+- **Symptom:** after `nnMain`, one core stays busy walking a static registration list and the game never submits a frame.
+- **Cause:** the host called both `DT_INIT` and every `DT_INIT_ARRAY` entry. The module's `DT_INIT` wrapper already called the array. In Wonder 1.2.1, registering the same command objects twice introduced a cycle in the list walked by the `Set Keycodes` lookup.
+- **Fix:** call the module's `DT_INIT` when present, as the Horizon loader does. The Windows loader's direct array path applies to modules that have no wrapper.
+- **Check:** the Windows NSO fixture verifies that a module with both tags executes its array initializer exactly once.
+- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#found-on-this-game).
+
 ### Stack writeback with a guest x18 operand
 
 - **Symptom:** the Windows rewriter rejects an SDK instruction such as `stp x18, x19, [sp, #-0x10]!`.

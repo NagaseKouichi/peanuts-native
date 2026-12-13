@@ -46,6 +46,10 @@ Pass `-Compiler`, `-ShaderCompiler` or `-FontPython` to select a tool outside PA
 ARM64 execution and GPU readback checks and `--test-present` for the DXGI smoke test. The Windows
 packer's **Preview D3D12** button opens the executable from the default build location.
 
+To run titles with ASTC sampled textures, pass `-AstcEncoderSource` with the root of the
+Arm astc-encoder 5.3.0 source tree. The build compiles the NEON decoder into the host and places
+its license alongside the executable. [Arm astc-encoder 5.3.0](https://github.com/ARM-software/astc-encoder/releases/tag/5.3.0)
+
 Run `scripts\bananative.bat library` for the Windows game library, or run
 `python scripts/windows_launcher.py --host <built-host.exe>` with Python and Tk installed.
 Add a self-dumped game folder or `.nup`, select a version, and choose **Prepare**. The launcher
@@ -53,6 +57,9 @@ rewrites ExeFS modules for Windows and prepares RomFS images for the selected ga
 With the shader tools on PATH it can build a DXIL library from the game. A folder containing
 `dxil.tsv` or loose SPIR-V can be selected to use existing shader work. Preparing again creates
 a new build and keeps the previous one available on disk. Saves use a separate folder.
+
+Super Mario Bros. Wonder 1.2.1 uses the ASTC-enabled build. The Windows ARM64 validation
+covered the opening sequence, world map and first course. [Super Mario Bros. Wonder](dm/games/010015100B514000/README.md#windows-arm64-bring-up)
 
 The Game tab includes per-game language, Handheld/Docked mode, an optional directory of exported
 DLC title folders, and an optional folder of shared `.ttf` fonts. A font folder can include
@@ -86,7 +93,7 @@ and joysticks through Raw Input. Focus the game window for Raw Input. Connect co
 during play. The host fills the Npad player slots supported by the game. Player one also accepts
 keyboard input and uses the Handheld slot when the game enables it. XInput A/B/X/Y retain their
 labels in the game. Start and Back map to Plus and Minus, and the triggers map to ZL and ZR. The
-keyboard maps Z/X/A/S to A/B/X/Y and Enter to Plus.
+keyboard maps Z/X/A/S to A/B/X/Y, Enter to Plus, the arrow keys to the D-pad, and I/J/K/L to the left stick.
 
 Raw Input reads buttons, sticks and the D-pad from the device's HID descriptor. Devices with
 nonstandard button numbering may need a mapping, as the 8BitDo Lite 2 in D-input mode does. Standard

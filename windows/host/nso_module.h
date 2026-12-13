@@ -48,15 +48,19 @@ public:
     std::optional<int64_t> code_offset(uint64_t address) const noexcept;
     const GuestGate *gate_at(const void *pc) const noexcept;
     const auto &regions() const noexcept { return regions_; }
+    bool uses_frame_clock() const noexcept { return bool(frame_clock_); }
+    void record_presented_frame() noexcept;
 
 private:
     struct Dynamic;
+    struct FrameClock;
     void *allocation_ = nullptr;
     size_t allocation_size_ = 0;
     std::byte *base_ = nullptr;
     uint64_t text_ = 0, data_ = 0, key_ = 0, initialized_ = 0;
     uint64_t front_ = 0, front_length_ = 0, back_ = 0, back_length_ = 0;
     std::unique_ptr<Dynamic> dynamic_;
+    std::unique_ptr<FrameClock> frame_clock_;
     std::array<GuestRegion, 3> regions_{};
     std::vector<GuestGate> gates_;
 };

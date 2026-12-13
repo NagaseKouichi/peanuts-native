@@ -33,6 +33,48 @@ SDK calls and system services the host answers (`dm/host/hle_*.c`). Each entry: 
 - **Fix:** the Windows applet domain binds the application process, owns the application interfaces and hands out copied event handles. The host models the applet's initial foreground transition by queuing `FocusStateChanged`. Receiving it drains the message and clears the event. [Applet Manager protocol](https://switchbrew.org/wiki/AM_services).
 - **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md#found-on-this-game).
 
+### CPU boost requests during Windows SDK startup
+
+- **Symptom:** the Windows host returns `0xf001` from `ICommonStateGetter` command 66 during `nninitStartup`, then the SDK aborts.
+- **Cause:** the applet requested a CPU boost mode, which the Windows applet domain had yet to handle.
+- **Fix:** accept the Normal and FastLoad modes of `SetCpuBoostMode`. Windows manages host CPU and GPU clock rates. [Applet Manager protocol](https://switchbrew.org/wiki/Applet_Manager_services).
+- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#found-on-this-game).
+
+### SDK language comparisons on Windows
+
+- **Symptom:** `Horizon Break reason 0 Result 0xf001` in `nn::settings::operator==` while an SDK worker compares two language representations.
+- **Cause:** the guest converts a language enum through the settings service during the comparison. Windows had supplied the current language but lacked that conversion.
+- **Fix:** Windows answers the enum conversion from the fixed Horizon language table. The comparison uses the existing Android and macOS host rules for the older and newer spellings of Simplified and Traditional Chinese.
+- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md).
+
+### Time zone location on Windows
+
+- **Symptom:** the game aborts with result `0xf001` after `ITimeZoneService::GetDeviceLocationName`.
+- **Cause:** Windows opened a time zone service object without answering its location query.
+- **Fix:** return `Etc/UTC` for the UTC guest clock and convert POSIX time to calendar time in UTC. Mapping the Windows host's local time zone and rules is open.
+- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md).
+
+### Qualified local users on Windows
+
+- **Symptom:** the guest opens its preselected account but later faults when looking up the active slot in an empty local-user table.
+- **Cause:** the SDK enumerates qualified users separately from all users. The Windows implementation served the latter entry and the preselected account.
+- **Fix:** use the same offline account list for the qualified-user query, matching the other hosts.
+- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md).
+
+### Application save provisioning on Windows
+
+- **Symptom:** pressing Start in the user selection screen aborts in `nn::fs::EnsureSaveData` with result `0xf001`.
+- **Cause:** the native SDK calls `IApplicationFunctions` command 20 to provision the save before it mounts it. The Windows host only handled opening the filesystem.
+- **Fix:** validate the requested user and ensure its directory exists under the configured save root. Report zero additional space on success. [Applet Manager protocol](https://switchbrew.org/wiki/AM_services#EnsureSaveData).
+- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md).
+
+### Display VSync events on Windows
+
+- **Symptom:** a guest reads through a null pointer in `nn::vi::GetDisplayVsyncEvent` after creating its display.
+- **Cause:** the Windows host owns the display and its layer, so the SDK never opens the native VI service that would provide the event.
+- **Fix:** the host creates a readable event driven by a 60 Hz Windows timer. The SDK attaches the handle to its own auto-clear system event.
+- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#found-on-this-game).
+
 ### SDK 3.6.0 answered as SDK 4
 
 - SDK 3.6.0 booted to its frame loop with the provisional profile as generated and no host change: the services, the NVN API version (53, as for every SDK up to 10), the audio output and the heap all answered as for SDK 4.
@@ -333,6 +375,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** the game window stored the key state, and the HID host next published it when the 16 ms controller timer ran. The game's own poll then waited for the latest Npad sample.
 - **Fix:** publish each keyboard transition and focus-loss release to the active player-one rings from the window message. Use the latest cached controller state so keyboard dispatch does not poll controllers. The timer still maintains controller history.
 - **Check:** the Windows HID self-test checks that pressing a key and clearing it update the Handheld ring before returning. `DM_HORIZON_LATENCY_TRACE` reports dispatch, publication and SDK read times.
+
+### L/R controller assignment on Windows
+
+- **Symptom:** the SDK aborts with `0xf001` in `nn::hid::StartLrAssignmentMode` when the game opens its controller prompt.
+- **Cause:** the Windows HID service lacked the start and stop requests for Joy-Con assignment. The host input provider publishes full gamepads with L and R in their normal Npad reports.
+- **Fix:** accept HID commands 126 and 127 for the active process. Full controllers remain available through the same Npad rings during the prompt. [HID service protocol](https://switchbrew.org/wiki/HID_services#StartLrAssignmentMode).
+- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md).
 - **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md#found-on-this-game).
 
 ### Windows recognizes a HID gamepad that XInput cannot see
@@ -517,7 +566,8 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Symptom:** abort in `nn::sm::Initialize` under `nn::hid::VibrationNode::Update`.
 - **Cause:** the SDK's vibration graph flushes queued values with `hid::detail::SendVibrationValues`, which opens the hid service. The game sets handles on its `VibrationTarget`s even when the host reports no vibration device.
 - **Fix:** the flush calls it through the PLT, so an `HLE_FORCE` on that symbol catches it and returns success (`hle_hid.c`).
-- **Found on:** [Metroid Dread](../../dm/games/010093801237C000/README.md).
+- **Windows:** the SDK reaches HID command 206 with two input pointer descriptors. `HorizonIpc` validates the matching handle and value arrays and routes registered handles through the Windows vibration provider. [libnx service wrapper](https://github.com/switchbrew/libnx/blob/master/nx/source/services/hid.c).
+- **Found on:** [Metroid Dread](../../dm/games/010093801237C000/README.md) and [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md).
 
 ### Whether a vibration device is mounted
 
@@ -1284,6 +1334,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** `PlayReport::Send` returns a nontrivial `AsyncContext` in the caller's x8 storage that expects an initialized state and connects to `prepo:u` if unhandled.
 - **Fix:** in `dm/host/hle_offline.c`, `h_prepo_SendU` invokes the guest's `nn::prepo::AsyncContext::AsyncContext(Result)` constructor with `RES_OK` via x8, completing the asynchronous telemetry report offline without requiring a service session.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md).
+
+### Immediate play report transmission on Windows
+
+- **Symptom:** a Windows guest exits with `Horizon Break reason 0 Result 0xe401` in `nn::prepo::detail::ipc::Initialize` after calling `RequestImmediateTransmission`.
+- **Cause:** Windows handles saving play reports locally. The immediate transmission entry still tried to open Nintendo's play-report service, which is unavailable in an offline guest.
+- **Fix:** answer the transmission request using the same offline completion policy as `hle_offline.c`. No network session is needed for a report already handled locally.
+- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md).
 
 ### The Windows HID ring republished an odd sequence
 

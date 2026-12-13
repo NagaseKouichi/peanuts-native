@@ -16,6 +16,8 @@ typedef struct {
 } nvn_texlayout;
 
 void nvn_tex_layout(const nvn_texdesc *d, nvn_texlayout *o);
+// Guest allocation footprint for the host's unused ZCull save area.
+uint64_t nvn_tex_zcull_size(const nvn_texdesc *d);
 uint64_t nvn_tex_level_offset(const nvn_texdesc *d, unsigned level);
 // A texture over the mip levels of another: on the Switch textures over the same pool memory are one storage, so a texture whose storage starts at level k of a larger one's
 // (a shadow map's level drawn through a texture of its own: Mario Tennis Fever's 3584x3584 depth texture over level 1 of its 7168x7168 one) reads and writes those levels.

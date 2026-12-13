@@ -1,4 +1,5 @@
 #include "horizon.h"
+#include "linear_write_watch.h"
 #include "graphics_bridge.h"
 #include "guest_audio.h"
 #include "hid_input.h"
@@ -13,10 +14,13 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <iterator>
+#include <map>
 #include <mutex>
 #include <ranges>
 #include <stdexcept>
@@ -28,12 +32,13 @@ namespace {
 constexpr uint64_t page_size = 0x1000;
 constexpr uint64_t heap_step = 0x200000;
 constexpr uint64_t code_region_size = 0x10000000;
-constexpr uint64_t alias_size = 0x10000000;
-constexpr uint64_t stack_region_size = 0x10000000;
-constexpr uint64_t default_app_pool = 0xcd500000;
+constexpr uint64_t default_region_size = 0x10000000;
+constexpr uint64_t default_thread_stack = 0x100000;
+constexpr uint64_t host_thread_stack_minimum = 0x10000;
 constexpr uint64_t result_out_of_memory = 0xD001;
 constexpr uint64_t result_invalid_size = 0xCA01;
 constexpr uint64_t result_invalid_address = 0xCC01;
+constexpr uint64_t result_invalid_priority = 0xCE01;
 constexpr uint64_t result_invalid_memory = 0xD401;
 constexpr uint64_t result_invalid_permission = 0xD801;
 constexpr uint64_t result_invalid_handle = 0xE401;
@@ -46,10 +51,61 @@ constexpr uint32_t main_thread_priority = 44;
 constexpr uint32_t transfer_handle_base = 0x40000000;
 constexpr uint64_t result_timed_out = 0xea01;
 constexpr uint64_t result_invalid_state = 0xfa01;
+constexpr uint64_t result_limit_reached = 0x10801;
+
+uint64_t environment_number(const char *name, uint64_t fallback)
+{
+    const char *value = std::getenv(name);
+    if (!value || !*value) return fallback;
+    char *end = nullptr;
+    errno = 0;
+    const uint64_t number = std::strtoull(value, &end, 0);
+    if (*value < '0' || *value > '9' || *end || errno)
+        throw std::invalid_argument(std::string("Invalid integer for ") + name);
+    return number;
+}
+
+struct MemoryLayout {
+    uint64_t alias = default_region_size;
+    uint64_t stack = default_region_size;
+    uint64_t app_pool = 0xcd500000;
+    uint64_t system_resource = 0;
+    uint64_t program_id = 0;
+    uint64_t stdalloc_cap = 0;
+
+    explicit MemoryLayout(bool game)
+    {
+        if (!game) return;
+        alias = environment_number("DM_HORIZON_ALIAS_SIZE", alias);
+        stack = environment_number("DM_HORIZON_STACK_SIZE", stack);
+        app_pool = environment_number("DM_HORIZON_APP_POOL", app_pool);
+        system_resource = environment_number("DM_HORIZON_SYSTEM_RESOURCE", system_resource);
+        program_id = environment_number("DM_HORIZON_PROGRAM_ID", program_id);
+        stdalloc_cap = environment_number("DM_HORIZON_STDALLOC_CAP", stdalloc_cap);
+    }
+};
 
 class Arbitration {
 public:
-    uint64_t dispatch(uint32_t number, const uint64_t *r, uint32_t priority) noexcept
+    struct SignalSite {
+        uint32_t thread = 0, priority = 0;
+        uint64_t caller = 0;
+    };
+
+    struct AddressWaitSample {
+        LARGE_INTEGER queued{}, signalled{}, returned{};
+        DWORD signal_thread = 0;
+        bool capture_affinity = false;
+        SignalSite signal{};
+        HANDLE prior_signaler = nullptr;
+        DWORD prior_signal_thread = 0;
+        ULONG64 producer_cycles_begin = 0, producer_cycles_end = 0;
+        DWORD signal_processor = 0;
+        DWORD_PTR signal_affinity = 0;
+    };
+
+    uint64_t dispatch(uint32_t number, const uint64_t *r, uint32_t priority,
+                      AddressWaitSample *sample = nullptr, const SignalSite *signal = nullptr) noexcept
     {
         struct Guard {
             SRWLOCK &lock;
@@ -102,7 +158,9 @@ public:
                     } while (mode == 1 && !memory.compare_exchange_weak(observed, observed - 1));
                 }
             }
-            return wait({Kind::address, r[0], 0, 0, priority}, timeout);
+            Waiter node{Kind::address, r[0], 0, 0, priority};
+            node.sample = sample;
+            return wait(node, timeout);
         }
         case 0x35: {
             const auto mode = static_cast<uint32_t>(r[1]);
@@ -122,6 +180,7 @@ public:
             for (int32_t i = 0; count <= 0 || i < count; ++i) {
                 auto *node = pick(Kind::address, r[0]);
                 if (!node) break;
+                if (node->sample && signal) node->sample->signal = *signal;
                 wake(*node);
             }
             return 0;
@@ -141,6 +200,7 @@ private:
         Waiter *next = nullptr;
         CONDITION_VARIABLE ready = CONDITION_VARIABLE_INIT;
         bool signalled = false;
+        AddressWaitSample *sample = nullptr;
     };
     static constexpr uint32_t waiters_bit = 0x40000000;
     SRWLOCK lock_ = SRWLOCK_INIT;
@@ -169,6 +229,16 @@ private:
     static void wake(Waiter &node) noexcept
     {
         node.signalled = true;
+        if (node.sample) QueryPerformanceCounter(&node.sample->signalled);
+        if (node.sample && node.sample->capture_affinity) {
+            node.sample->signal_thread = GetCurrentThreadId();
+            auto *thread = GetCurrentThread();
+            if (node.sample->signal_thread == node.sample->prior_signal_thread)
+                QueryThreadCycleTime(thread, &node.sample->producer_cycles_end);
+            node.sample->signal_processor = GetCurrentProcessorNumber();
+            GROUP_AFFINITY affinity{};
+            if (GetThreadGroupAffinity(thread, &affinity)) node.sample->signal_affinity = affinity.Mask;
+        }
         WakeConditionVariable(&node.ready);
     }
 
@@ -201,6 +271,11 @@ private:
         node.order = next_order_++;
         node.next = waiters_;
         waiters_ = &node;
+        if (node.sample) {
+            if (node.sample->prior_signaler)
+                QueryThreadCycleTime(node.sample->prior_signaler, &node.sample->producer_cycles_begin);
+            QueryPerformanceCounter(&node.sample->queued);
+        }
         const uint64_t start = GetTickCount64();
         const uint64_t duration = ns < 0 ? 0 : ns / 1000000 + (ns % 1000000 != 0);
         while (!node.signalled) {
@@ -213,6 +288,7 @@ private:
         auto **link = &waiters_;
         while (*link != &node) link = &(*link)->next;
         *link = node.next;
+        if (node.sample) QueryPerformanceCounter(&node.sample->returned);
         return node.signalled ? 0 : result_timed_out;
     }
 };
@@ -221,6 +297,14 @@ bool is_main_thread(uint64_t handle) noexcept
 {
     const auto value = static_cast<uint32_t>(handle);
     return value == main_thread_handle || value == current_thread_handle;
+}
+
+void current_guest_stack_info(uint64_t *base, uint64_t *size) noexcept
+{
+    ULONG_PTR low, high;
+    GetCurrentThreadStackLimits(&low, &high);
+    if (base) *base = low;
+    if (size) *size = high - low;
 }
 
 void flush_guest_data_cache(const void *, size_t size) noexcept
@@ -232,6 +316,58 @@ void flush_guest_data_cache(const void *, size_t size) noexcept
 
 uint32_t finish_offline_play_report(void *) noexcept { return 0; }
 uint32_t finish_offline_user_play_report(void *, const void *) noexcept { return 0; }
+uint32_t finish_offline_play_report_transmission() noexcept { return 0; }
+void initialize_offline_friends() noexcept {}
+uint32_t initialize_offline_network() noexcept { return 0; }
+uint32_t initialize_offline_sockets(void *, uint64_t, uint64_t, int) noexcept { return 0; }
+bool offline_network_available() noexcept { return false; }
+uint32_t offline_friend_list_available(bool *available, const void *) noexcept
+{
+    *available = false;
+    return 0;
+}
+uint32_t offline_play_history_key(void *, const void *, bool) noexcept { return 0x2a2; }
+void offline_pseudo_device_id(void *out) noexcept
+{
+    // Use the same local UUID as the other offline hosts.
+    constexpr std::array<uint8_t, 16> id{0x78, 0x62, 0x6c, 0x00, 0x53, 0x57, 0x4e, 0x41,
+                                         0x54, 0x49, 0x56, 0x45, 0x31, 0x30, 0x30, 0x31};
+    std::memcpy(out, id.data(), id.size());
+}
+
+std::array<std::atomic<uint32_t>, 2> performance_configuration{0x10000u, 0x10001u};
+
+void set_performance_configuration(uint32_t mode, uint32_t configuration) noexcept
+{
+    if (mode < performance_configuration.size()) performance_configuration[mode].store(configuration);
+}
+
+uint32_t get_performance_configuration(uint32_t mode) noexcept
+{
+    return mode < performance_configuration.size() ? performance_configuration[mode].load() : 0;
+}
+
+std::atomic<uint64_t> applet_volume_balance{uint64_t{0x3f800000} << 32 | 0x3f800000};
+
+void get_applet_volume_balance(float *system, float *application) noexcept
+{
+    const auto balance = applet_volume_balance.load();
+    *system = std::bit_cast<float>(static_cast<uint32_t>(balance));
+    *application = std::bit_cast<float>(static_cast<uint32_t>(balance >> 32));
+}
+
+void set_applet_volume_balance(float system, float application) noexcept
+{
+    applet_volume_balance.store(uint64_t(std::bit_cast<uint32_t>(application)) << 32 |
+                                std::bit_cast<uint32_t>(system));
+}
+
+void pop_pushed_open_users(int *count, void *, int) noexcept
+{
+    // The Windows launcher uses the preselected-user channel. It never pushes
+    // an already-open group of users into a new guest process.
+    *count = 0;
+}
 
 [[noreturn]] void fail(const char *operation)
 {
@@ -288,27 +424,120 @@ private:
 
 class AddressSpace {
 public:
-    explicit AddressSpace(uint64_t capacity) : capacity_(capacity)
+    AddressSpace(uint64_t capacity, MemoryLayout layout) : layout_(layout), capacity_(capacity)
     {
-        if (!capacity || capacity % heap_step || capacity >= (uint64_t{1} << 39))
+        constexpr uint64_t address_limit = uint64_t{1} << 39;
+        if (!capacity || capacity % heap_step || capacity >= address_limit)
             throw std::invalid_argument("Windows Horizon heap capacity must be a multiple of 2 MiB");
-        reserve_ = static_cast<std::byte *>(VirtualAlloc(nullptr, code_region_size + alias_size + stack_region_size + capacity,
-                                                         MEM_RESERVE, PAGE_NOACCESS));
+        if (!layout_.alias || !layout_.stack || !layout_.app_pool ||
+            (layout_.alias | layout_.stack) % heap_step ||
+            layout_.alias >= address_limit || layout_.stack >= address_limit ||
+            reservation_size() >= address_limit)
+            throw std::invalid_argument("Invalid Windows Horizon address-space layout");
+        alias_protection_.resize(layout_.alias / page_size);
+        reserve_ = nullptr;
+        if (std::getenv("DM_HORIZON_WRITE_WATCH"))
+            reserve_ = static_cast<std::byte *>(VirtualAlloc(nullptr, reservation_size(),
+                                                             MEM_RESERVE | MEM_WRITE_WATCH, PAGE_NOACCESS));
+        watched_ = reserve_ != nullptr;
+        if (!reserve_)
+            reserve_ = static_cast<std::byte *>(VirtualAlloc(nullptr, reservation_size(), MEM_RESERVE, PAGE_NOACCESS));
         if (!reserve_) fail("Reserve Windows Horizon memory regions");
-        base_ = reserve_ + code_region_size + alias_size + stack_region_size;
+        base_ = reserve_ + code_region_size + layout_.alias + layout_.stack;
     }
     ~AddressSpace() { VirtualFree(reserve_, 0, MEM_RELEASE); }
 
     uint64_t base() const noexcept { return reinterpret_cast<uint64_t>(base_); }
     uint64_t capacity() const noexcept { return capacity_; }
     uint64_t committed_heap_size() const noexcept { return size_; }
+    uint64_t committed_alias_size() const noexcept { return alias_committed_; }
+    const MemoryLayout &layout() const noexcept { return layout_; }
     GuestRegion open() const noexcept { return {base(), size_, 5, 3}; }
     GuestRegion free() const noexcept { return {base() + size_, capacity_ - size_, 0, 0}; }
-    GuestRegion full() const noexcept { return {reinterpret_cast<uint64_t>(reserve_), code_region_size + alias_size + stack_region_size + capacity_, 0, 0}; }
+    GuestRegion full() const noexcept { return {reinterpret_cast<uint64_t>(reserve_), reservation_size(), 0, 0}; }
     std::span<std::byte> code() const noexcept { return {reserve_, code_region_size}; }
     GuestRegion code_region() const noexcept { return {full().address, code_region_size, 0, 0}; }
-    GuestRegion alias() const noexcept { return {full().address + code_region_size, alias_size, 0, 0}; }
-    GuestRegion stack_region() const noexcept { return {alias().address + alias_size, stack_region_size, 0, 0}; }
+    GuestRegion alias() const noexcept { return {full().address + code_region_size, layout_.alias, 0, 0}; }
+    GuestRegion stack_region() const noexcept { return {alias().address + layout_.alias, layout_.stack, 0, 0}; }
+
+    GuestRegion alias_range_at(uint64_t address) const noexcept
+    {
+        const auto region = alias();
+        if (!region.contains(address)) return {};
+        if (alias_hot_.contains(address)) return alias_hot_;
+        for (const auto &entry : alias_ranges_) {
+            if (!entry.contains(address)) continue;
+            alias_hot_ = entry;
+            return entry;
+        }
+        MEMORY_BASIC_INFORMATION pages;
+        if (!VirtualQuery(reinterpret_cast<const void *>(address), &pages, sizeof(pages))) return {};
+        const auto start = reinterpret_cast<uint64_t>(pages.BaseAddress);
+        const auto first = std::max(start, region.address);
+        const auto end = std::min(start + pages.RegionSize, region.address + region.size);
+        const bool committed = pages.State == MEM_COMMIT;
+        const unsigned permission = committed ?
+            pages.Protect == PAGE_READWRITE ? 3u : pages.Protect == PAGE_READONLY ? 1u : 0u : 0u;
+        alias_hot_ = {first, end - first, committed ? 5u : 0u, permission};
+        // VirtualQuery starts at the queried page. A lookup farther back in
+        // the same region covers the entire previously cached suffix.
+        for (auto &entry : alias_ranges_) {
+            if (entry.address >= first && entry.address < end) {
+                entry = alias_hot_;
+                return alias_hot_;
+            }
+        }
+        alias_ranges_[alias_range_next_] = alias_hot_;
+        alias_range_next_ = (alias_range_next_ + 1) % alias_ranges_.size();
+        return alias_hot_;
+    }
+
+    bool alias_accessible(uint64_t address, uint64_t size, bool write) const noexcept
+    {
+        const auto region = alias();
+        if (!region.contains(address, size) || !region.contains(address)) return false;
+        const size_t first = (address - region.address) / page_size;
+        const auto protection = alias_protection_[first];
+        if (protection != PAGE_READWRITE && (write || protection != PAGE_READONLY)) return false;
+        // Keep the single protection run required by the old VirtualQuery check.
+        const size_t last = (address - region.address + (size ? size - 1 : 0)) / page_size;
+        for (size_t page = first + 1; page <= last; ++page)
+            if (alias_protection_[page] != protection) return false;
+        return true;
+    }
+
+    std::optional<uint64_t> alias_committed_in(uint64_t address, uint64_t size) const noexcept
+    {
+        uint64_t mapped = 0;
+        const auto end = address + size;
+        for (uint64_t cursor = address; cursor < end;) {
+            const auto region = alias_range_at(cursor);
+            if (!region.size) return std::nullopt;
+            const auto next = std::min(end, region.address + region.size);
+            if (region.state) mapped += next - cursor;
+            cursor = next;
+        }
+        return mapped;
+    }
+
+    uint64_t map_physical(uint64_t address, uint64_t size, uint64_t room, bool commit) noexcept
+    {
+        const auto mapped = alias_committed_in(address, size);
+        if (!mapped) return result_invalid_memory;
+        auto *target = reinterpret_cast<void *>(address);
+        if (commit) {
+            if (size - *mapped > room) return result_limit_reached;
+            // MEM_COMMIT preserves the contents of pages already committed.
+            if (!VirtualAlloc(target, size, MEM_COMMIT, PAGE_READWRITE)) return result_out_of_memory;
+            alias_committed_ += size - *mapped;
+        } else {
+            if (!VirtualFree(target, size, MEM_DECOMMIT)) return result_invalid_memory;
+            watch_.invalidate();
+            alias_committed_ -= *mapped;
+        }
+        update_alias_pages(address, size, commit ? PAGE_READWRITE : 0);
+        return 0;
+    }
 
     bool heap_accessible(uint64_t address, uint64_t size, bool write) const noexcept
     {
@@ -327,6 +556,7 @@ public:
             const auto first = heap_protection_.begin() + (address - base()) / page_size;
             std::fill_n(first, size / page_size, static_cast<uint8_t>(protection));
         }
+        if (alias().contains(address, size)) update_alias_pages(address, size, protection);
         return true;
     }
 
@@ -345,17 +575,47 @@ public:
             return result_out_of_memory;
         if (size < size_ && !VirtualFree(base_ + size, size_ - size, MEM_DECOMMIT))
             return result_invalid_size;
+        if (size < size_) watch_.invalidate();
         heap_protection_.resize(size / page_size, PAGE_READWRITE);
         size_ = size;
         return 0;
     }
 
+    bool linear_unchanged(uint64_t address, uint64_t size, uint64_t &ticket) noexcept
+    {
+        if (watched_ && (open().contains(address, size) || alias().contains(address, size)))
+            return watch_.unchanged(address, size, ticket);
+        ticket = 0;
+        return false;
+    }
+
 private:
+    bool watched_ = false;
+    LinearWriteWatch watch_;
+    // Only map_physical and protect change alias mappings, under the SVC
+    // lock. Keep access checks local to the pages touched by the caller.
+    // QueryMemory still needs the exact extent from the Windows region.
+    std::vector<uint8_t> alias_protection_;
+    void update_alias_pages(uint64_t address, uint64_t size, DWORD protection) noexcept
+    {
+        const auto first = alias_protection_.begin() + (address - alias().address) / page_size;
+        std::fill_n(first, size / page_size, static_cast<uint8_t>(protection));
+        alias_hot_ = {};
+        alias_ranges_.fill({});
+        alias_range_next_ = 0;
+    }
+
+    uint64_t reservation_size() const noexcept { return code_region_size + layout_.alias + layout_.stack + capacity_; }
+    const MemoryLayout layout_;
     std::byte *reserve_, *base_;
-    uint64_t capacity_, size_ = 0;
+    uint64_t capacity_, size_ = 0, alias_committed_ = 0;
     // The host owns heap commits and permissions. Under the SVC lock, check
     // the touched pages without VirtualQuery scanning the rest of the heap.
     std::vector<uint8_t> heap_protection_;
+    // Alias mutations are serialized with checks by Invocation's SVC lock.
+    mutable GuestRegion alias_hot_{};
+    mutable std::array<GuestRegion, 48> alias_ranges_{};
+    mutable size_t alias_range_next_ = 0;
 };
 
 class GuestClock {
@@ -385,11 +645,30 @@ public:
         return delta / frequency * rate_ + delta % frequency * rate_ / frequency;
     }
 
-    bool sleep(int64_t ns) const noexcept
+    bool sleep(int64_t ns, bool short_sleeps = false) const noexcept
     {
         if (ns <= 0) {
             SwitchToThread();
             return true;
+        }
+        // A high-resolution timer can still delay a short poll by hundreds
+        // of microseconds. Limit active waiting to one request per millisecond
+        // per thread so a polling loop must still give up its processor.
+        if (short_sleeps && ns <= 50000) {
+            static thread_local int64_t next_allowed = 0;
+            LARGE_INTEGER now;
+            QueryPerformanceCounter(&now);
+            if (now.QuadPart >= next_allowed) {
+                const auto hz = frequency_.QuadPart;
+                next_allowed = now.QuadPart + (hz + 999) / 1000;
+                // Round up and include a tick for the phase of the initial read.
+                const auto deadline = now.QuadPart + (ns * hz + 999999999) / 1000000000 + 1;
+                do {
+                    YieldProcessor();
+                    QueryPerformanceCounter(&now);
+                } while (now.QuadPart < deadline);
+                return true;
+            }
         }
         const auto timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
                                                    TIMER_MODIFY_STATE | SYNCHRONIZE);
@@ -475,6 +754,14 @@ public:
         return result;
     }
 
+    bool owns(const void *address, uint32_t bytes) const noexcept
+    {
+        if (address == nintendo_ext_font && bytes == sizeof(nintendo_ext_font)) return true;
+        return address && std::ranges::any_of(fonts_, [=](const auto &font) {
+            return font.address == address && font.size == bytes;
+        });
+    }
+
 private:
     static SharedFontData open_font(const std::filesystem::path &path, uint32_t type)
     {
@@ -514,18 +801,32 @@ public:
     uint64_t run(bool game);
     LONG handle(EXCEPTION_POINTERS &exception) noexcept;
     static unsigned guest_get_shared_fonts(int *count, SharedFontData *out, int capacity, uint64_t language) noexcept;
+    static unsigned guest_font_load_state(uint32_t type) noexcept;
+    static const void *guest_font_address(uint32_t type) noexcept;
+    static uint64_t guest_font_size(uint32_t type) noexcept;
+    static const void *guest_decode_font(const void *address, uint32_t size) noexcept;
+    static uint32_t guest_get_display_vsync_event(void *event, void *display) noexcept;
+    static void guest_nfp_availability_event(void *event) noexcept;
     bool accessible(uint64_t address, uint64_t size, bool write) noexcept
     {
         const std::lock_guard lock(svc_lock_);
         return guest_memory_access(address, size, write);
     }
+    bool linear_unchanged(uint64_t address, uint64_t size, uint64_t &ticket) noexcept
+    {
+        const std::lock_guard lock(svc_lock_);
+        return memory_.linear_unchanged(address, size, ticket);
+    }
     void location(const char *label, uint64_t address) const noexcept { print_location(label, address); }
     uint64_t symbol(std::string_view name) const noexcept;
+    bool uses_frame_clock() const noexcept { return modules_.front()->uses_frame_clock(); }
+    void record_presented_frame() noexcept { modules_.front()->record_presented_frame(); }
 
 private:
     struct Worker {
         Invocation *invocation = nullptr;
         uint64_t entry = 0, argument = 0;
+        uint64_t stack_commit = default_thread_stack;
         uint32_t handle = 0, id = 0, priority = 0, core = 0;
         uint64_t core_mask = 1;
         bool open = true;
@@ -535,21 +836,25 @@ private:
     };
     static DWORD WINAPI worker_main(void *argument) noexcept;
     uint64_t create_thread(uint64_t *registers) noexcept;
+    SharedFontData shared_font(uint32_t type) noexcept;
     uint64_t start_thread(uint32_t handle) noexcept;
     Worker *get_worker(uint32_t handle) const noexcept;
     HANDLE waitable_handle(uint32_t handle) noexcept;
     uint64_t close_handle(uint32_t handle) noexcept;
     uint64_t create_transfer_memory(uint64_t *registers) noexcept;
     uint64_t get_thread_info(uint32_t handle, uint32_t which, uint64_t &value) const noexcept;
+    uint64_t set_thread_priority(uint32_t handle, uint32_t priority) noexcept;
     uint64_t set_thread_core_mask(uint32_t handle, int32_t core, uint64_t mask) noexcept;
-    void apply_core_mask(HANDLE thread, uint64_t mask) const noexcept;
-    void svc(uint32_t number, uint64_t *regs) noexcept;
+    void apply_core_mask(HANDLE thread, uint64_t mask, const Worker *worker = nullptr) const noexcept;
+    void svc(uint32_t number, uint64_t *regs, uint64_t caller) noexcept;
+    void observe(uint32_t argument, uint64_t *regs) noexcept;
     void break_guest(const CONTEXT &context) const noexcept;
     uint64_t query_memory(uint64_t destination, uint64_t address) const noexcept;
     uint64_t set_memory_permission(uint64_t address, uint64_t size, uint64_t permission) noexcept;
     uint64_t set_memory_attribute(uint64_t address, uint64_t size, uint32_t mask, uint32_t value) noexcept;
     bool mutable_memory(uint64_t address, uint64_t size) const noexcept;
     bool borrowed_memory(uint64_t address, uint64_t size) const noexcept;
+    uint64_t map_physical(uint64_t address, uint64_t size, bool commit) noexcept;
     bool guest_memory_access(uint64_t address, uint64_t size, bool write = true) const noexcept;
     uint64_t wait_synchronization(uint64_t *registers) noexcept;
     uint64_t map_stack(uint64_t destination, uint64_t source, uint64_t size) noexcept;
@@ -571,6 +876,7 @@ private:
     AddressSpace &memory_;
     GuestClock clock_;
     std::vector<bool> locked_pages_;
+    std::map<uint64_t, uint64_t> address_regions_;
     HorizonIpc ipc_;
     WindowsFonts fonts_;
     uint64_t module_bytes_ = 0;
@@ -586,9 +892,22 @@ private:
     uint32_t next_worker_id_ = main_thread_id + 1;
     uint32_t next_worker_handle_ = main_thread_handle + 1;
     uint32_t main_core_ = 0;
+    uint32_t main_priority_ = main_thread_priority;
     uint64_t main_core_mask_ = 1;
     HANDLE watch_stop_ = nullptr, watch_thread_ = nullptr, main_native_ = nullptr;
     alignas(page_size) std::array<std::byte, page_size> exception_context_{};
+    const bool short_sleeps_ = [] {
+        wchar_t value[2]{};
+        return GetEnvironmentVariableW(L"DM_HORIZON_SHORT_SLEEPS", value, 2) == 1 && value[0] == L'1';
+    }();
+    const bool poll_yields_ = [] {
+        wchar_t value[2]{};
+        return GetEnvironmentVariableW(L"DM_HORIZON_POLL_YIELDS", value, 2) == 1 && value[0] == L'1';
+    }();
+    const bool progress_yields_ = poll_yields_ || [] {
+        wchar_t value[2]{};
+        return GetEnvironmentVariableW(L"DM_HORIZON_PROGRESS_YIELDS", value, 2) == 1 && value[0] == L'1';
+    }();
     const bool trace_svc_ = GetEnvironmentVariableW(L"DM_SVC", nullptr, 0) != 0;
     static constexpr uint32_t no_unsupported_svc = UINT32_MAX;
     std::atomic<uint32_t> unsupported_svc_{no_unsupported_svc};
@@ -598,20 +917,100 @@ thread_local Invocation *active;
 thread_local uint32_t current_guest_handle = main_thread_handle;
 struct GuestTiming {
     bool enabled = GetEnvironmentVariableW(L"DM_HORIZON_TIMING", nullptr, 0) != 0;
+    bool hitches = enabled && GetEnvironmentVariableW(L"DM_D3D12_HITCH_TIMING", nullptr, 0) != 0;
+    int64_t last_present = 0, last_wait = 0, last_other = 0;
+    ULONG64 last_cycles = 0;
+    bool address_waits = GetEnvironmentVariableW(L"DM_HORIZON_ADDRESS_WAIT_TIMING", nullptr, 0) != 0;
+    bool wait_chain = enabled && GetEnvironmentVariableW(L"DM_HORIZON_WAIT_CHAIN", nullptr, 0) != 0;
+    bool trace_work = wait_chain && GetEnvironmentVariableW(L"DM_HORIZON_WAIT_WORK", nullptr, 0) != 0;
+    int64_t work_start = 0;
+    ULONG64 work_cycles = 0;
+    uint32_t previous_svc = 0;
+    bool presenting = false;
     unsigned frames = 0;
+    uint64_t presentation = 0;
     uint64_t cpu = 0;
+    uint64_t counter_gates = 0;
     std::array<uint32_t, 64> calls{};
     std::array<int64_t, 64> time{};
     int64_t arb_service_lock = 0, arb_validation = 0;
+    DWORD signal_thread = 0;
+    std::unique_ptr<void, decltype(&CloseHandle)> signal_handle{nullptr, CloseHandle};
 };
 thread_local GuestTiming guest_timing;
+
+// As in hle_thread.c's thr_yield, a loop advancing through a batch can
+// change x19..x28 on each yield. A two-site poll can alternate A/B/A.
+struct YieldHistory {
+    std::array<uint64_t, 10> last{}, older{};
+    unsigned count = 0;
+
+    constexpr bool advancing(const uint64_t *regs) noexcept
+    {
+        std::array<uint64_t, 10> current{};
+        std::copy_n(regs + 19, current.size(), current.begin());
+        const bool moved = count && current != last && (count == 1 || current != older);
+        older = last;
+        last = current;
+        if (count < 2) ++count;
+        return moved;
+    }
+
+    int64_t poll_start = -1;
+
+    constexpr bool short_poll(int64_t now, int64_t limit) noexcept
+    {
+        if (poll_start < 0) poll_start = now;
+        return now - poll_start < limit;
+    }
+
+    constexpr void reset() noexcept { count = 0; poll_start = -1; }
+};
+
+static_assert([] {
+    YieldHistory history;
+    uint64_t regs[29]{};
+    if (history.advancing(regs) || history.advancing(regs)) return false;
+    regs[19] = 1;
+    if (!history.advancing(regs)) return false;
+    regs[19] = 0;
+    if (history.advancing(regs)) return false;
+    regs[28] = 2;
+    if (!history.advancing(regs)) return false;
+    history.reset();
+    regs[28] = 3;
+    if (history.advancing(regs) || !history.short_poll(0, 50) ||
+        !history.short_poll(49, 50) || history.short_poll(50, 50) || history.short_poll(100, 50)) return false;
+    history.reset();
+    return history.short_poll(101, 50);
+}());
+
+thread_local YieldHistory yield_history;
+
+// Use one QPC time base across guest threads. Only the presenting thread
+// assigns a frame number. A producer's wait may straddle that frame boundary.
+void trace_wait_chain(const char *operation, int64_t start, int64_t signal, int64_t end,
+                      uint32_t producer, int64_t requested_ns = 0) noexcept
+{
+    static const int64_t frequency = [] {
+        LARGE_INTEGER value;
+        QueryPerformanceFrequency(&value);
+        return value.QuadPart;
+    }();
+    if ((end - start) < frequency / 1000) return;
+    std::printf("[timing] Wait chain %s thread %u frame %llu start %lld signal %lld end %lld producer %u Hz %lld requested %lld ns\n",
+                operation, current_guest_handle, static_cast<unsigned long long>(guest_timing.presentation),
+                static_cast<long long>(start), static_cast<long long>(signal), static_cast<long long>(end),
+                producer, static_cast<long long>(frequency), static_cast<long long>(requested_ns));
+}
 
 struct SvcTiming {
     LARGE_INTEGER start{};
     uint32_t number;
+    LARGE_INTEGER entered{};
     explicit SvcTiming(uint32_t svc) : number(svc)
     {
-        if (guest_timing.enabled && current_guest_handle == main_thread_handle &&
+        if ((guest_timing.presenting || guest_timing.wait_chain) &&
             number < guest_timing.calls.size()) QueryPerformanceCounter(&start);
     }
     ~SvcTiming()
@@ -619,6 +1018,24 @@ struct SvcTiming {
         if (!start.QuadPart) return;
         LARGE_INTEGER end;
         QueryPerformanceCounter(&end);
+        if (guest_timing.wait_chain && entered.QuadPart) {
+            trace_wait_chain("service-lock", start.QuadPart, 0, entered.QuadPart, 0);
+            // SleepThread and WaitForAddress have their own producer records.
+            if (number != 0x0b && number != 0x34) {
+                char operation[16];
+                std::snprintf(operation, sizeof(operation), "svc-%02x", number);
+                trace_wait_chain(operation, entered.QuadPart, 0, end.QuadPart, 0);
+            }
+        }
+        if (guest_timing.trace_work) {
+            auto &t = guest_timing;
+            t.previous_svc = number;
+            t.work_cycles = 0;
+            QueryThreadCycleTime(GetCurrentThread(), &t.work_cycles);
+            LARGE_INTEGER stamp;
+            QueryPerformanceCounter(&stamp);
+            t.work_start = stamp.QuadPart;
+        }
         ++guest_timing.calls[number];
         guest_timing.time[number] += end.QuadPart - start.QuadPart;
     }
@@ -629,6 +1046,81 @@ thread_local uint64_t gate_site;
 LONG CALLBACK guest_breakpoint(EXCEPTION_POINTERS *exception)
 {
     return active ? active->handle(*exception) : EXCEPTION_CONTINUE_SEARCH;
+}
+
+using AttachSystemEvent = void (*)(void *, uint32_t, bool, int);
+constexpr char attach_event_symbol[] = "nnosAttachReadableHandleToSystemEvent";
+
+uint32_t Invocation::guest_get_display_vsync_event(void *event, void *) noexcept
+{
+    const auto attach = reinterpret_cast<AttachSystemEvent>(active->symbol(attach_event_symbol));
+    if (!attach) return result_not_implemented;
+    uint32_t handle;
+    {
+        const std::lock_guard lock(active->svc_lock_);
+        handle = active->ipc_.copy_vsync_event();
+    }
+    if (!handle) return result_out_of_memory;
+    // Let the SDK initialize its own SystemEvent with an owned auto-clear handle.
+    attach(event, handle, true, 1);
+    return 0;
+}
+
+void Invocation::guest_nfp_availability_event(void *event) noexcept
+{
+    const auto attach = reinterpret_cast<AttachSystemEvent>(active->symbol(attach_event_symbol));
+    uint32_t handle = 0;
+    if (attach) {
+        const std::lock_guard lock(active->svc_lock_);
+        handle = active->ipc_.create_event();
+    }
+    if (!handle) {
+        std::fputs("[RED] Cannot create the NFC availability event\n", stderr);
+        std::_Exit(42);
+    }
+    // The host has no NFC device to generate an availability change.
+    attach(event, handle, true, 0);
+}
+
+void initialize_nfp() noexcept {}
+
+uint32_t list_nfp_devices(void *, int *count, int) noexcept
+{
+    *count = 0;
+    return 0;
+}
+
+SharedFontData Invocation::shared_font(uint32_t type) noexcept
+{
+    if (type >= WindowsFonts::count) return {};
+    try {
+        const std::lock_guard lock(svc_lock_);
+        fonts_.available();
+        return fonts_.font(type);
+    } catch (const std::exception &) {
+        return {};
+    }
+}
+
+unsigned Invocation::guest_font_load_state(uint32_t type) noexcept
+{
+    return active->shared_font(type).address ? 1 : 0;
+}
+
+const void *Invocation::guest_font_address(uint32_t type) noexcept { return active->shared_font(type).address; }
+uint64_t Invocation::guest_font_size(uint32_t type) noexcept { return active->shared_font(type).size; }
+
+constexpr char decode_font_symbol[] = "_ZN2nn6fontll24ScalableFontEngineHelper6DecodeEPKvj";
+
+const void *Invocation::guest_decode_font(const void *address, uint32_t size) noexcept
+{
+    {
+        const std::lock_guard lock(active->svc_lock_);
+        // Host shared fonts are already decoded and have no BFTTF header.
+        if (active->fonts_.owns(address, size)) return address;
+    }
+    const auto decode = reinterpret_cast<const void *(*)(const void *, uint32_t)>(active->symbol(decode_font_symbol));
+    return decode ? decode(address, size) : nullptr;
 }
 
 unsigned Invocation::guest_get_shared_fonts(int *count, SharedFontData *out, int capacity, uint64_t) noexcept
@@ -723,7 +1215,7 @@ DWORD WINAPI Invocation::worker_main(void *argument) noexcept
     current_guest_handle = worker->handle;
     {
         const std::lock_guard lock(host.svc_lock_);
-        host.apply_core_mask(GetCurrentThread(), worker->core_mask);
+        host.apply_core_mask(GetCurrentThread(), worker->core_mask, worker);
     }
     // A Windows-managed stack gives native system calls and exception dispatch
     // their required space even when the SDK has reserved a one-page stack.
@@ -756,6 +1248,13 @@ uint64_t Invocation::create_thread(uint64_t *r) noexcept
         worker->invocation = this;
         worker->entry = entry;
         worker->argument = argument;
+        // The SDK already mapped an alias for this stack. Commit at least
+        // that much on the native thread so an unprobed guest frame can use it.
+        const auto stack = std::ranges::find_if(stack_aliases_, [=](const auto &alias) {
+            return alias.view.contains(stack_top - 1);
+        });
+        if (stack != stack_aliases_.end())
+            worker->stack_commit = std::max(stack->view.size, host_thread_stack_minimum);
         worker->handle = next_worker_handle_++;
         worker->id = next_worker_id_++;
         worker->priority = priority;
@@ -773,7 +1272,7 @@ uint64_t Invocation::start_thread(uint32_t handle) noexcept
     auto *worker = get_worker(handle);
     if (!worker) return result_invalid_handle;
     if (worker->native) return result_invalid_memory;
-    worker->native = CreateThread(nullptr, 0, worker_main, worker, 0, nullptr);
+    worker->native = CreateThread(nullptr, worker->stack_commit, worker_main, worker, 0, nullptr);
     return worker->native ? 0 : result_out_of_memory;
 }
 
@@ -829,16 +1328,26 @@ uint64_t Invocation::get_thread_info(uint32_t handle, uint32_t which, uint64_t &
         return 0;
     }
     if (!is_main_thread(handle)) return result_invalid_handle;
-    value = which == 0 ? main_thread_priority : which == 1 ? main_core_ : which == 2 ? main_thread_id : main_core_mask_;
+    value = which == 0 ? main_priority_ : which == 1 ? main_core_ : which == 2 ? main_thread_id : main_core_mask_;
     return 0;
 }
 
-void Invocation::apply_core_mask(HANDLE thread, uint64_t mask) const noexcept
+uint64_t Invocation::set_thread_priority(uint32_t handle, uint32_t priority) noexcept
+{
+    if (handle == current_thread_handle) handle = current_guest_handle;
+    auto *worker = get_worker(handle);
+    if (!worker && handle != main_thread_handle) return result_invalid_handle;
+    if (priority > 63) return result_invalid_priority;
+    (worker ? worker->priority : main_priority_) = priority;
+    return 0;
+}
+
+void Invocation::apply_core_mask(HANDLE thread, uint64_t mask, const Worker *worker) const noexcept
 {
     DWORD_PTR available, system;
     if (!thread || !GetProcessAffinityMask(GetCurrentProcess(), &available, &system)) return;
     static const auto classes = [] {
-        std::array<uint8_t, sizeof(DWORD_PTR) * 8> result{};
+        std::array<unsigned, sizeof(DWORD_PTR) * 8> result{};
         GROUP_AFFINITY group{};
         DWORD size = 0;
         if (!GetThreadGroupAffinity(GetCurrentThread(), &group)) return result;
@@ -853,13 +1362,24 @@ void Invocation::apply_core_mask(HANDLE thread, uint64_t mask) const noexcept
             if (entry.Size < sizeof(DWORD) * 2 || entry.Size > size - offset) break;
             if (entry.Type == CpuSetInformation && entry.Size >= sizeof(entry) &&
                 entry.CpuSet.Group == group.Group && entry.CpuSet.LogicalProcessorIndex < result.size())
-                result[entry.CpuSet.LogicalProcessorIndex] = entry.CpuSet.EfficiencyClass;
+                result[entry.CpuSet.LogicalProcessorIndex] = 1u + entry.CpuSet.EfficiencyClass;
             offset += entry.Size;
         }
         return result;
     }();
+    const auto enabled = [](const wchar_t *name) {
+        wchar_t value[2]{};
+        return GetEnvironmentVariableW(name, value, 2) == 1 && value[0] == L'1';
+    };
+    static const bool worker_spare = enabled(L"DM_HORIZON_WORKER_SPARE");
+    static const bool main_spare = enabled(L"DM_HORIZON_MAIN_SPARE");
+    static const bool worker_pool = enabled(L"DM_HORIZON_WORKER_POOL");
+    static const bool main_pool = enabled(L"DM_HORIZON_MAIN_POOL");
+    const bool spare = worker ? worker_spare : main_spare;
+    const auto allowed = available;
     DWORD_PTR selected = 0;
-    for (unsigned core = 0; core < 3 && available; ++core) {
+    unsigned preferred = 0;
+    for (unsigned core = 0; core < (spare ? 4u : 3u) && available; ++core) {
         // Keep Horizon's virtual mask while mapping its cores onto the fastest
         // allowed host CPUs. Windows numbering can put efficiency cores first.
         unsigned host_core = std::countr_zero(available);
@@ -867,7 +1387,45 @@ void Invocation::apply_core_mask(HANDLE thread, uint64_t mask) const noexcept
             const unsigned id = std::countr_zero(remaining);
             if (classes[id] > classes[host_core]) host_core = id;
         }
-        if (mask & (uint64_t{1} << core)) selected |= DWORD_PTR{1} << host_core;
+        if (core == 3) {
+            // A single spare can itself become a bottleneck during fan-out.
+            // Keep the virtual mask and ideal processor. Only add permitted
+            // processors in the same reported class as the preferred one.
+            if ((worker ? worker_pool : main_pool) && selected && classes[preferred] &&
+                classes[host_core] == classes[preferred]) {
+                auto pool = selected;
+                for (auto rest = allowed; rest; rest &= rest - 1) {
+                    const unsigned id = std::countr_zero(rest);
+                    if (classes[id] == classes[preferred]) pool |= DWORD_PTR{1} << id;
+                }
+                if (SetThreadAffinityMask(thread, pool)) {
+                    SetThreadIdealProcessor(thread, preferred);
+                    static std::atomic_flag worker_reported{}, main_reported{};
+                    auto &reported = worker ? worker_reported : main_reported;
+                    if (guest_timing.enabled && !reported.test_and_set())
+                        std::printf("[timing] %s processor pool %#llx, first preferred processor %u\n",
+                                    worker ? "Worker" : "Main", static_cast<unsigned long long>(pool), preferred);
+                    return;
+                }
+            }
+            // Let the guest thread run while its preferred core is busy. Keep the
+            // virtual mask intact and never borrow a slower class of CPU.
+            if (selected && classes[host_core] && classes[host_core] == classes[preferred] &&
+                SetThreadAffinityMask(thread, selected | (DWORD_PTR{1} << host_core))) {
+                SetThreadIdealProcessor(thread, preferred);
+                static std::atomic_flag worker_reported{}, main_reported{};
+                auto &reported = worker ? worker_reported : main_reported;
+                if (guest_timing.enabled && !reported.test_and_set())
+                    std::printf("[timing] %s spare processor %u, first preferred processor %u\n",
+                                worker ? "Worker" : "Main", host_core, preferred);
+                return;
+            }
+            break;
+        }
+        if (mask & (uint64_t{1} << core)) {
+            selected |= DWORD_PTR{1} << host_core;
+            if ((worker ? worker->core : main_core_) == core) preferred = host_core;
+        }
         available &= ~(DWORD_PTR{1} << host_core);
     }
     if (selected) SetThreadAffinityMask(thread, selected);
@@ -888,7 +1446,7 @@ uint64_t Invocation::set_thread_core_mask(uint32_t handle, int32_t core, uint64_
     if (!(mask & (uint64_t{1} << ideal))) ideal = std::countr_zero(mask);
     auto &stored = worker ? worker->core_mask : main_core_mask_;
     stored = mask;
-    if (worker) apply_core_mask(worker->native, mask);
+    if (worker) apply_core_mask(worker->native, mask, worker);
     else if (current_guest_handle == handle) apply_core_mask(GetCurrentThread(), mask);
     return 0;
 }
@@ -987,25 +1545,65 @@ LONG Invocation::handle(EXCEPTION_POINTERS &exception) noexcept
                              gate->argument, static_cast<unsigned long long>(context.X[0]),
                              static_cast<unsigned long long>(context.X[1]), static_cast<unsigned long long>(context.X[2]),
                              static_cast<unsigned long long>(context.X[3]));
-            svc(gate->argument, context.X);
+            svc(gate->argument, context.X, context.Lr);
             if (trace_svc_)
                 std::fprintf(stderr, " -> x0 %#llx x1 %#llx\n", static_cast<unsigned long long>(context.X[0]),
                              static_cast<unsigned long long>(context.X[1]));
         }
         break;
     case GateKind::counter:
+        if (guest_timing.presenting) ++guest_timing.counter_gates;
         if (gate->argument == 18) slots_.set_x18(clock_.ticks());
         else if (gate->argument < 31) context.X[gate->argument] = clock_.ticks();
         break;
     case GateKind::spin: SwitchToThread(); break;
-    case GateKind::observation:
-        // OBS_STDALLOC_INIT only caps an SDK request to allocate its own range.
-        // With a caller-owned heap, the SDK already has the address and size.
-        if (gate->argument != 25 || !context.X[1]) unsupported(0x10000 | gate->argument);
-        break;
+    case GateKind::observation: observe(gate->argument, context.X); break;
     }
     context.Pc = reinterpret_cast<uint64_t>(pc) + 4;
     return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+void Invocation::observe(uint32_t argument, uint64_t *r) noexcept
+{
+    // Observation IDs and the result register come from the NSO rewriter's
+    // VammManager and StandardAllocator gates.
+    enum { region_ask = 22, region_got, region_free, stdalloc_init };
+    thread_local uint64_t requested_size = 0;
+    const auto alias = memory_.alias();
+    switch (argument & 0xff) {
+    case region_ask:
+        requested_size = r[2];
+        return;
+    case region_got: {
+        const auto reg = argument >> 8;
+        if (reg >= 31 || !requested_size || !alias.contains(r[reg], requested_size)) return;
+        const std::lock_guard lock(svc_lock_);
+        try {
+            address_regions_.insert_or_assign(r[reg], requested_size);
+        } catch (const std::bad_alloc &) {
+            unsupported(0x10000 | argument);
+        }
+        return;
+    }
+    case region_free: {
+        const std::lock_guard lock(svc_lock_);
+        address_regions_.erase(r[1]);
+        return;
+    }
+    case stdalloc_init: {
+        if (r[1]) return; // The caller supplied storage and needs no alias reservation.
+        const std::lock_guard lock(svc_lock_);
+        uint64_t reach = 0x3e00000; // The SDK-wide node-area cut.
+        for (const auto &[address, size] : address_regions_)
+            reach = std::max(reach, address - alias.address + size);
+        constexpr uint64_t headroom = 0x10000000, step = 0x2000000;
+        const auto room = alias.size > reach + headroom ? (alias.size - reach - headroom) / step * step : 0;
+        const auto cap = memory_.layout().stdalloc_cap ? memory_.layout().stdalloc_cap : room;
+        if (cap) r[2] = std::min(r[2], cap);
+        return;
+    }
+    default: unsupported(0x10000 | argument); return;
+    }
 }
 
 bool accessible_pages(const GuestRegion &region, uint64_t address, uint64_t size, bool write = false) noexcept
@@ -1142,7 +1740,10 @@ uint64_t Invocation::query_memory(uint64_t destination, uint64_t address) const 
     visit(stack());
     visit(memory_.open());
     visit(memory_.free());
-    visit(memory_.alias());
+    const auto alias = memory_.alias();
+    if (alias.contains(address)) visit(memory_.alias_range_at(address));
+    else visit(alias);
+    if (accessible_pages(alias, destination, sizeof(MemoryInfo), true)) writable = true;
     visit(memory_.stack_region());
     for (const auto &region : shared_mappings_) visit(region);
     for (const auto &alias : stack_aliases_) visit(alias.view);
@@ -1218,6 +1819,7 @@ bool Invocation::mutable_memory(uint64_t address, uint64_t size) const noexcept
 {
     if (borrowed_memory(address, size)) return false;
     if (memory_.open().contains(address, size)) return true;
+    if (memory_.alias().contains(address, size)) return memory_.alias_committed_in(address, size) == size;
     for (const auto *module : modules_)
         for (const auto &region : module->regions())
             if (region.state == 4 && region.contains(address, size)) return true;
@@ -1238,6 +1840,7 @@ bool Invocation::borrowed_memory(uint64_t address, uint64_t size) const noexcept
 bool Invocation::guest_memory_access(uint64_t address, uint64_t size, bool write) const noexcept
 {
     if (size && memory_.open().contains(address, size)) return memory_.heap_accessible(address, size, write);
+    if (memory_.alias_accessible(address, size, write)) return true;
     if (accessible_pages(stack(), address, size, write)) return true;
     for (const auto *module : modules_)
         for (const auto &region : module->regions())
@@ -1245,6 +1848,26 @@ bool Invocation::guest_memory_access(uint64_t address, uint64_t size, bool write
     for (const auto &alias : stack_aliases_)
         if (accessible_pages(alias.view, address, size, write)) return true;
     return false;
+}
+
+uint64_t Invocation::map_physical(uint64_t address, uint64_t size, bool commit) noexcept
+{
+    if (address % page_size) return result_invalid_address;
+    if (!size || size % page_size) return result_invalid_size;
+    if (!memory_.alias().contains(address, size) || (!commit && borrowed_memory(address, size)))
+        return result_invalid_memory;
+    const auto used = module_bytes_ + memory_.committed_heap_size() + memory_.committed_alias_size();
+    const auto pool = memory_.layout().app_pool;
+    const auto result = memory_.map_physical(address, size, pool - std::min(used, pool), commit);
+    if (!result && !commit) {
+        const auto first = locked_pages_.begin() + page_index(address);
+        std::fill_n(first, size / page_size, false);
+    }
+    if (trace_svc_)
+        std::fprintf(stderr, "[horizon] %sPhysicalMemory %#llx+%#llx -> %#llx\n", commit ? "Map" : "Unmap",
+                     static_cast<unsigned long long>(address), static_cast<unsigned long long>(size),
+                     static_cast<unsigned long long>(result));
+    return result;
 }
 
 uint64_t Invocation::map_stack(uint64_t destination, uint64_t source, uint64_t size) noexcept
@@ -1361,9 +1984,9 @@ uint64_t Invocation::set_memory_attribute(uint64_t address, uint64_t size, uint3
 
 GuestRegion Invocation::stack() const noexcept
 {
-    ULONG_PTR low, high;
-    GetCurrentThreadStackLimits(&low, &high);
-    return {low, high - low, 0xb, 3};
+    uint64_t base, size;
+    current_guest_stack_info(&base, &size);
+    return {base, size, 0xb, 3};
 }
 
 uint64_t Invocation::map_shared_memory(uint64_t handle, uint64_t address, uint64_t size, uint64_t permission) noexcept
@@ -1435,12 +2058,31 @@ void Invocation::unsupported(uint32_t number) noexcept
     }
 }
 
-void Invocation::svc(uint32_t number, uint64_t *r) noexcept
+void Invocation::svc(uint32_t number, uint64_t *r, uint64_t caller) noexcept
 {
-    const SvcTiming timing(number);
-    const bool time_arbitration = timing.start.QuadPart && (number == 0x34 || number == 0x35);
+    if (progress_yields_ && (number != 0x0b || r[0] != UINT64_MAX)) yield_history.reset();
+    if (guest_timing.trace_work && guest_timing.work_start) {
+        LARGE_INTEGER now, hz;
+        QueryPerformanceCounter(&now);
+        QueryPerformanceFrequency(&hz);
+        const auto &t = guest_timing;
+        if (now.QuadPart - t.work_start >= hz.QuadPart / 500) {
+            ULONG64 cycles = 0;
+            QueryThreadCycleTime(GetCurrentThread(), &cycles);
+            std::printf("[timing] Work gap thread %u start %lld end %lld Hz %lld cycles %lld svc %02x to %02x\n",
+                        current_guest_handle, (long long)t.work_start, now.QuadPart, hz.QuadPart,
+                        t.work_cycles && cycles >= t.work_cycles ? (long long)(cycles - t.work_cycles) : -1ll,
+                        t.previous_svc, number);
+        }
+    }
+    SvcTiming timing(number);
+    const bool time_arbitration = guest_timing.presenting && timing.start.QuadPart && (number == 0x34 || number == 0x35);
     std::unique_lock lock(svc_lock_, std::defer_lock);
     if (number != 0x0b && number != 0x18) lock.lock();
+    if (guest_timing.wait_chain && timing.start.QuadPart) {
+        if (lock.owns_lock()) QueryPerformanceCounter(&timing.entered);
+        else timing.entered = timing.start;
+    }
     switch (number) {
     case 0x01: { // SetHeapSize
         const auto old_size = memory_.committed_heap_size();
@@ -1475,12 +2117,38 @@ void Invocation::svc(uint32_t number, uint64_t *r) noexcept
         lock.unlock();
         ExitThread(0);
     }
-    case 0x0b: // SleepThread
-        if (!clock_.sleep(std::bit_cast<int64_t>(r[0]))) unsupported(number);
+    case 0x0b: { // SleepThread
+        const auto duration = std::bit_cast<int64_t>(r[0]);
+        LARGE_INTEGER start{}, end{};
+        if (guest_timing.wait_chain) QueryPerformanceCounter(&start);
+        bool hint = progress_yields_ && duration == -1 && yield_history.advancing(r);
+        if (poll_yields_ && duration == -1 && !hint) {
+            // Let the guest retry a short poll before a host handoff. Once the
+            // budget expires every stalled iteration yields to the scheduler.
+            static const auto limit = [] {
+                LARGE_INTEGER hz;
+                QueryPerformanceFrequency(&hz);
+                return hz.QuadPart / 20000; // 50 microseconds
+            }();
+            LARGE_INTEGER now;
+            QueryPerformanceCounter(&now);
+            hint = yield_history.short_poll(now.QuadPart, limit);
+        }
+        if (hint)
+            YieldProcessor();
+        else if (!clock_.sleep(duration, short_sleeps_))
+            unsupported(number);
+        if (guest_timing.wait_chain) {
+            QueryPerformanceCounter(&end);
+            trace_wait_chain(duration > 0 ? "sleep" : "yield", start.QuadPart, 0, end.QuadPart, 0,
+                             duration > 0 ? duration : 0);
+        }
         break;
+    }
     case 0x0c: // GetThreadPriority
         r[0] = get_thread_info(static_cast<uint32_t>(r[1]), 0, r[1]);
         break;
+    case 0x0d: r[0] = set_thread_priority(static_cast<uint32_t>(r[0]), static_cast<uint32_t>(r[1])); break;
     case 0x0e: // GetThreadCoreMask
         r[0] = get_thread_info(static_cast<uint32_t>(r[2]), 1, r[1]);
         if (!r[0]) get_thread_info(static_cast<uint32_t>(r[2]), 3, r[2]);
@@ -1529,7 +2197,64 @@ void Invocation::svc(uint32_t number, uint64_t *r) noexcept
             guest_timing.arb_validation += validated.QuadPart - locked.QuadPart;
         }
         lock.unlock();
-        r[0] = arbitration_.dispatch(number, r, static_cast<uint32_t>(priority));
+        const bool sample_wait = number == 0x34 && guest_timing.address_waits &&
+            guest_timing.presenting && guest_timing.presentation % 16 == 0 && gate_module;
+        const bool trace_wait = number == 0x34 && guest_timing.wait_chain;
+        if (!sample_wait && !trace_wait) {
+            const Arbitration::SignalSite signal{current_guest_handle, static_cast<uint32_t>(priority), caller};
+            r[0] = arbitration_.dispatch(number, r, static_cast<uint32_t>(priority), nullptr,
+                                        number == 0x35 ? &signal : nullptr);
+            break;
+        }
+        Arbitration::AddressWaitSample sample;
+        if (sample_wait) {
+            sample.capture_affinity = true;
+            sample.prior_signaler = guest_timing.signal_handle.get();
+            sample.prior_signal_thread = guest_timing.signal_thread;
+        }
+        const auto wait_mode = r[1];
+        const auto wait_timeout = std::bit_cast<int64_t>(r[3]);
+        r[0] = arbitration_.dispatch(number, r, static_cast<uint32_t>(priority), &sample);
+        if (trace_wait && sample.queued.QuadPart)
+            trace_wait_chain("address", sample.queued.QuadPart, sample.signalled.QuadPart, sample.returned.QuadPart,
+                             sample.signal.thread);
+        if (sample_wait && sample.queued.QuadPart) {
+            LARGE_INTEGER frequency;
+            QueryPerformanceFrequency(&frequency);
+            const auto since = [&](LARGE_INTEGER end, LARGE_INTEGER start) {
+                return 1000.0 * (end.QuadPart - start.QuadPart) / frequency.QuadPart;
+            };
+            const auto name = gate_module->name();
+            std::printf("[timing] Address wait after frame %llu thread %#x at %.*s+%#llx "
+                        "mode %llu timeout %lld ns result %#llx: wait %.3f ms, wake to return %.3f ms, signal TID %lu\n",
+                        static_cast<unsigned long long>(guest_timing.presentation), current_guest_handle,
+                        static_cast<int>(name.size()), name.data(), static_cast<unsigned long long>(gate_site),
+                        static_cast<unsigned long long>(wait_mode), static_cast<long long>(wait_timeout),
+                        static_cast<unsigned long long>(r[0]), since(sample.returned, sample.queued),
+                        sample.signalled.QuadPart ? since(sample.returned, sample.signalled) : 0.0,
+                        static_cast<unsigned long>(sample.signal_thread));
+            const auto location = [&](uint64_t address) {
+                for (const auto *module : modules_)
+                    if (const auto offset = module->code_offset(address))
+                        return std::pair{module->name(), *offset};
+                return std::pair{std::string_view{"unknown"}, int64_t{0}};
+            };
+            const auto [from, from_offset] = location(caller);
+            const auto [to, to_offset] = location(sample.signal.caller);
+            const bool measured = sample.producer_cycles_begin && sample.producer_cycles_end >= sample.producer_cycles_begin;
+            const auto cycles = measured ? static_cast<long long>(sample.producer_cycles_end - sample.producer_cycles_begin) : -1ll;
+            std::printf("[timing] Address producer after frame %llu: thread %#x priority %u, %lld CPU cycles, "
+                        "host core %lu mask %#llx, wait caller %.*s+%#llx, signal caller %.*s+%#llx\n",
+                        static_cast<unsigned long long>(guest_timing.presentation), sample.signal.thread,
+                        sample.signal.priority, cycles, static_cast<unsigned long>(sample.signal_processor),
+                        static_cast<unsigned long long>(sample.signal_affinity), static_cast<int>(from.size()), from.data(),
+                        static_cast<unsigned long long>(from_offset), static_cast<int>(to.size()), to.data(),
+                        static_cast<unsigned long long>(to_offset));
+            if (sample.signal_thread && sample.signal_thread != guest_timing.signal_thread) {
+                guest_timing.signal_thread = sample.signal_thread;
+                guest_timing.signal_handle.reset(OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, sample.signal_thread));
+            }
+        }
         break;
     }
     case 0x1f: r[0] = connect_port(r[1], r[1]); break;
@@ -1553,8 +2278,9 @@ void Invocation::svc(uint32_t number, uint64_t *r) noexcept
         case 3: r[1] = memory_.alias().size; break;
         case 4: r[1] = memory_.base(); break;
         case 5: r[1] = memory_.capacity(); break;
-        case 6: case 21: r[1] = std::min(memory_.capacity(), default_app_pool); break;
-        case 7: case 22: r[1] = module_bytes_ + memory_.committed_heap_size(); break;
+        case 6: case 21: r[1] = memory_.layout().system_resource ? memory_.layout().app_pool :
+                                std::min(memory_.capacity(), memory_.layout().app_pool); break;
+        case 7: case 22: r[1] = module_bytes_ + memory_.committed_heap_size() + memory_.committed_alias_size(); break;
         case 8: r[1] = 0; break; // Horizon debugger attachment.
         case 11: { // RandomEntropy
             uint64_t entropy;
@@ -1571,7 +2297,9 @@ void Invocation::svc(uint32_t number, uint64_t *r) noexcept
         case 13: r[1] = memory_.full().size; break;
         case 14: r[1] = memory_.stack_region().address; break;
         case 15: r[1] = memory_.stack_region().size; break;
-        case 16: case 17: r[1] = 0; break; // No separate Horizon system-resource pool.
+        case 16: r[1] = memory_.layout().system_resource; break;
+        case 17: r[1] = 0; break; // The host has no kernel-managed system-resource pages.
+        case 18: r[1] = memory_.layout().program_id; break;
         case 20: r[1] = reinterpret_cast<uint64_t>(exception_context_.data()); break; // UserExceptionContextAddress
         case 23: r[1] = 1; break; // Application process.
         case 28: // AliasRegionExtraSize. The reservation has no extra alias range.
@@ -1589,6 +2317,7 @@ void Invocation::svc(uint32_t number, uint64_t *r) noexcept
         }
         r[0] = 0;
         break;
+    case 0x2c: case 0x2d: r[0] = map_physical(r[0], r[1], number == 0x2c); break;
     default:
         if (unsupported_svc_ == no_unsupported_svc) std::fprintf(stderr, "[RED] Horizon SVC arguments x0 %#llx x1 %#llx x2 %#llx x3 %#llx\n",
                                    static_cast<unsigned long long>(r[0]), static_cast<unsigned long long>(r[1]),
@@ -1601,12 +2330,57 @@ void Invocation::svc(uint32_t number, uint64_t *r) noexcept
 
 } // namespace
 
+void test_windows_alias_access()
+{
+    AddressSpace memory(heap_step, MemoryLayout(false));
+    const auto base = memory.alias().address;
+    const auto check = [&](uint64_t address, uint64_t size) {
+        for (bool write : {false, true})
+            if (memory.alias_accessible(address, size, write) != accessible_pages(memory.alias(), address, size, write))
+                throw std::runtime_error("Alias access differs from Windows page protection");
+    };
+    const auto middle = base + page_size;
+    const auto verify = [&] {
+        for (unsigned i = 0; i < 4; ++i) {
+            check(base + i * page_size, page_size);
+            check(base + (i + 1) * page_size - 1, 2);
+        }
+        check(base, 3 * page_size);
+        check(base - 1, 2);
+        check(base + memory.alias().size, 1);
+    };
+    verify();
+    if (memory.map_physical(base, 3 * page_size, 2 * page_size, true) != result_limit_reached)
+        throw std::runtime_error("Alias page limit was not enforced");
+    verify();
+    if (memory.map_physical(base, 3 * page_size, 3 * page_size, true))
+        throw std::runtime_error("Cannot commit alias test pages");
+    verify();
+    for (DWORD permission : {PAGE_READONLY, PAGE_NOACCESS, PAGE_READWRITE, PAGE_READONLY}) {
+        DWORD previous;
+        if (!memory.protect(middle, page_size, permission, previous))
+            throw std::runtime_error("Cannot change alias page protection");
+        verify();
+    }
+    if (memory.map_physical(base, 3 * page_size, 0, true))
+        throw std::runtime_error("Cannot recommit alias test pages");
+    verify();
+    if (memory.map_physical(middle, page_size, 0, false))
+        throw std::runtime_error("Cannot decommit middle alias page");
+    verify();
+    if (memory.map_physical(base, 3 * page_size, page_size, true) ||
+        memory.committed_alias_size() != 3 * page_size)
+        throw std::runtime_error("Incorrect overlapping alias commit accounting");
+    verify();
+    std::puts("Windows alias access agrees with live page permissions");
+}
+
 static uint64_t invoke_nso(std::span<const std::filesystem::path> prefixes, uint64_t heap_capacity,
                            uint64_t tick_hz, bool game)
 {
     if (prefixes.empty()) throw std::invalid_argument("A Windows NSO entry module is required");
     ThreadSlots slots;
-    AddressSpace memory(heap_capacity);
+    AddressSpace memory(heap_capacity, MemoryLayout(game));
     auto available_code = memory.code();
     std::vector<std::unique_ptr<NsoModule>> storage;
     std::vector<NsoModule *> modules;
@@ -1633,19 +2407,61 @@ static uint64_t invoke_nso(std::span<const std::filesystem::path> prefixes, uint
         host_imports.assign(graphics.begin(), graphics.end());
         const auto accounts = windows_account_imports();
         host_imports.insert(host_imports.end(), accounts.begin(), accounts.end());
+        const auto settings = windows_settings_imports();
+        host_imports.insert(host_imports.end(), settings.begin(), settings.end());
+        host_imports.push_back({"_ZN2nn7account12PopOpenUsersEPiPNS0_10UserHandleEi",
+                                reinterpret_cast<uint64_t>(pop_pushed_open_users)});
         const auto audio = windows_audio_imports();
         host_imports.insert(host_imports.end(), audio.begin(), audio.end());
         const auto hid_trace = windows_hid_trace_imports();
         host_imports.insert(host_imports.end(), hid_trace.begin(), hid_trace.end());
         host_imports.push_back({"_ZN2nn2os14FlushDataCacheEPKvm",
                                 reinterpret_cast<uint64_t>(flush_guest_data_cache)});
+        host_imports.push_back({"_ZN2nn2os19GetCurrentStackInfoEPmS1_",
+                                reinterpret_cast<uint64_t>(current_guest_stack_info)});
         // Keep play reporting local, as the other hosts do in hle_offline.c.
         host_imports.push_back({"_ZN2nn5prepo10PlayReport4SaveEv",
                                 reinterpret_cast<uint64_t>(finish_offline_play_report)});
         host_imports.push_back({"_ZN2nn5prepo10PlayReport4SaveERKNS_7account3UidE",
                                 reinterpret_cast<uint64_t>(finish_offline_user_play_report)});
+        host_imports.push_back({"_ZN2nn5prepo28RequestImmediateTransmissionEv",
+                                reinterpret_cast<uint64_t>(finish_offline_play_report_transmission)});
+        // The Windows guest runs offline. Initialization establishes no system
+        // networking session and availability queries report disconnection.
+        host_imports.push_back({"_ZN2nn7friends10InitializeEv", reinterpret_cast<uint64_t>(initialize_offline_friends)});
+        host_imports.push_back({"_ZN2nn7friends27CheckFriendListAvailabilityEPbRKNS_7account3UidE",
+                                reinterpret_cast<uint64_t>(offline_friend_list_available)});
+        host_imports.push_back({"_ZN2nn7friends29GetPlayHistoryRegistrationKeyEPNS0_26PlayHistoryRegistrationKeyERKNS_7account3UidEb",
+                                reinterpret_cast<uint64_t>(offline_play_history_key)});
+        host_imports.push_back({"_ZN2nn4nifm10InitializeEv", reinterpret_cast<uint64_t>(initialize_offline_network)});
+        host_imports.push_back({"_ZN2nn4nifm18IsNetworkAvailableEv", reinterpret_cast<uint64_t>(offline_network_available)});
+        host_imports.push_back({"_ZN2nn6socket10InitializeEPvmmi", reinterpret_cast<uint64_t>(initialize_offline_sockets)});
+        host_imports.push_back({"nnsslInitialize", reinterpret_cast<uint64_t>(initialize_offline_network)});
+        host_imports.push_back({"_ZN2nn2oe17GetPseudoDeviceIdEPNS_4util4UuidE",
+                                reinterpret_cast<uint64_t>(offline_pseudo_device_id)});
+        host_imports.push_back({"_ZN2nn2oe27SetPerformanceConfigurationENS0_15PerformanceModeEi",
+                                reinterpret_cast<uint64_t>(set_performance_configuration)});
+        host_imports.push_back({"_ZN2nn2oe27GetPerformanceConfigurationENS0_15PerformanceModeE",
+                                reinterpret_cast<uint64_t>(get_performance_configuration)});
+        host_imports.push_back({"_ZN2nn2oe24GetExpectedVolumeBalanceEPfS1_",
+                                reinterpret_cast<uint64_t>(get_applet_volume_balance)});
+        host_imports.push_back({"_ZN2nn2oe24SetExpectedVolumeBalanceEff",
+                                reinterpret_cast<uint64_t>(set_applet_volume_balance)});
         host_imports.push_back({"_ZN2nn2pl13GetSharedFontEPiPNS0_14SharedFontDataEiNS_8settings12LanguageCodeE",
                                 reinterpret_cast<uint64_t>(Invocation::guest_get_shared_fonts)});
+        host_imports.push_back({"_ZN2nn2pl22GetSharedFontLoadStateENS0_14SharedFontTypeE",
+                                reinterpret_cast<uint64_t>(Invocation::guest_font_load_state)});
+        host_imports.push_back({"_ZN2nn2pl20GetSharedFontAddressENS0_14SharedFontTypeE",
+                                reinterpret_cast<uint64_t>(Invocation::guest_font_address)});
+        host_imports.push_back({"_ZN2nn2pl17GetSharedFontSizeENS0_14SharedFontTypeE",
+                                reinterpret_cast<uint64_t>(Invocation::guest_font_size)});
+        host_imports.push_back({decode_font_symbol, reinterpret_cast<uint64_t>(Invocation::guest_decode_font)});
+        host_imports.push_back({"_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7DisplayE",
+                                reinterpret_cast<uint64_t>(Invocation::guest_get_display_vsync_event)});
+        host_imports.push_back({"_ZN2nn3nfp10InitializeEv", reinterpret_cast<uint64_t>(initialize_nfp)});
+        host_imports.push_back({"_ZN2nn3nfp29AttachAvailabilityChangeEventEPNS_2os15SystemEventTypeE",
+                                reinterpret_cast<uint64_t>(Invocation::guest_nfp_availability_event)});
+        host_imports.push_back({"_ZN2nn3nfp11ListDevicesEPNS0_12DeviceHandleEPii", reinterpret_cast<uint64_t>(list_nfp_devices)});
     }
     for (auto *module : modules) module->link(modules, host_imports);
     Invocation invocation(modules, slots, memory, tick_hz);
@@ -1659,7 +2475,30 @@ uint64_t run_nso(std::span<const std::filesystem::path> prefixes, uint64_t heap_
 
 void boot_nso_game(std::span<const std::filesystem::path> prefixes, uint64_t heap_capacity, uint64_t tick_hz)
 {
-    static_cast<void>(invoke_nso(prefixes, heap_capacity, tick_hz, true));
+    const auto stack = environment_number("DM_HORIZON_MAIN_STACK", default_thread_stack);
+    if (stack < page_size || stack % page_size)
+        throw std::invalid_argument("Invalid Windows Horizon main thread stack size");
+    struct Boot {
+        std::span<const std::filesystem::path> prefixes;
+        uint64_t heap, ticks;
+        std::exception_ptr exception{};
+    } boot{prefixes, heap_capacity, tick_hz};
+    // Horizon commits the guest's initial stack. A single AArch64 SUB can
+    // move SP past Windows' guard page before the guest touches the frame.
+    const auto entry = [](void *argument) -> DWORD {
+        auto &state = *static_cast<Boot *>(argument);
+        try {
+            static_cast<void>(invoke_nso(state.prefixes, state.heap, state.ticks, true));
+        } catch (...) {
+            state.exception = std::current_exception();
+        }
+        return 0;
+    };
+    const auto thread = CreateThread(nullptr, stack, entry, &boot, 0, nullptr);
+    if (!thread) fail("Start Windows Horizon main thread");
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+    if (boot.exception) std::rethrow_exception(boot.exception);
 }
 
 bool windows_guest_readable(uint64_t address, uint64_t size) noexcept
@@ -1667,18 +2506,68 @@ bool windows_guest_readable(uint64_t address, uint64_t size) noexcept
     return active && active->accessible(address, size, false);
 }
 
+bool windows_linear_unchanged(uint64_t address, uint64_t size, uint64_t &ticket) noexcept
+{
+    if (active) return active->linear_unchanged(address, size, ticket);
+    ticket = 0;
+    return false;
+}
+
+unsigned windows_guest_present_interval(unsigned requested) noexcept
+{
+    return active && active->uses_frame_clock() ? 1 : requested;
+}
+
+void windows_guest_graphics_wait(int64_t start, int64_t grant, int64_t end, const char *owner, const char *caller) noexcept
+{
+    if (!guest_timing.trace_work) return;
+    LARGE_INTEGER hz;
+    QueryPerformanceFrequency(&hz);
+    if (end - start >= hz.QuadPart / 1000)
+        std::printf("[timing] Graphics wait thread %u start %lld end %lld Hz %lld grant %lld owner %s caller %s\n",
+                    current_guest_handle, (long long)start, (long long)end, hz.QuadPart,
+                    (long long)grant, owner, caller);
+}
+
 void windows_guest_frame_timing() noexcept
 {
-    if (!guest_timing.enabled || ++guest_timing.frames < 120) return;
+    if (active) active->record_presented_frame();
+    if (!guest_timing.enabled) return;
+    guest_timing.presenting = true;
+    ++guest_timing.presentation;
+    if (guest_timing.hitches) {
+        LARGE_INTEGER now, frequency;
+        QueryPerformanceCounter(&now);
+        QueryPerformanceFrequency(&frequency);
+        ULONG64 cycles = 0;
+        QueryThreadCycleTime(GetCurrentThread(), &cycles);
+        auto &t = guest_timing;
+        const double ms = 1000.0 / frequency.QuadPart;
+        const double interval = (now.QuadPart - t.last_present) * ms;
+        int64_t other = 0;
+        for (size_t i = 0; i < t.time.size(); ++i)
+            if (i != 0x34) other += t.time[i];
+        if (t.last_present && interval >= 23.0)
+            std::printf("[timing] Guest frame %llu interval %.2f ms, address wait %.2f ms, other SVC %.2f ms, %.2f M cycles\n",
+                        static_cast<unsigned long long>(t.presentation), interval,
+                        (t.time[0x34] - t.last_wait) * ms, (other - t.last_other) * ms,
+                        t.last_cycles && cycles >= t.last_cycles ? (cycles - t.last_cycles) / 1e6 : 0.0);
+        t.last_present = now.QuadPart;
+        t.last_cycles = cycles;
+        t.last_wait = t.time[0x34];
+        t.last_other = other;
+    }
+    if (++guest_timing.frames < 120) return;
     LARGE_INTEGER frequency;
     QueryPerformanceFrequency(&frequency);
     FILETIME creation, exit, kernel, user;
     if (GetThreadTimes(GetCurrentThread(), &creation, &exit, &kernel, &user)) {
         const auto ticks = [](FILETIME time) { return uint64_t(time.dwHighDateTime) << 32 | time.dwLowDateTime; };
         const auto cpu = ticks(kernel) + ticks(user);
-        if (guest_timing.cpu) std::printf("[timing] Guest main CPU %.2f ms/frame, SVC wall time per frame:",
-                                       (cpu - guest_timing.cpu) / 1200000.0);
-        else std::printf("[timing] First guest main CPU interval, SVC wall time per frame:");
+        if (guest_timing.cpu) std::printf("[timing] Presenting guest thread %#x CPU %.2f ms/frame, SVC wall time per frame:",
+                                       current_guest_handle, (cpu - guest_timing.cpu) / 1200000.0);
+        else std::printf("[timing] First interval for presenting guest thread %#x, SVC wall time per frame:",
+                         current_guest_handle);
         guest_timing.cpu = cpu;
         for (size_t i = 0; i < guest_timing.calls.size(); ++i)
             if (guest_timing.calls[i] && guest_timing.time[i] * 10000 > frequency.QuadPart)
@@ -1689,12 +2578,15 @@ void windows_guest_frame_timing() noexcept
             std::printf(" | Address arbitration service lock %.2f ms, validation %.2f ms",
                         guest_timing.arb_service_lock * to_ms, guest_timing.arb_validation * to_ms);
         }
+        std::printf(" | %.1f counter gates/frame", guest_timing.counter_gates / 120.0);
         std::puts("");
         std::fflush(stdout);
     }
     guest_timing.frames = 0;
+    guest_timing.counter_gates = 0;
     guest_timing.calls.fill(0);
     guest_timing.time.fill(0);
+    guest_timing.last_wait = guest_timing.last_other = 0;
     guest_timing.arb_service_lock = guest_timing.arb_validation = 0;
 }
 

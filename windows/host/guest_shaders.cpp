@@ -4,8 +4,8 @@
 
 #include <windows.h>
 #include <bcrypt.h>
+#include <algorithm>
 #include <array>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -61,82 +61,172 @@ void read_at(std::ifstream &file, uint64_t size, uint64_t offset, std::span<std:
         throw std::runtime_error("Invalid shader binding metadata range");
 }
 
-void load_bindings(const std::filesystem::path &path, uint64_t key, GuestDxil &shader)
-{
-    const auto size = std::filesystem::file_size(path);
-    std::ifstream file(path, std::ios::binary);
-    dmsh_vk_header header{};
-    read_at(file, size, 0, std::as_writable_bytes(std::span(&header, 1)));
-    if (header.magic != DMSH_VK_LIB_MAGIC || header.version != DMSH_VK_LIB_VERSION ||
-        header.entry_off > size || uint64_t(header.entry_count) * sizeof(dmsh_vk_entry) > size - header.entry_off ||
-        header.bind_off > size || uint64_t(header.bind_count) * sizeof(dmsh_vk_bind) > size - header.bind_off ||
-        header.blob_off > size || header.blob_size > size - header.blob_off)
-        throw std::runtime_error("Invalid shader binding metadata header");
-    // The offline shader library keeps the NVN slot mappings and embedded C1
-    // constants. Rendering does not consume the library's SPIR-V modules.
-    uint32_t first = 0, last = header.entry_count;
-    while (first < last) {
-        const auto index = first + (last - first) / 2;
-        dmsh_vk_entry entry{};
-        read_at(file, size, header.entry_off + uint64_t(index) * sizeof(entry),
-                std::as_writable_bytes(std::span(&entry, 1)));
-        if (entry.key < key) first = index + 1;
-        else if (entry.key > key) last = index;
-        else {
-            const uint64_t constants_at = uint64_t(entry.c1_off_hi) << 32 | entry.c1_off;
-            if (entry.bind > header.bind_count || entry.bind_count > header.bind_count - entry.bind ||
-                constants_at > header.blob_size || entry.c1_len > header.blob_size - constants_at ||
-                entry.c1_len > 65536)
-                throw std::runtime_error("Invalid shader binding metadata entry");
-            shader.vertex_inputs = entry.vin_mask;
-            shader.bindings.resize(entry.bind_count);
-            shader.constants.resize(entry.c1_len);
-            if (!shader.bindings.empty())
-                read_at(file, size, header.bind_off + uint64_t(entry.bind) * sizeof(dmsh_vk_bind),
-                        std::as_writable_bytes(std::span(shader.bindings)));
-            if (!shader.constants.empty()) read_at(file, size, header.blob_off + constants_at, shader.constants);
-            return;
-        }
-    }
-    throw std::runtime_error("NVN shader key is absent from the binding metadata");
-}
-
 } // namespace
 
-const GuestDxil &GuestShaders::load(const NVNshaderData &shader)
+// The guest graphics lock serializes shader lookup and teardown. Retain one
+// validated index for the library lifetime. Constants share the blob with
+// potentially multi-gigabyte modules, so read only requested constant ranges.
+class ShaderBindingTable {
+    std::ifstream file;
+    uint64_t size;
+    dmsh_vk_header header{};
+    std::vector<dmsh_vk_entry> entries;
+    std::vector<dmsh_vk_bind> bindings;
+
+    template<class T>
+    void cache(std::vector<T> &table, uint32_t count, uint64_t offset)
+    {
+        // Larger libraries keep the checked random-access path per table.
+        if (!count || count > (8u << 20) / sizeof(T)) return;
+        table.resize(count);
+        read_at(file, size, offset, std::as_writable_bytes(std::span(table)));
+    }
+
+public:
+    explicit ShaderBindingTable(const std::filesystem::path &path)
+        : file(path, std::ios::binary), size(std::filesystem::file_size(path))
+    {
+        read_at(file, size, 0, std::as_writable_bytes(std::span(&header, 1)));
+        if (header.magic != DMSH_VK_LIB_MAGIC || header.version != DMSH_VK_LIB_VERSION ||
+            header.entry_off > size || uint64_t(header.entry_count) * sizeof(dmsh_vk_entry) > size - header.entry_off ||
+            header.bind_off > size || uint64_t(header.bind_count) * sizeof(dmsh_vk_bind) > size - header.bind_off ||
+            header.blob_off > size || header.blob_size > size - header.blob_off)
+            throw std::runtime_error("Invalid shader binding metadata header");
+        cache(entries, header.entry_count, header.entry_off);
+        cache(bindings, header.bind_count, header.bind_off);
+    }
+
+    void load(uint64_t key, GuestDxil &shader)
+    {
+        uint32_t first = 0, last = header.entry_count;
+        while (first < last) {
+            const auto index = first + (last - first) / 2;
+            dmsh_vk_entry entry{};
+            if (!entries.empty()) entry = entries[index];
+            else read_at(file, size, header.entry_off + uint64_t(index) * sizeof(entry),
+                         std::as_writable_bytes(std::span(&entry, 1)));
+            if (entry.key < key) first = index + 1;
+            else if (entry.key > key) last = index;
+            else {
+                const uint64_t constants_at = uint64_t(entry.c1_off_hi) << 32 | entry.c1_off;
+                if (entry.bind > header.bind_count || entry.bind_count > header.bind_count - entry.bind ||
+                    constants_at > header.blob_size || entry.c1_len > header.blob_size - constants_at ||
+                    entry.c1_len > 65536)
+                    throw std::runtime_error("Invalid shader binding metadata entry");
+                shader.vertex_inputs = entry.vin_mask;
+                shader.vertex_types = entry.vin_types;
+                shader.bindings.resize(entry.bind_count);
+                shader.constants.resize(entry.c1_len);
+                if (!bindings.empty() && !shader.bindings.empty())
+                    std::copy_n(bindings.data() + entry.bind, entry.bind_count, shader.bindings.begin());
+                else if (!shader.bindings.empty())
+                    read_at(file, size, header.bind_off + uint64_t(entry.bind) * sizeof(dmsh_vk_bind),
+                            std::as_writable_bytes(std::span(shader.bindings)));
+                if (!shader.constants.empty()) read_at(file, size, header.blob_off + constants_at, shader.constants);
+                return;
+            }
+        }
+        throw std::runtime_error("NVN shader key is absent from the binding metadata");
+    }
+};
+
+GuestShaders::GuestShaders() = default;
+GuestShaders::~GuestShaders() = default;
+
+void GuestShaders::clear()
 {
-    const auto key = shader_key(shader);
-    if (auto found = shaders_.find(key); found != shaders_.end()) return found->second;
+    shaders_.clear();
+    linked_shaders_.clear();
+    manifest_.clear();
+    binding_table_.reset();
+    root_.clear();
+}
+
+std::string GuestShaders::identify(const NVNshaderData &shader) { return shader_key(shader); }
+
+void GuestShaders::load_manifest()
+{
     const auto *directory = _wgetenv(L"DM_HORIZON_DXIL");
     if (!directory || !*directory) throw std::runtime_error("Set DM_HORIZON_DXIL to the converted DXIL library directory");
     const auto root = std::filesystem::path(directory);
     std::ifstream manifest(root / "dxil.tsv");
     if (!manifest) throw std::runtime_error("Cannot open dxil.tsv");
-    const auto filename = key + ".dxil";
-    const auto lower_left = key + ".lower-left.dxil";
-    GuestDxil result{};
+    decltype(manifest_) entries;
     for (std::string line; std::getline(manifest, line);) {
+        if (line.empty() || line.front() == '#') continue;
         std::istringstream tokens(line);
         std::string name, stage, source_hash, dxil_hash;
-        if (!(tokens >> name >> stage >> source_hash >> dxil_hash) || (name != filename && name != lower_left)) continue;
-        const auto path = root / name;
-        const auto size = std::filesystem::file_size(path);
-        if (size < 4 || size > 16u * 1024 * 1024) throw std::runtime_error("Invalid DXIL size for " + key);
-        if (name == filename) result.stage = stage;
-        else if (stage != "vs") throw std::runtime_error("Invalid lower-left DXIL shader stage");
-        auto &code = name == filename ? result.code : result.lower_left_code;
-        code.resize(size);
-        std::ifstream input(path, std::ios::binary);
-        if (!input.read(reinterpret_cast<char *>(code.data()), code.size()) ||
-            std::memcmp(code.data(), "DXBC", 4) || shader_digest(code) != dxil_hash)
-            throw std::runtime_error("DXIL library integrity check failed for " + name);
+        if (tokens >> name >> stage >> source_hash >> dxil_hash)
+            entries.insert_or_assign(std::move(name), ManifestEntry{std::move(stage), std::move(dxil_hash)});
     }
-    if (result.code.empty()) throw std::runtime_error("NVN shader key " + key + " is absent from dxil.tsv");
-    if (const auto *metadata = _wgetenv(L"DM_HORIZON_SHADER_INFO"); metadata && *metadata)
-        load_bindings(std::filesystem::path(metadata), std::stoull(key, nullptr, 16), result);
-    if (shaders_.size() < 8) {
-        std::printf("[nvn] Matched guest shader %s to DXIL (%s)\n", key.c_str(), result.stage.c_str());
-        std::fflush(stdout);
+    if (manifest.bad()) throw std::runtime_error("Cannot read dxil.tsv");
+    root_ = root;
+    manifest_.swap(entries);
+}
+
+void GuestShaders::read_dxil(const std::string &name, const ManifestEntry &entry, std::vector<std::byte> &code) const
+{
+    const auto path = root_ / name;
+    const auto size = std::filesystem::file_size(path);
+    if (size < 4 || size > 16u * 1024 * 1024) throw std::runtime_error("Invalid DXIL size for " + name);
+    code.resize(size);
+    std::ifstream input(path, std::ios::binary);
+    if (!input.read(reinterpret_cast<char *>(code.data()), code.size()) ||
+        std::memcmp(code.data(), "DXBC", 4) || shader_digest(code) != entry.hash)
+        throw std::runtime_error("DXIL library integrity check failed for " + name);
+}
+
+std::span<const std::byte> GuestShaders::linked_shader(std::string_view key, std::string_view partner,
+                                                      std::string_view suffix, std::string_view stage)
+{
+    if (key.empty() || partner.empty()) return {};
+    std::string name(key);
+    name.append(suffix).append(".linked-").append(partner).append(".dxil");
+    if (const auto loaded = linked_shaders_.find(name); loaded != linked_shaders_.end()) return loaded->second;
+    const auto entry = manifest_.find(name);
+    if (entry == manifest_.end()) return {};
+    if (entry->second.stage != stage) throw std::runtime_error("Invalid linked DXIL shader stage");
+    std::vector<std::byte> code;
+    read_dxil(name, entry->second, code);
+    return linked_shaders_.emplace(name, std::move(code)).first->second;
+}
+
+const GuestDxil &GuestShaders::load(const NVNshaderData &shader)
+{
+    return load_key(identify(shader));
+}
+
+const GuestDxil &GuestShaders::load_key(const std::string &key)
+{
+    if (key.size() != 16 || key.find_first_not_of("0123456789abcdef") != std::string::npos)
+        throw std::runtime_error("Invalid DXIL shader key");
+    if (auto found = shaders_.find(key); found != shaders_.end()) return found->second;
+    if (root_.empty()) load_manifest();
+    const auto filename = key + ".dxil";
+    const auto base = manifest_.find(filename);
+    if (base == manifest_.end()) throw std::runtime_error("NVN shader key " + key + " is absent from dxil.tsv");
+    GuestDxil result{};
+    result.key = key;
+    result.point_coord = base->second.stage == "ps-point";
+    result.stage = result.point_coord ? "ps" : base->second.stage;
+    read_dxil(filename, base->second, result.code);
+    const auto read_variant = [&](std::string_view suffix, std::string_view stage, std::vector<std::byte> &code) {
+        const auto name = key + std::string(suffix);
+        if (const auto variant = manifest_.find(name); variant != manifest_.end()) {
+            if (variant->second.stage != stage) throw std::runtime_error("Invalid DXIL shader variant stage");
+            read_dxil(name, variant->second, code);
+        }
+    };
+    if (result.stage == "vs") {
+        read_variant(".lower-left.dxil", "vs", result.lower_left_code);
+        read_variant(".point.dxil", "vs", result.point_code);
+        read_variant(".lower-left.point.dxil", "vs", result.point_lower_left_code);
+        read_variant(".point-geometry.dxil", "gs", result.point_geometry);
     }
+    if (!binding_table_) {
+        if (const auto *metadata = _wgetenv(L"DM_HORIZON_SHADER_INFO"); metadata && *metadata)
+            binding_table_ = std::make_unique<ShaderBindingTable>(metadata);
+    }
+    if (binding_table_) binding_table_->load(std::stoull(key, nullptr, 16), result);
     return shaders_.try_emplace(key, std::move(result)).first->second;
 }

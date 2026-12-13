@@ -30,7 +30,9 @@ constexpr uint64_t ring_capacity = 17;
 constexpr uint32_t pad_connected = 1, pad_wired = 2, left_connected = 4, left_wired = 8,
                    right_connected = 16, right_wired = 32;
 constexpr unsigned keyboard_keys[] = {'Z', 'X', 'A', 'S', 'C', 'V', 'Q', 'W', 'E', 'R', VK_RETURN,
-                                      VK_BACK, VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN};
+                                      VK_BACK, VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN, 'J', 'I', 'L', 'K'};
+constexpr uint64_t keyboard_npad_buttons = 0xffff;
+constexpr unsigned keyboard_stick_start = 16;
 std::atomic<uint64_t> keyboard_buttons{0};
 std::mutex keyboard_lock;
 std::vector<HidInput *> keyboard_readers;
@@ -115,7 +117,15 @@ NpadState input_state(const XINPUT_GAMEPAD &controller, uint64_t keys) noexcept
     if (controller.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) state.buttons |= 1u << 9;
     apply_deadzone(controller.sThumbLX, controller.sThumbLY, XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE, state.lx, state.ly);
     apply_deadzone(controller.sThumbRX, controller.sThumbRY, XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE, state.rx, state.ry);
-    state.buttons |= keys;
+    state.buttons |= keys & keyboard_npad_buttons;
+    const unsigned stick = static_cast<unsigned>(keys >> keyboard_stick_start);
+    if (stick) {
+        const int x = int((stick >> 2) & 1) - int(stick & 1);
+        const int y = int((stick >> 1) & 1) - int((stick >> 3) & 1);
+        const int amplitude = x && y ? 23170 : 32767;
+        state.lx = x * amplitude;
+        state.ly = y * amplitude;
+    }
     const std::array directions{state.lx < -16384, state.ly > 16384, state.lx > 16384, state.ly < -16384,
                                 state.rx < -16384, state.ry > 16384, state.rx > 16384, state.ry < -16384};
     for (size_t i = 0; i < directions.size(); ++i) if (directions[i]) state.buttons |= uint64_t{1} << (16 + i);

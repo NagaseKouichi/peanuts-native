@@ -1,11 +1,13 @@
 #include "hipc.h"
 #include "horizon.h"
+#include "../../dm/host/language_code.h"
 
 #include <windows.h>
 #include <bcrypt.h>
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <stdexcept>
 #include <string>
@@ -18,6 +20,16 @@ constexpr uint32_t not_registered = 0xe15, not_initialized = 0x415, unsupported 
 constexpr uint32_t sfci = 0x49434653, sfco = 0x4f434653, special = 1u << 31;
 // Match the default local user in dm/host/hle_account.c.
 constexpr std::array<uint64_t, 2> local_user{0x78626c0000000001, 0x53574e4154495645};
+constexpr char utc_location[0x24] = "Etc/UTC";
+struct UtcCalendar {
+    uint16_t year;
+    uint8_t month, day, hour, minute, second, padding;
+    uint32_t weekday, year_day;
+    char abbreviation[8];
+    uint32_t daylight_saving;
+    int32_t utc_offset;
+};
+static_assert(sizeof(UtcCalendar) == 0x20);
 struct LaunchUser {
     uint32_t magic = 0xc79497ca;
     uint32_t has_user = 1;
@@ -148,13 +160,39 @@ std::span<const HostImport> windows_account_imports() noexcept
     static const std::array imports{
         HostImport{"_ZN2nn7account12ListAllUsersEPiPNS0_3UidEi", reinterpret_cast<uint64_t>(list_local_users)},
         HostImport{"_ZN2nn7account13ListOpenUsersEPiPNS0_3UidEi", reinterpret_cast<uint64_t>(list_local_users)},
+        HostImport{"_ZN2nn7account18ListQualifiedUsersEPiPNS0_3UidEi", reinterpret_cast<uint64_t>(list_local_users)},
         HostImport{"_ZN2nn7account11GetNicknameEPNS0_8NicknameERKNS0_3UidE", reinterpret_cast<uint64_t>(local_nickname)},
+    };
+    return imports;
+}
+
+std::span<const HostImport> windows_settings_imports() noexcept
+{
+    const auto language_equal = +[](const int32_t *lang, const char *code) -> unsigned {
+        return language_code_matches(*lang, code);
+    };
+    const auto code_equal = +[](const char *code, const int32_t *lang) -> unsigned {
+        return language_code_matches(*lang, code);
+    };
+    const auto make_code = +[](int lang) -> uint64_t {
+        uint64_t code = 0;
+        if (static_cast<unsigned>(lang) < std::size(k_lang_code))
+            std::memcpy(&code, k_lang_code[lang], sizeof(code));
+        return code;
+    };
+    static const std::array imports{
+        HostImport{"_ZN2nn8settingseqERKNS0_8LanguageERKNS0_12LanguageCodeE", reinterpret_cast<uint64_t>(language_equal)},
+        HostImport{"_ZN2nn8settingseqERKNS0_12LanguageCodeERKNS0_8LanguageE", reinterpret_cast<uint64_t>(code_equal)},
+        HostImport{"_ZN2nn8settings12LanguageCode4MakeENS0_8LanguageE", reinterpret_cast<uint64_t>(make_code)},
     };
     return imports;
 }
 
 HorizonIpc::HorizonIpc() : language_(system_language())
 {
+    if (const char *version = std::getenv("DM_HORIZON_DISPLAY_VERSION"); version && *version) {
+        std::copy_n(version, std::min(std::strlen(version), display_version_.size() - 1), display_version_.begin());
+    }
     docked_ = environment_path(L"DM_OPMODE") == L"1";
     input_.set_docked(docked_);
     auto save_root = environment_path(L"DM_HORIZON_SAVE");
@@ -208,6 +246,14 @@ HorizonIpc::~HorizonIpc()
     }
     for (const auto &domain : domains_)
         for (const auto &file : domain.files) if (file.handle) CloseHandle(file.handle);
+    if (vsync_thread_) {
+        SetEvent(vsync_stop_);
+        WaitForSingleObject(vsync_thread_, INFINITE);
+        CloseHandle(vsync_thread_);
+    }
+    if (vsync_timer_) CloseHandle(vsync_timer_);
+    if (vsync_stop_) CloseHandle(vsync_stop_);
+    if (vsync_event_) CloseHandle(vsync_event_);
     for (const auto event : applet_events_) if (event) CloseHandle(event);
 }
 
@@ -277,6 +323,50 @@ uint32_t HorizonIpc::copy_applet_event(size_t index) noexcept
     return copy_event(event);
 }
 
+DWORD WINAPI HorizonIpc::vsync_main(void *context) noexcept
+{
+    const auto &ipc = *static_cast<const HorizonIpc *>(context);
+    const HANDLE wait[] = {ipc.vsync_stop_, ipc.vsync_timer_};
+    LARGE_INTEGER frequency, now;
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&now);
+    const auto period = frequency.QuadPart / 60;
+    auto next = now.QuadPart + period;
+    for (;;) {
+        const auto delay = std::max<LONGLONG>(1, (next - now.QuadPart) * 10000000 / frequency.QuadPart);
+        const LARGE_INTEGER due{.QuadPart = -delay};
+        if (!SetWaitableTimer(ipc.vsync_timer_, &due, 0, nullptr, nullptr, FALSE) ||
+            WaitForMultipleObjects(2, wait, FALSE, INFINITE) != WAIT_OBJECT_0 + 1) return 0;
+        SetEvent(ipc.vsync_event_);
+        QueryPerformanceCounter(&now);
+        next += period;
+        if (next <= now.QuadPart) next = now.QuadPart + period;
+    }
+}
+
+uint32_t HorizonIpc::copy_vsync_event() noexcept
+{
+    if (!vsync_event_) vsync_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!vsync_stop_) vsync_stop_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!vsync_timer_)
+        vsync_timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                             TIMER_MODIFY_STATE | SYNCHRONIZE);
+    if (!vsync_event_ || !vsync_stop_ || !vsync_timer_) return 0;
+    if (!vsync_thread_) vsync_thread_ = CreateThread(nullptr, 0, vsync_main, this, 0, nullptr);
+    return vsync_thread_ ? copy_event(vsync_event_) : 0;
+}
+
+uint32_t HorizonIpc::create_event() noexcept
+{
+    const auto handle = allocate(Service::kernel_event);
+    if (!handle) return 0;
+    auto *session = find(handle);
+    session->event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (session->event) return handle;
+    close(handle);
+    return 0;
+}
+
 uint32_t HorizonIpc::copy_event(HANDLE event) noexcept
 {
     if (!event) return 0;
@@ -318,8 +408,10 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
     const bool input_buffer = !tipc && (descriptors == 0x10 || descriptors == 0x11);
     const bool output_buffer = !tipc && descriptors == 0x100;
     const bool input_path = !tipc && descriptors == 1;
+    const bool input_pointer_pair = !tipc && descriptors == 2 && session->service == Service::hid;
     const uint32_t receive_mode = (m[1] >> 10) & 15;
-    if ((descriptors && !input_buffer && !output_buffer && !input_path) || (m[1] & ~(special | 0x3fff)) ||
+    if ((descriptors && !input_buffer && !output_buffer && !input_path && !input_pointer_pair) ||
+        (m[1] & ~(special | 0x3fff)) ||
         (receive_mode && (!output_buffer || receive_mode != 3)) ||
         (!tipc && !control && type != 4 && type != 6))
         return unsupported;
@@ -335,6 +427,7 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
     const auto descriptor = data;
     if (input_buffer || output_buffer) data += 3; // One map-alias descriptor.
     if (input_path || descriptors == 0x11) data += 2; // One input pointer descriptor.
+    if (input_pointer_pair) data += 4;
     const auto end = data + (m[1] & 0x3ff);
     auto cm = (data + 3) & ~size_t{3};
     if (end > m.size()) return invalid_handle;
@@ -383,20 +476,23 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
     const auto version = tipc ? 0 : m[cm + 1];
     const auto token = tipc ? 0 : m[cm + 3];
     const auto args = tipc ? data : cm + 4;
+    if (input_pointer_pair && (service != Service::hid || command != 206)) return unsupported;
     if (trace)
         std::fprintf(stderr, " [HIPC type %u service %u cmd %u]", type, static_cast<unsigned>(service), command);
     uint32_t result = unsupported, moved = 0, copied = 0, child = 0;
     uint64_t output = 0;
+    UtcCalendar calendar{};
     HidInput::Vibration vibration_reply{};
     const void *output_data = &output;
     size_t output_size = 0;
     uint64_t buffer_address = 0, buffer_size = 0;
-    if (input_path) {
-        const uint32_t packed = m[descriptor];
-        buffer_address = m[descriptor + 1] | (uint64_t{(packed >> 12) & 15} << 32) |
-                         (uint64_t{(packed >> 6) & 63} << 36);
-        buffer_size = packed >> 16;
-    }
+    const auto pointer_buffer = [&](size_t at) {
+        const uint32_t packed = m[at];
+        const uint64_t address = m[at + 1] | (uint64_t{(packed >> 12) & 15} << 32) |
+                                 (uint64_t{(packed >> 6) & 63} << 36);
+        return std::pair<uint64_t, uint64_t>{address, packed >> 16};
+    };
+    if (input_path) std::tie(buffer_address, buffer_size) = pointer_buffer(descriptor);
     if (output_buffer || input_buffer) {
         const auto alias = descriptor + (descriptors == 0x11 ? 2 : 0);
         if (descriptors == 0x11 && ((m[descriptor] >> 16) || m[descriptor + 1])) return unsupported;
@@ -487,6 +583,13 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
         result = 0;  // GetLanguageCode
         output = language_;
         output_size = sizeof(output);
+    } else if (service == Service::settings && !tipc && command == 2 && args < end) {
+        if (m[args] >= std::size(k_lang_code)) result = 0xcc01;
+        else {
+            std::memcpy(&output, k_lang_code[m[args]], sizeof(output));
+            output_size = sizeof(output);
+            result = 0;
+        }
     } else if (service == Service::log_service && !tipc && command == 0 && send_pid && args + 2 <= end) {
         result = open_object(Service::logger); // OpenLogger
     } else if (service == Service::logger && !tipc &&
@@ -505,6 +608,26 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
     } else if (service == Service::time_service && !tipc && command == 20) {
         copied = allocate(Service::time_memory); // GetSharedMemoryNativeHandle
         result = copied ? 0 : no_sessions;
+    } else if (service == Service::time_zone && !tipc && command == 0) {
+        // The Windows guest clock uses UTC until the host provides a time zone rule.
+        output_data = utc_location;
+        output_size = sizeof(utc_location);
+        result = 0;
+    } else if (service == Service::time_zone && !tipc && command == 101 && args + 2 <= end) {
+        std::time_t seconds;
+        static_assert(sizeof(seconds) == sizeof(uint64_t));
+        std::memcpy(&seconds, &m[args], sizeof(seconds));
+        std::tm utc{};
+        if (gmtime_s(&utc, &seconds)) result = 0xcc01;
+        else {
+            calendar = {static_cast<uint16_t>(utc.tm_year + 1900), static_cast<uint8_t>(utc.tm_mon + 1),
+                        static_cast<uint8_t>(utc.tm_mday), static_cast<uint8_t>(utc.tm_hour),
+                        static_cast<uint8_t>(utc.tm_min), static_cast<uint8_t>(utc.tm_sec), 0,
+                        static_cast<uint32_t>(utc.tm_wday), static_cast<uint32_t>(utc.tm_yday), "UTC", 0, 0};
+            output_data = &calendar;
+            output_size = sizeof(calendar);
+            result = 0;
+        }
     } else if (service == Service::system_clock && !tipc && command == 0) {
         FILETIME time;
         GetSystemTimePreciseAsFileTime(&time);
@@ -534,6 +657,14 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
     } else if (service == Service::hid_resource && !tipc && command == 0) {
         copied = allocate(Service::hid_memory);
         result = copied ? 0 : no_sessions;
+    } else if (service == Service::hid && !tipc && (command == 21 || command == 31) && send_pid && args + 2 <= end) {
+        // ActivateMouse / ActivateKeyboard. The guest HID rings for these
+        // devices stay empty. Host keyboard input feeds the gamepad rings.
+        result = 0;
+    } else if (service == Service::hid && !tipc && (command == 66 || command == 67) && send_pid && args + 4 <= end) {
+        // StartSixAxisSensor / StopSixAxisSensor. The gamepad provider has no
+        // motion samples and the shared motion rings remain empty.
+        result = 0;
     } else if (service == Service::hid && !tipc && (command == 103 || command == 104 || command == 109)) {
         input_.activate(command != 104);
         result = 0;
@@ -565,6 +696,10 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
     } else if (service == Service::hid && !tipc && command == 121) {
         output = joy_hold_type_;
         output_size = sizeof(output);
+        result = 0;
+    } else if (service == Service::hid && !tipc && (command == 126 || command == 127) && send_pid && args + 2 <= end) {
+        // Start/StopLrAssignmentMode. Host devices already report complete
+        // gamepads, and the title still receives their L and R inputs.
         result = 0;
     } else if (service == Service::hid && !tipc && command == 203) {
         result = open_object(Service::vibration_list);
@@ -610,6 +745,26 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
         output = input_.vibration_permitted();
         output_size = 1;
         result = 0;
+    } else if (service == Service::hid && command == 206 && input_pointer_pair && args + 2 <= end) {
+        const auto [handles, handles_size] = pointer_buffer(descriptor);
+        const auto [values, values_size] = pointer_buffer(descriptor + 2);
+        constexpr auto handle_bytes = sizeof(uint32_t), value_bytes = sizeof(HidInput::Vibration);
+        const auto count = handles_size / handle_bytes;
+        if (handles_size % handle_bytes || values_size != count * value_bytes ||
+            (count && (!memory.readable(memory.context, handles, handles_size) ||
+                       !memory.readable(memory.context, values, values_size)))) {
+            result = 0xcc01;
+        } else {
+            for (uint64_t i = 0; i < count; ++i) {
+                uint32_t device;
+                HidInput::Vibration value;
+                std::memcpy(&device, reinterpret_cast<const void *>(handles + i * handle_bytes), handle_bytes);
+                if (!vibration_handles_.contains(device)) continue;
+                std::memcpy(&value, reinterpret_cast<const void *>(values + i * value_bytes), value_bytes);
+                input_.vibrate((device >> 8) & 0xff, (device >> 16) & 1, value);
+            }
+            result = 0;
+        }
     } else if (service == Service::audio_renderer_manager && !tipc && (command == 2 || command == 4) && args + 2 <= end) {
         result = open_object(Service::audio_device);
     } else if (service == Service::audio_device && !tipc) {
@@ -893,12 +1048,30 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
                                           reinterpret_cast<const std::byte *>(&launch_user) + offset, buffer_size);
             result = 0;
         }
+    } else if (service == Service::application_functions && !tipc && command == 20 && args + 4 <= end) {
+        // EnsureSaveData returns the space still needed after provisioning.
+        const std::array<uint32_t, 4> device_user{};
+        const bool account = std::memcmp(local_user.data(), &m[args], sizeof(local_user)) == 0;
+        const bool device = std::memcmp(device_user.data(), &m[args], sizeof(device_user)) == 0;
+        const auto &path = account ? account_save_path_ : device_save_path_;
+        result = 0x202;
+        if ((account || device) && !path.empty()) {
+            if (!directory_is_local(path)) CreateDirectoryW(path.c_str(), nullptr);
+            if (directory_is_local(path)) {
+                output_size = sizeof(uint64_t);
+                result = 0;
+            }
+        }
     } else if (service == Service::application_functions && !tipc && command == 21) {
         output = language_; // GetDesiredLanguage
         output_size = sizeof(output);
         result = 0;
     } else if (service == Service::application_functions && !tipc && command == 22 && args < end) {
         termination_result_ = m[args]; // SetTerminateResult
+        result = 0;
+    } else if (service == Service::application_functions && !tipc && command == 23) {
+        output_data = display_version_.data();
+        output_size = display_version_.size();
         result = 0;
     } else if (service == Service::application_functions && !tipc && command == 40) {
         application_running_ = true; // NotifyRunning
@@ -922,6 +1095,9 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
     } else if (service == Service::common_state_getter && !tipc && (command == 5 || command == 6 || command == 9)) {
         output = command == 9 ? 1 : docked_; // Focus, operation mode, or performance mode.
         output_size = sizeof(uint8_t);
+        result = 0;
+    } else if (service == Service::common_state_getter && !tipc && command == 66 && args < end && m[args] <= 1) {
+        // SetCpuBoostMode. Windows manages the host CPU and GPU clocks.
         result = 0;
     } else if (service == Service::common_state_getter && !tipc && command == 0) {
         copied = copy_applet_event(0);
@@ -969,6 +1145,13 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
     }
 
     if (trace) std::fprintf(stderr, " [service result %#x]", result);
+    else if (std::getenv("DM_HORIZON_IPC_TRACE") &&
+             service != Service::romfs_storage && service != Service::logger)
+        std::fprintf(stderr, "[horizon] IPC service %u command %u result %#x\n",
+                     static_cast<unsigned>(service), command, result);
+    else if (result == unsupported && std::getenv("DM_HORIZON_WATCH"))
+        std::fprintf(stderr, "[horizon] Unsupported IPC service %u command %u\n",
+                     static_cast<unsigned>(service), command);
     std::ranges::fill(m, 0);
     const bool has_handle = moved || copied;
     if (has_handle) {

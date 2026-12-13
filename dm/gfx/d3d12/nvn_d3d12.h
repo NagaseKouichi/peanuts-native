@@ -5,9 +5,14 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace nvn_d3d12 {
+
+struct PresentCrop {
+    int x = 0, y = 0, width = 0, height = 0;
+};
 
 struct GraphicsShader {
     std::span<const std::byte> code;
@@ -15,6 +20,11 @@ struct GraphicsShader {
     std::span<const std::byte> constants;
     uint32_t inputs = 0;
     std::span<const std::byte> lower_left_code{};
+    std::string_view name{};
+    std::span<const std::byte> point_code{}, point_lower_left_code{}, point_geometry{};
+    bool point_coord = false;
+    uint64_t vertex_types = 0;
+    bool nvn2 = false;
 };
 
 struct GuestAccess {
@@ -22,6 +32,13 @@ struct GuestAccess {
     bool (*texture)(uintptr_t address, void *texture, void *view) = nullptr;
     bool (*sampler)(uintptr_t address, void *sampler) = nullptr;
     bool (*writable)(uint64_t address, uint64_t size) = nullptr;
+    std::span<const std::byte> (*recording)(uint64_t handle) = nullptr;
+    std::span<const std::byte> (*linked_shader)(std::string_view key, std::string_view partner,
+                                               std::string_view suffix, std::string_view stage) = nullptr;
+    std::span<const std::byte> (*continuation)(uint64_t segment, uint64_t next) = nullptr;
+    // A zero ticket establishes a baseline and can never report a clean range.
+    bool (*linear_unchanged)(uint64_t address, uint64_t size, uint64_t &ticket) = nullptr;
+    GraphicsShader (*history_shader)(std::string_view key, std::string_view stage) = nullptr;
 };
 
 // Synchronous replay of one bounded, linear NVN command stream. During this
@@ -43,19 +60,22 @@ public:
     void remove_color_target(uint64_t serial);
     bool has_color_target(uint64_t serial) const;
     // One 2D mip. The handle selects a texture and a point-clamp sampler.
+    void prefetch_texture(const void *texture);
     void add_texture(uint64_t serial, uint64_t handle, int format, uint32_t width, uint32_t height);
     void add_graphics_program(const void *program, std::span<const std::byte> vertex,
                               std::span<const std::byte> fragment, bool textured = false);
     void set_guest_access(GuestAccess access);
-    void add_guest_graphics(uint64_t serial, GraphicsShader vertex, GraphicsShader fragment);
+    void add_guest_graphics(uint64_t serial, GraphicsShader vertex, GraphicsShader fragment,
+                            GraphicsShader compute = {});
     void remove_guest_graphics(uint64_t serial);
     void submit(std::span<const std::byte> records, bool lower_left = false, uintptr_t queue = 0);
     void submit_batch(std::span<const std::span<const std::byte>> records, bool lower_left,
-                      uintptr_t queue, size_t &list_index);
+                      uintptr_t queue, size_t &list_index, bool near_minus_w = false);
     void forget_queue(uintptr_t queue);
     void attach_window(void *hwnd, uint32_t width, uint32_t height);
     void detach_window();
-    void present(uint64_t color_serial, unsigned interval = 1, bool lower_left = false);
+    void present(uint64_t color_serial, unsigned interval = 1, bool lower_left = false,
+                 PresentCrop crop = {});
     std::vector<std::byte> read_color_target(uint64_t serial);
 
 private:

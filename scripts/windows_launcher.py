@@ -46,6 +46,8 @@ class Launcher:
         self.language = tk.StringVar(value=LANGUAGES[0])
         self.mode = tk.StringVar(value='handheld')
         self.version = tk.StringVar(value='0')
+        self.realtime = tk.BooleanVar(value=False)
+        self.realtime_versions = set()
         self.title = tk.StringVar(value='Game library')
         self.source = tk.StringVar()
         self.status = tk.StringVar(value='Add a game dump folder or NUP package.')
@@ -102,6 +104,8 @@ class Launcher:
         ttk.Label(right, textvariable=self.source, wraplength=620).pack(anchor='w', pady=(4, 12))
         footer = ttk.Frame(right)
         footer.pack(side='bottom', fill='x', pady=(10, 0))
+        self.realtime_box = ttk.Checkbutton(footer, text='Real-time 60 Hz (experimental)', variable=self.realtime)
+        self.version.trace_add('write', self.update_realtime)
         self.play = ttk.Button(footer, text='Play', command=lambda: self.action('launch'))
         self.play.pack(side='right')
         self.prepare = ttk.Button(footer, text='Prepare', command=lambda: self.action('prepare'))
@@ -207,6 +211,8 @@ class Launcher:
         for key, var in self.fields.items():
             var.set(game.get(key, ''))
         self.version_box.configure(values=tuple(str(v) for v in game.get('versions', [0])))
+        self.realtime_versions = library.realtime_versions(game.get('id'))
+        self.realtime.set(bool(game.get('realtime')))
         self.version.set(str(game.get('version', 0)))
         self.language.set(game.get('language') or LANGUAGES[0])
         self.mode.set(game.get('mode', 'handheld'))
@@ -216,12 +222,18 @@ class Launcher:
             self.status.set('Game data is prepared.' if ready.is_file() else 'Prepare this game to build its Windows data.')
         self.buttons()
 
+    def update_realtime(self, *_):
+        if self.version.get() in self.realtime_versions:
+            self.realtime_box.pack(side='left')
+        else:
+            self.realtime_box.pack_forget()
+
     def capture(self):
         if self.index is None:
             return
         game = self.games[self.index]
         game.update({key: var.get().strip() for key, var in self.fields.items()})
-        game.update(version=int(self.version.get()), mode=self.mode.get(),
+        game.update(version=int(self.version.get()), mode=self.mode.get(), realtime=self.realtime.get(),
                     language='' if self.language.get() == LANGUAGES[0] else self.language.get())
 
     def persist(self):
@@ -305,7 +317,7 @@ class Launcher:
             self.select_game()
             if self.index is not None:
                 self.play.focus_set() if self.play.instate(('!disabled',)) else self.tabs.focus_set()
-        elif isinstance(widget, ttk.Button) and widget.instate(('!disabled',)):
+        elif isinstance(widget, (ttk.Button, ttk.Checkbutton)) and widget.instate(('!disabled',)):
             widget.invoke()
         elif isinstance(widget, ttk.Combobox):
             choices = widget.cget('values')

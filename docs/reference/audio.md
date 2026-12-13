@@ -37,6 +37,8 @@ Check whether the SDK carries the renderer: list the `sdk` module's exports for 
 The open then goes through `CreateAudioRendererManagerByDfc`; no IPC.
 For a replaced DSP renderer the size query keeps the service's work-buffer contract; a larger local CPU representation is a backend cost. See [A sound engine's heap too small for its renderer and players](#a-sound-engines-heap-too-small-for-its-renderer-and-players).
 
+On Windows, `guest_audio.cpp` selects the raw-buffer or span command-generation entry exported by the SDK. It identifies the mutex used by that SDK's update routine and takes the same lock while generating commands. The raw-buffer command size and DeviceSink layout are decoded before PCM is sent to WASAPI. Super Mario Bros. Wonder's SDK 16 submitted non-silent PCM on native Windows ARM64.
+
 <!-- PEANUTS: the audio renderer service for an SDK with no renderer of its own -->
 ### An SDK with no renderer of its own
 
@@ -385,7 +387,7 @@ For a replaced DSP renderer the size query keeps the service's work-buffer contr
 
 - **Symptom:** the light limiter crashed on a null state pointer (`ApplyLightLimiterEffect`, `sdk+0x228494`).
 - **Cause:** an effect's "needs init" parameter state is set only in the update where the game flags it new; the next update copies the game's value over it. Mario updates twice in a row at start-up; with a real audio device the first frame came after both.
-- **Fix:** the `AudioRenderSystem::Update` hook renders a catch-up frame first when nothing was rendered since the last update, for a renderer opened with effects ([below](#a-renderer-opened-without-effects-is-not-held)).
+- **Fix:** the `AudioRenderSystem::Update` hook renders a catch-up frame first when nothing was rendered since the last update, for a renderer opened with effects ([below](#a-renderer-opened-without-effects-is-not-held)). The Windows SDK 16 hook queues the resulting PCM for the WASAPI worker and serializes SDK command generation against the update.
 - **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md).
 - **Check:** `DM_AUDREN_TRACE=1` logs every update with the number of frames rendered since the previous one.
 

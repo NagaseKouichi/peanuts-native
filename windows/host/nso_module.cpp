@@ -1,9 +1,22 @@
 #include "nso_module.h"
 
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wmissing-braces"
+#pragma clang diagnostic ignored "-Wmissing-field-initializers"
+#include "../../dm/host/fpslocker_plan.h"
+#include "../../dm/host/fpslocker_rows.h"
+#pragma clang diagnostic pop
+
 #include <windows.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
 #include <charconv>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <optional>
@@ -12,6 +25,7 @@
 #include <string_view>
 #include <system_error>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace {
 
@@ -203,6 +217,48 @@ bool GuestRegion::contains(uint64_t start, uint64_t length) const noexcept
     return start >= address && fits(start - address, length, size);
 }
 
+struct NsoModule::FrameClock {
+    uint64_t *pair = nullptr;
+    fpw_rows rows{};
+    fpw_step_filter filter{};
+    std::chrono::steady_clock::time_point last{};
+    bool trace = std::getenv("DM_HORIZON_TIMING") != nullptr;
+    unsigned samples = 0;
+    double measured_seconds = 0, published_seconds = 0;
+};
+
+void NsoModule::record_presented_frame() noexcept
+{
+    if (!frame_clock_) return;
+    auto &clock = *frame_clock_;
+    const auto now = std::chrono::steady_clock::now();
+    const double elapsed = clock.last.time_since_epoch().count() ?
+        std::chrono::duration<double>(now - clock.last).count() : 0;
+    clock.last = now;
+    double filtered;
+    if (!fpw_step_filter_push(&clock.filter, elapsed, &filtered)) return;
+    fpw_apply_context_storage(&clock.rows, 0, reinterpret_cast<uint64_t>(clock.pair), 60, elapsed, filtered,
+        [](uint64_t address, void *out, size_t bytes) {
+            if (bytes != sizeof(uint64_t)) return 0;
+            const auto pair = std::atomic_ref(*reinterpret_cast<uint64_t *>(address)).load(std::memory_order_relaxed);
+            std::memcpy(out, &pair, bytes);
+            return 1;
+        }, nullptr, nullptr, [](uint64_t address, uint64_t pair) {
+            std::atomic_ref(*reinterpret_cast<uint64_t *>(address)).store(pair, std::memory_order_release);
+        });
+    if (clock.trace) {
+        const auto pair = std::atomic_ref(*clock.pair).load(std::memory_order_relaxed);
+        clock.measured_seconds += elapsed;
+        clock.published_seconds += std::bit_cast<float>(static_cast<uint32_t>(pair >> 32));
+        if (++clock.samples == 120) {
+            std::printf("[timing] Real-time frame clock over %u samples: %.3f s measured, %.3f s published\n",
+                        clock.samples, clock.measured_seconds, clock.published_seconds);
+            clock.samples = 0;
+            clock.published_seconds = clock.measured_seconds = 0;
+        }
+    }
+}
+
 NsoModule::NsoModule(const std::filesystem::path &prefix, uint64_t teb_tls_offset, std::span<std::byte> reservation)
 {
     SYSTEM_INFO system;
@@ -242,6 +298,36 @@ NsoModule::NsoModule(const std::filesystem::path &prefix, uint64_t teb_tls_offse
         throw std::runtime_error("Invalid Windows NSO patch layout");
     const uint64_t front_len = front_patches ? size - initialized - tail : 0;
     const uint64_t first_part = front_patches ? initialized : size;
+    std::unique_ptr<fpw_plan> frame_plan;
+    if (prefix.filename() == L"main") {
+        if (const auto *spec = std::getenv("DM_HORIZON_FPS_PLAN"); spec && *spec) {
+            const auto build = layout.find("BUILD_ID");
+            frame_plan = std::make_unique<fpw_plan>();
+            frame_clock_ = std::make_unique<FrameClock>();
+            if (build == layout.end() || fpw_plan_parse(spec, build->second.c_str(), frame_plan.get()) <= 0 ||
+                !frame_plan->clock || !frame_plan->aux ||
+                fpw_parse(std::getenv("DM_HORIZON_FPS_MEMORY"), build->second.c_str(), &frame_clock_->rows) != 1)
+                throw std::runtime_error("No verified real-time frame clock for this Windows NSO build");
+            const auto &row = frame_clock_->rows.row[0];
+            if (row.kind != 13 || !row.aux || row.offset || row.a <= 0 || row.b <= 0)
+                throw std::runtime_error("Unsupported Windows real-time frame clock data row");
+            unsigned data_words = 0;
+            std::unordered_set<uint64_t> code_words;
+            for (const auto &word : std::span(frame_plan->row).first(frame_plan->n)) {
+                if (word.where == 'd' && (word.off == 0 || word.off == 4)) {
+                    const auto bit = 1u << (word.off / 4);
+                    const auto initial = std::bit_cast<float>(word.word);
+                    if ((data_words & bit) || !std::isfinite(initial) || initial <= 0)
+                        throw std::runtime_error("Invalid initial Windows real-time frame clock data");
+                    data_words |= bit;
+                } else if (word.where != 'm' || !fits(word.off, 4, text) ||
+                           (word.op != 'w' && (word.op != 'p' || word.arg)) || !code_words.insert(word.off).second) {
+                    throw std::runtime_error("Unsupported Windows real-time frame clock patch row");
+                }
+            }
+            if (data_words != 3) throw std::runtime_error("Missing Windows real-time frame clock data words");
+        }
+    }
     text_ = text;
     data_ = data;
     initialized_ = initialized;
@@ -252,7 +338,8 @@ NsoModule::NsoModule(const std::filesystem::path &prefix, uint64_t teb_tls_offse
     back_length_ = tail;
     std::ifstream input(file, std::ios::binary);
     if (!input) throw std::runtime_error("Cannot open NSO patched.bin");
-    allocation_size_ = (image_size + front + guest_page - 1) & ~(guest_page - 1);
+    const uint64_t mapped_size = (image_size + front + guest_page - 1) & ~(guest_page - 1);
+    allocation_size_ = mapped_size + (frame_plan ? FPW_AUX_PAGE : 0);
     if (allocation_size_ > reservation.size()) throw std::runtime_error("Windows NSO code region is full");
     allocation_ = VirtualAlloc(reservation.data(), allocation_size_, MEM_COMMIT, PAGE_READWRITE);
     if (!allocation_) throw std::system_error(GetLastError(), std::system_category(), "Map Windows NSO");
@@ -266,6 +353,14 @@ NsoModule::NsoModule(const std::filesystem::path &prefix, uint64_t teb_tls_offse
         if (front_patches) {
             copy(allocation_, front_len);
             if (tail) copy(base_ + back, tail);
+        }
+        if (frame_plan) {
+            const auto data_offset = mapped_size - front;
+            frame_clock_->pair = std::construct_at(reinterpret_cast<uint64_t *>(base_ + data_offset), 0);
+            if (fpw_plan_apply(frame_plan.get(), reinterpret_cast<uint8_t *>(base_), text,
+                               0, data_offset, 0) != static_cast<int>(frame_plan->n))
+                throw std::runtime_error("Windows real-time frame clock instructions did not match the verified build");
+            std::puts("[timing] Enabled the verified Windows real-time frame clock at a 60 FPS cap");
         }
         dynamic_ = std::make_unique<Dynamic>();
         auto &dyn = *dynamic_;
@@ -454,9 +549,13 @@ void NsoModule::link(std::span<NsoModule *const> modules, std::span<const HostIm
         }
         throw std::runtime_error("NSO initializer outside executable text");
     };
-    if (dyn.tags[12]) remember_initializer(relative(dyn.tags[12]));
-    for (const auto address : read_table<uint64_t>(image.first(initialized_), dyn.tags[25], dyn.tags[27]))
-        remember_initializer(address);
+    if (dyn.tags[12]) {
+        // The Horizon module's DT_INIT wrapper walks its own init array.
+        remember_initializer(relative(dyn.tags[12]));
+    } else {
+        for (const auto address : read_table<uint64_t>(image.first(initialized_), dyn.tags[25], dyn.tags[27]))
+            remember_initializer(address);
+    }
 }
 
 void NsoModule::initialize() const

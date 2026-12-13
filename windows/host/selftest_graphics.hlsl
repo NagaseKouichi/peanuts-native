@@ -6,7 +6,21 @@ float4 vertex_main(uint id : SV_VertexID) : SV_Position
     return float4(positions[id], 0, 1);
 }
 
+float4 vertex_color(uint id : SV_VertexID, float4 color : TEXCOORD0) : SV_Position
+{
+    // Only the exact per-vertex byte pattern keeps this triangle visible.
+    float4 expected = float4(50 + id, 80, 123, 255);
+    return all(round(color * 255) == expected) ? vertex_main(id) : float4(4, 4, 0, 1);
+}
+
 float4 fragment_main() : SV_Target
 {
     return float4(1, 0, 0, 1);
+}
+
+Texture2DArray<float4> previous : register(t0);
+
+float4 feedback_main(float4 position : SV_Position) : SV_Target
+{
+    return previous.Load(int4(int2(position.xy), 0, 0)).brga;
 }

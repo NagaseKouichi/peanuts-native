@@ -1,9 +1,14 @@
 // Synthetic module with Switch-style SVC and thread-register instructions.
 .text
 .p2align 2
+module_start:
     b entry
     .long 0x1000
 entry:
+    adr x9, init_count
+    ldr w9, [x9]
+    cmp w9, #1
+    b.ne failed
     mov x18, #0x42
     msr tpidr_el0, x18
     mrs x3, tpidr_el0
@@ -119,6 +124,100 @@ entry:
     ldr x3, [x11, #8]
     cbz x3, failed
 
+    // Physical alias pages retain contents across overlapping commits and
+    // read as zero when committed after unmapping.
+    mov x1, #2
+    svc #0x29
+    cbnz x0, failed
+    add x12, x1, #0x1000
+    mov x1, #22
+    svc #0x29
+    cbnz x0, failed
+    mov x10, x1
+    mov x0, x12
+    mov x1, #0x1000
+    svc #0x2c
+    cbnz x0, failed
+    mov w3, #42
+    str w3, [x12]
+    mov x0, x12
+    mov x1, #0x2000
+    svc #0x2c
+    cbnz x0, failed
+    ldr w3, [x12]
+    cmp w3, #42
+    b.ne failed
+    mov x1, #22
+    svc #0x29
+    cbnz x0, failed
+    add x3, x10, #0x2000
+    cmp x1, x3
+    b.ne failed
+    // Visit the suffix first. A query from the preceding page must still
+    // cover both committed pages, with the same permissions.
+    mov x0, x11
+    add x2, x12, #0x1000
+    svc #6
+    cbnz x0, failed
+    mov x0, x11
+    mov x2, x12
+    svc #6
+    cbnz x0, failed
+    ldp x3, x4, [x11]
+    cmp x3, x12
+    b.ne failed
+    cmp x4, #0x2000
+    b.ne failed
+    ldr w3, [x11, #0x10]
+    cmp w3, #5
+    b.ne failed
+    mov x0, x12
+    mov x1, #0x3000
+    svc #0x2d
+    cbnz x0, failed
+    mov x1, #22
+    svc #0x29
+    cbnz x0, failed
+    cmp x1, x10
+    b.ne failed
+    mov x0, x11
+    mov x2, x12
+    svc #6
+    cbnz x0, failed
+    ldr w3, [x11, #0x10]
+    cbnz w3, failed
+    mov x0, x12
+    mov x1, #0x1000
+    svc #0x2c
+    cbnz x0, failed
+    ldr w3, [x12]
+    cbnz w3, failed
+
+    mov x0, x12
+    mov x1, #0x1000
+    mov x2, #1
+    svc #2
+    cbnz x0, failed
+    mov x0, x11
+    mov x2, x12
+    svc #6
+    cbnz x0, failed
+    ldr w3, [x11, #0x18]
+    cmp w3, #1
+    b.ne failed
+    mov x0, x12
+    mov x1, #0x1000
+    mov x2, #3
+    svc #2
+    cbnz x0, failed
+    mov x0, x11
+    mov x2, x12
+    svc #6
+    cbnz x0, failed
+    ldr w3, [x11, #0x18]
+    cmp w3, #3
+    b.ne failed
+
     mov w1, #0xffff8000
     svc #0x25
     cbnz x0, failed
@@ -132,11 +231,36 @@ entry:
     mov x10, x18
     cmp x10, x9
     b.lo failed
-    mov x0, #10000
+    // Exercise progress, alternating and repeated yields without changing
+    // the caller's callee-saved registers.
+    stp x19, x28, [sp, #-16]!
+    mov x19, #1
+    mov x28, #3
+    mov x0, #-1
+    svc #0xb
+    mov x19, #2
+    svc #0xb
+    mov x19, #1
+    svc #0xb
+    svc #0xb
+    mov x28, #4
+    svc #0xb
+    cmp x19, #1
+    ccmp x28, #4, #0, eq
+    ldp x19, x28, [sp], #16
+    b.ne failed
+    // The fixture runs at 19.2 MHz. Consecutive short sleeps must
+    // both honor their deadlines even when the second uses a timer.
+    .rept 2
+    svc #0x1e
+    mov x9, x0
+    mov x0, #20000
     svc #0xb
     svc #0x1e
-    cmp x0, x9
+    sub x10, x0, x9
+    cmp x10, #384
     b.lo failed
+    .endr
     mov x1, #33
     svc #0x29
     cbnz x0, failed
@@ -347,6 +471,18 @@ failed:
     mov x0, #99
     ret
 
+module_init:
+    adr x9, init_array
+    ldr x9, [x9]
+    br x9
+
+array_init:
+    adr x9, init_count
+    ldr w10, [x9]
+    add w10, w10, #1
+    str w10, [x9]
+    ret
+
 worker:
     mov x9, x0
     add x10, x9, #8
@@ -379,19 +515,23 @@ mod0:
 dynamic:
     .quad 7, 0x1100   // DT_RELA
 #ifdef NSO_IMPORT_TEST
-    .quad 8, 48
+    .quad 8, 72
     .quad 1, provider_name - strings
     .quad 5, 0x11b0
     .quad 6, 0x1180
     .quad 10, strings_end - strings
     .quad 11, 24
 #else
-    .quad 8, 24       // DT_RELASZ
+    .quad 8, 48       // DT_RELASZ
 #endif
     .quad 9, 24       // DT_RELAENT
+    .quad 12, module_init - module_start // DT_INIT
+    .quad 25, 0x2018  // DT_INIT_ARRAY
+    .quad 27, 8       // DT_INIT_ARRAYSZ
     .quad 0, 0
     .org 0x1100
     .quad 0x2000, 1027, 0x2008
+    .quad 0x2018, 1027, array_init - module_start
 #ifdef NSO_IMPORT_TEST
     .quad 0x2010, 0x100000401, 0 // R_AARCH64_GLOB_DAT, symbol 1
     .org 0x1180
@@ -420,3 +560,8 @@ value:
 imported:
     .quad 0
 #endif
+    .org 0x2018
+init_array:
+    .quad 0
+init_count:
+    .long 0

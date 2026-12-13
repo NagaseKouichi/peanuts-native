@@ -3,24 +3,47 @@
 #include "dmsh_abi_vk.h"
 #include <nvn.h>
 #include <cstddef>
+#include <filesystem>
 #include <map>
+#include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct GuestDxil {
+    std::string key;
     std::string stage;
     std::vector<std::byte> code;
     std::vector<std::byte> lower_left_code;
+    std::vector<std::byte> point_code, point_lower_left_code, point_geometry;
+    bool point_coord = false;
     uint32_t vertex_inputs = 0;
+    uint64_t vertex_types = 0;
     std::vector<dmsh_vk_bind> bindings;
     std::vector<std::byte> constants;
 };
 
+class ShaderBindingTable;
+
 class GuestShaders {
 public:
+    GuestShaders();
+    ~GuestShaders();
+    static std::string identify(const NVNshaderData &shader);
+    const GuestDxil &load_key(const std::string &key);
     const GuestDxil &load(const NVNshaderData &shader);
-    void clear() { shaders_.clear(); }
+    std::span<const std::byte> linked_shader(std::string_view key, std::string_view partner,
+                                             std::string_view suffix, std::string_view stage);
+    void clear();
 
 private:
+    struct ManifestEntry { std::string stage, hash; };
+    void load_manifest();
+    void read_dxil(const std::string &name, const ManifestEntry &entry, std::vector<std::byte> &code) const;
+    std::filesystem::path root_;
+    std::unique_ptr<ShaderBindingTable> binding_table_;
+    std::map<std::string, ManifestEntry> manifest_;
     std::map<std::string, GuestDxil> shaders_;
+    std::map<std::string, std::vector<std::byte>> linked_shaders_;
 };

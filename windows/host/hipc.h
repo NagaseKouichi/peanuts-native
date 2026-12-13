@@ -26,6 +26,8 @@ public:
     uint32_t send(uint32_t handle, std::span<uint32_t, 64> message, GuestMemory memory) noexcept;
     uint64_t shared_memory_size(uint32_t handle) noexcept;
     void *wait_handle(uint32_t handle) noexcept;
+    uint32_t copy_vsync_event() noexcept;
+    uint32_t create_event() noexcept;
     HidInput &input() noexcept { return input_; }
 
 private:
@@ -65,11 +67,13 @@ private:
     uint32_t allocate(Service service) noexcept;
     uint32_t copy_applet_event(size_t index) noexcept;
     uint32_t copy_event(HANDLE event) noexcept;
+    static DWORD WINAPI vsync_main(void *context) noexcept;
 
     std::array<Session, 32> sessions_{};
     std::array<Domain, 32> domains_{};
     uint32_t next_ = 0x10000;
     uint64_t language_;
+    std::array<char, 16> display_version_{};
     bool docked_ = false;
     HidInput input_;
     uint8_t applet_notifications_ = 0;
@@ -85,6 +89,7 @@ private:
     bool foreground_message_pending_ = true;
     bool preselected_user_pending_ = true;
     std::array<void *, 7> applet_events_{};
+    HANDLE vsync_event_ = nullptr, vsync_stop_ = nullptr, vsync_thread_ = nullptr, vsync_timer_ = nullptr;
     Storage romfs_;
     std::map<uint64_t, Storage> addons_;
     uint64_t addon_base_ = 0;
@@ -92,3 +97,4 @@ private:
 };
 
 std::span<const HostImport> windows_account_imports() noexcept;
+std::span<const HostImport> windows_settings_imports() noexcept;

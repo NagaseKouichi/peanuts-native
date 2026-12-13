@@ -8,6 +8,11 @@
 #include "nvn_tex.h"
 #include <stdlib.h>   // PEANUTS: getenv (sparse3d_std_on)
 
+uint64_t nvn_tex_zcull_size(const nvn_texdesc *d) {
+    uint64_t tiles = ((uint64_t)d->width + 31) / 32 * (((uint64_t)d->height + 31) / 32) *
+                     (d->depth ? d->depth : 1);
+    return tiles ? (tiles * 8 + 0xff) & ~0xffull : 0x100;
+}
 typedef struct { uint8_t bpb, bw, bh; } fmt_t;   // Bytes per block, block width, block height (for uncompressed formats block width and height = 1)
 
 static fmt_t fmt_of(int f) {
