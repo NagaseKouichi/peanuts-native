@@ -430,6 +430,45 @@ entry:
     mov w0, w14
     svc #0x16
     cbnz x0, failed
+
+    // A worker cancels the main thread's indefinite wait on an empty set.
+    adr x1, cancel_wait_worker
+    mov x2, #0
+    add x3, x11, #0x200, lsl #12
+    mov w4, #44
+    mov w5, #0
+    svc #8
+    cbnz x0, failed
+    mov w14, w1
+    mov w0, w14
+    svc #9
+    cbnz x0, failed
+    mov x1, #0
+    mov w2, #0
+    mov x3, #-1
+    svc #0x18
+    mov w4, #0xec01
+    cmp w0, w4
+    b.ne failed
+    mov x1, #0
+    mov w2, #0
+    mov x3, #0
+    svc #0x18
+    mov w4, #0xea01
+    cmp w0, w4
+    b.ne failed
+    sub sp, sp, #16
+    str w14, [sp]
+    mov x1, sp
+    mov w2, #1
+    mov x3, #-1
+    svc #0x18
+    add sp, sp, #16
+    cbnz x0, failed
+    mov w0, w14
+    svc #0x16
+    cbnz x0, failed
+
     // Address arbiters use a different wait queue from SDK mutexes.
     mov w4, #1
     str w4, [x13, #12]
@@ -504,6 +543,14 @@ take_mutex:
     mrs x1, tpidrro_el0
     ldr w2, [x1, #0x110]
     str w2, [x9]
+    svc #0xa
+
+cancel_wait_worker:
+    movz w0, #0x9680
+    movk w0, #0x98, lsl #16  // Ten milliseconds in nanoseconds.
+    svc #0xb
+    mov w0, #0x1000
+    svc #0x19
     svc #0xa
 
     .org 0x1000

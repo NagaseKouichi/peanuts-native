@@ -40,6 +40,20 @@ SDK calls and system services the host answers (`dm/host/hle_*.c`). Each entry: 
 - **Fix:** accept the Normal and FastLoad modes of `SetCpuBoostMode`. Windows manages host CPU and GPU clock rates. [Applet Manager protocol](https://switchbrew.org/wiki/Applet_Manager_services).
 - **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#found-on-this-game).
 
+### Application performance sessions on Windows
+
+- **Symptom:** the Windows SDK's service lookup for `apm` returns `0xe15` during startup.
+- **Cause:** Windows intercepted the public performance configuration functions. SDK code also opens the APM service independently of those imports.
+- **Fix:** expose the application APM session and share the same guest configuration values between the IPC commands and the existing SDK hooks. Report the configured operating mode. Windows continues to manage the host clocks. [Performance service protocol](https://switchbrew.org/wiki/APM_services#apm).
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
+
+### Applet idle time detection on Windows
+
+- **Symptom:** returning to the title screen aborts with result `0xf001` after `ISelfController` command 63.
+- **Cause:** the SDK queries the applet's idle time detection extension during the scene transition. The Windows applet service lacked that query.
+- **Fix:** store the policy set by `SetIdleTimeDetectionExtension` and return it from `GetIdleTimeDetectionExtension`. Windows manages the host's actual idle and power policy. [Applet Manager protocol](https://switchbrew.org/wiki/Applet_Manager_services#GetIdleTimeDetectionExtension).
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
+
 ### SDK language comparisons on Windows
 
 - **Symptom:** `Horizon Break reason 0 Result 0xf001` in `nn::settings::operator==` while an SDK worker compares two language representations.
@@ -74,6 +88,13 @@ SDK calls and system services the host answers (`dm/host/hle_*.c`). Each entry: 
 - **Cause:** the Windows host owns the display and its layer, so the SDK never opens the native VI service that would provide the event.
 - **Fix:** the host creates a readable event driven by a 60 Hz Windows timer. The SDK attaches the handle to its own auto-clear system event.
 - **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#found-on-this-game).
+
+### VI layer crop on Windows
+
+- **Symptom:** A guest faults inside `nn::vi::SetLayerCrop` while reading the native window operation table, or a handheld image appears below a large black region.
+- **Cause:** The Windows VI host supplies a Win32 window handle. The SDK's default implementation expects a Horizon window with a private operation table. Windows also shifted the VI source rectangle along Y before the presentation flip, and initialized the NVN crop to the whole texture as though the guest had set it.
+- **Fix:** Handle layer crop in the Windows VI host and return a Horizon result. At presentation, use a valid VI layer crop when there is no explicit NVN window crop. The coordinates describe the source texture and the D3D12 presentation blit applies the window origin once. The crop belongs to the layer and is cleared when either dimension is zero.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
 
 ### SDK 3.6.0 answered as SDK 4
 
@@ -142,6 +163,21 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Found on:** [Fire Emblem: Three Houses](../../dm/games/010055D009F78000/README.md) (SDK 6.5.0).
 
 ## File system and save data
+
+### Cleaning a save directory on Windows
+
+- **Symptom:** confirming deletion of a save slot aborts with result `0xf001` after `IFileSystem` command 13.
+- **Cause:** the SDK calls `CleanDirectoryRecursively` on the existing save-slot directory. The Windows save filesystem lacked that command.
+- **Fix:** remove the contents of the requested writable save directory recursively, retaining the directory itself. Open reparse points directly so traversal stays in the save tree. [Filesystem protocol](https://switchbrew.org/wiki/Filesystem_services#CleanDirectoryRecursively).
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
+
+### Directory enumeration and entry changes in Windows saves
+
+- **Symptom:** a Windows save mount rejects directory enumeration, single-entry deletion, tree deletion, renaming, or space queries with result `0xf001`.
+- **Cause:** the Android host handles these operations at SDK entry points in `hle_fs.c`. The Windows SDK keeps its own filesystem client and sends `IFileSystem` and `IDirectory` IPC requests. Windows had a smaller set of save commands.
+- **Fix:** Windows snapshots the filtered entries for each open directory. Reading advances that object's cursor, and counting leaves it in place. Delete and rename use the mounted save's path checks and reject read-only mounts. Rename validates both paths and requires a fresh destination. Space queries report the free and total bytes available to the current user on the save volume.
+- **Check:** ARM64 `--self-test` exercises both session and CMIF domain directory objects and checks the filter, count, read cursor, omitted file size, read-only enforcement, rename over an existing entry, mount-boundary checks, and nonrecursive and recursive deletion.
+- **Found on:** static comparison with [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game), whose 1.1.0 game module imports the directory APIs. The self-test covers the save IPC path directly.
 
 ### Directory handle allocation failure
 
@@ -239,6 +275,15 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** each canonical backing save owns its failure state. Open file handles retain that transaction identity, aliases share it, and each commit waits for in-flight writes or size changes to its backing save before consuming or restoring its failure marker (`hle_fs.c`). Concurrent first writes initialize the shared failure-injection settings with `pthread_once`.
 - **Check:** `t_fs_commit_list` injects write failures after truncation in either of two independent saves, verifies that the other save commits its changes, and checks failure propagation through aliases, rename failure handling, and a failed recovery clone. It blocks writes and size changes through an alias while another save commits, then verifies that both Commit ABIs wait for the affected I/O and refuse its failure. `make -C dm/host/tests GAME=<title ID> fs-tsan` also checks concurrent first writes and failed file I/O concurrent with mounting another alias.
 - **Found on:** the [two-save host regression](../../dm/host/tests/t_fs_commit_list.c). [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) uses independent device and account saves.
+
+### Recoverable save commits on Windows
+
+- **Symptom:** after a process stops between save writes and `Commit`, Windows can expose partially updated files on the next launch.
+- **Cause:** Windows wrote directly into the committed account and device directories and acknowledged `IFileSystem` command 10. The Android host uses a work directory and recovers interrupted publication.
+- **Fix:** each Windows save mount locks its backing save and clones the last committed directory into a working copy. Commit copies and flushes a complete staging directory and uses same-volume renames to publish it. If the committed directory was moved aside but the new directory was never published, the next mount restores the preceding commit. Writes or recursive deletes that can leave an incomplete working copy prevent publishing that copy.
+- **Check:** ARM64 `--self-test` simulates interrupted publication with an empty placeholder made by an old launcher, checks that pending writes are absent from the committed tree, commits with a live writable file handle, and checks that deleting a file in the working copy takes effect in the committed tree only after commit. The launcher's Python test checks that it leaves the original mount name free for recovery.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game), which commits a save immediately after deleting a slot.
+- **Open:** a failed write poisons the working copy until the next process mounts the save. Android can restore its working copy within the same process. The Windows recovery test simulates a stopped process by arranging the resulting directory state.
 
 ### A save folder that cannot clone directories
 
@@ -384,6 +429,21 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md).
 - **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md#found-on-this-game).
 
+### Windows controller assignment and controller support
+
+- **Symptom:** a game asks to swap two Npad assignments or invokes `ShowControllerSupport`, and the Windows host lacks the operation.
+- **Cause:** Windows publishes controller state through shared memory and answers HID IPC but had no handler for command 130. The Android host also replaces the controller system applet with its controller-join UI.
+- **Fix:** swapping Npads moves their physical controller mappings and signals both style events. The controller support call answers from the current Windows gamepad and keyboard assignments, applies the requested player limits, and returns the SDK cancellation result if too few players are available. An interactive pairing screen is open.
+- **Check:** ARM64 `--self-test` swaps controllers on nonconsecutive player slots, checks the input and vibration routes and style event, and exercises the controller support player limits.
+- **Found on:** static comparison with both APIs imported by [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
+
+### Windows Npad hold orientation and dual assignment
+
+- **Symptom:** The guest aborts with `Horizon Break reason 0 Result 0x58cca` in `nn::hid::GetNpadJoyHoldType`. A subsequent boot can fail at HID command 124 once the hold orientation is available.
+- **Cause:** SDK 20.5.1 reads the hold orientation and activation flag directly from `NpadCondition` in HID shared memory at offset `0x3e200`. The Windows host had kept the value only in the IPC service. The title also requests dual Joy-Con assignment during controller setup.
+- **Fix:** Publish the condition on mapping and activation, and update it when the hold orientation changes. Handle dual assignment for valid Npad IDs as an operation on complete host controllers, whose slot assignments already satisfy the request.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
+
 ### Windows recognizes a HID gamepad that XInput cannot see
 
 - **Symptom:** Windows lists a connected gamepad, and all four `XInputGetState` calls report that no controller is connected.
@@ -490,7 +550,7 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** on a handheld with a built-in controller, The Legend of Zelda: Echoes of Wisdom stops reacting to the left stick on its load and file screens: the Yes / No confirmation cannot leave "No", while A, B and the D-pad still work. The in-game panel shows "Player 1: None". The log has hundreds of `hid: the game disconnects npad 0x20 (player 1)` lines and `input: the game disconnects player 1: device <n> (<controller>) has no player until it presses a button`.
 - **Cause:** the game calls `nn::hid::DisconnectNpad` on every npad again and again on those screens, the Handheld npad (0x20) included. [The game swaps or disconnects controllers](#the-game-swaps-or-disconnects-controllers) let any disconnected controller go until its next button press, and a stick does not reconnect it, so the built-in controller's stick never reached the game. A console does not disconnect its own controls: its Disconnect Controllers setting leaves the attached Joy-Con connected, and the game plays in handheld mode there.
-- **Fix:** general: `hle_hid.c` `DisconnectNpad` leaves the Handheld npad connected (one log line the first time); every other npad's controller is let go as before, and comes back on a press. Test: `t_hid` `t_assign` (Handheld again and again, No2 in handheld mode, No1 docked). Not run on a phone.
+- **Fix:** general: `hle_hid.c` `DisconnectNpad` leaves the Handheld npad connected (one log line the first time); every other npad's controller is let go as before, and comes back on a press. Windows handles HID command 107 with the same rule and keeps numbered physical controllers detached until the next button edge or physical reconnection. Test: `t_hid` `t_assign` (Handheld again and again, No2 in handheld mode, No1 docked). Not run on a phone.
 - **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game) (issue #872, a Retroid Pocket Duo's built-in controller, 1.1.0); applies to every game that disconnects the Handheld npad.
 
 ### The controller applet as a join screen
@@ -545,6 +605,15 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Symptom:** SDK 20 calls that reach a service; `nfp`'s `AttachActivateEvent` / `AttachDeactivateEvent` crashed in the SDK at `sdk+0x3f2a78`.
 - **Fix:** the console six-axis sensor (`hid::*SevenSixAxisSensor*`) reports zero states; more `nfp` calls are hooked: `AttachActivateEvent` / `AttachDeactivateEvent`, the two-argument `Mount`, `Unmount`, `GetCommonInfo`, `GetRegisterInfo`, `GetState`, `Finalize`. The host answers as a console with no amiibo.
 - **Found on:** [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) (1.9.0, SDK 20.5.22). [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md) 1.2.1 already initialized `nn::nfp` at boot ([A game update imports SDK calls the base game did not](#a-game-update-imports-sdk-calls-the-base-game-did-not)).
+
+### Optional virtual Amiibo on Windows
+
+- **Symptom:** a Windows game with NFP imports cannot detect a virtual Amiibo through the default empty NFC device list.
+- **Cause:** the Windows host had an offline NFC fallback. The Android launcher can enable the shared state machine in `dm/peanuts/peanuts_amiibo.c` and place a tag on it.
+- **Fix:** set `DM_HORIZON_AMIIBO_DESCRIPTOR` before starting the Windows launcher to enable the virtual reader and queue one tag before the game starts. The descriptor uses the Android host's text format, including its plain `id`, `uid` and `mii` fields. Its parent directory holds the per-tag application area files and metadata. Windows binds the shared state machine's notifications to the guest's readable events and atomically replaces individual files when they are saved.
+- **Check:** ARM64 `--self-test` uses a synthetic tag to check initialization, enumeration, tag detection, tag UID and finalization.
+- **Found on:** the NFP imports of [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
+- **Open:** changing the tag during a Windows session and the Android Amiibo library UI are separate front-end features. The game menu and a real tag were not required by the synthetic host check.
 
 ### NFC initialization beside the amiibo library
 
@@ -906,6 +975,13 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** the guest SDK initializer uses an add-on-content service object that the offline host never opened.
 - **Fix:** the purchased-item queue is empty offline. Its notification is a persistent, unsignalled system event that guest threads can wait on. Popping either form of purchased-item info returns false without writing a record.
 - **Found on:** [Super Kirby Clash 1.0.1 (#987)](https://github.com/seedds/nxnative/issues/987), SDK 7.4.0; [Star Fox](../../dm/games/0400E88025B1A000/README.md), SDK 21.4.4.
+
+### Offline application PCTL sessions on Windows
+
+- **Symptom:** the Windows SDK's startup lookup for `pctl` returns `0xe15` and it attempts the other PCTL service names.
+- **Cause:** Windows had no factory for the application's PCTL session. The Android host implements this initialization and answers the free-communication queries through SDK hooks.
+- **Fix:** initialize an application PCTL session through the existing factory protocol. The offline Windows host reports communication as unavailable and accepts closing a communication scope. [PCTL service protocol](https://switchbrew.org/wiki/Parental_Control_services).
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
 
 ### Parental controls and free communication
 

@@ -9,6 +9,7 @@
 #include <string>
 #include <set>
 #include <map>
+#include <memory>
 
 class HorizonIpc {
 public:
@@ -28,6 +29,7 @@ public:
     void *wait_handle(uint32_t handle) noexcept;
     uint32_t copy_vsync_event() noexcept;
     uint32_t create_event() noexcept;
+    uint32_t copy_event(HANDLE event) noexcept;
     HidInput &input() noexcept { return input_; }
 
 private:
@@ -38,8 +40,11 @@ private:
                          library_applet_creator, applet_debug, kernel_event, romfs_storage, account_service,
                          launch_parameter, launch_parameter_accessor, add_on_content, account_manager,
                          account_save, device_save, hid, hid_resource, hid_memory, audio_renderer_manager, audio_device,
-                         vibration_list, save_file, account_save_readonly, device_save_readonly };
-    struct SaveFile { void *handle = nullptr; uint32_t mode = 0; };
+                         vibration_list, save_file, account_save_readonly, device_save_readonly, save_directory,
+                         apm_manager, apm_session, pctl_factory, pctl_service_uninitialized, pctl_service };
+    struct SaveTransaction;
+    struct SaveFile { void *handle = nullptr; uint32_t mode = 0; SaveTransaction *transaction = nullptr; };
+    struct SaveDirectory;
     struct Storage {
         const void *view = nullptr;
         uint64_t size = 0;
@@ -52,6 +57,7 @@ private:
         std::array<Service, 24> objects{};
         std::array<SaveFile, 24> files{};
         std::array<const Storage *, 24> storage{};
+        std::array<std::shared_ptr<SaveDirectory>, 24> directories{};
     };
     struct Session {
         uint32_t handle = 0;
@@ -62,11 +68,11 @@ private:
         void *event = nullptr;
         SaveFile file;
         const Storage *storage = nullptr;
+        std::shared_ptr<SaveDirectory> directory;
     };
     Session *find(uint32_t handle) noexcept;
     uint32_t allocate(Service service) noexcept;
     uint32_t copy_applet_event(size_t index) noexcept;
-    uint32_t copy_event(HANDLE event) noexcept;
     static DWORD WINAPI vsync_main(void *context) noexcept;
 
     std::array<Session, 32> sessions_{};
@@ -78,9 +84,9 @@ private:
     HidInput input_;
     uint8_t applet_notifications_ = 0;
     uint32_t focus_policy_ = 0;
+    uint32_t idle_time_detection_extension_ = 0;
     uint32_t termination_result_ = 0;
     uint32_t exit_locks_ = 0;
-    uint64_t joy_hold_type_ = 0;
     std::set<uint32_t> vibration_handles_;
     uint32_t audio_volume_ = 0x3f800000;
     bool exit_to_library_applet_ = false;
@@ -93,8 +99,10 @@ private:
     Storage romfs_;
     std::map<uint64_t, Storage> addons_;
     uint64_t addon_base_ = 0;
-    std::wstring account_save_path_, device_save_path_;
+    std::unique_ptr<SaveTransaction> account_save_, device_save_;
 };
 
 std::span<const HostImport> windows_account_imports() noexcept;
 std::span<const HostImport> windows_settings_imports() noexcept;
+void windows_apm_set_configuration(uint32_t mode, uint32_t configuration) noexcept;
+uint32_t windows_apm_get_configuration(uint32_t mode) noexcept;

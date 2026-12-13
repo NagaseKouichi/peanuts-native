@@ -25,6 +25,7 @@ struct GraphicsShader {
     bool point_coord = false;
     uint64_t vertex_types = 0;
     bool nvn2 = false;
+    bool alpha_test = false;
 };
 
 struct GuestAccess {

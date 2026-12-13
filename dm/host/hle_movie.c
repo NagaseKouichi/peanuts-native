@@ -1,7 +1,11 @@
 // The SDK's movie library (subsdk0 = NintendoSDK_movie, Engage): Extractor demuxes, Decoder uses NVIDIA's hardware decoder (NVOMX → NvRmChannelOpen opens the nvdrv device).
 // The host has no nvdrv: the SDK aborts when the decoder thread opens the device. Extractor::SetDataSource returns 0x1000 (the same code the SDK returns when it has no implementation object); Engage's Unity demuxes WebM itself and does not use it.
 // The host takes over Decoder (below; VP8 / VP9 are decoded with libvpx, H.264 with VideoToolbox in hle_movie_avc.c, Vorbis audio with stb_vorbis): Engage's movies are 103 VP9 WebM files under RomFS/Data/StreamingAssets/Movie (2.7 GB, no audio track), and the game does not go on until the opening movie S01F has played.
+#ifdef _WIN32
+#include "movie_platform.h"
+#else
 #include "hle.h"
+#endif
 #include <arm_neon.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -12,7 +16,7 @@
 #include "hle_movie_yuv.h"   // md_nv12 / md_rgba, shared with hle_codec_video.c
 #if PLAT_APPLE
 #include <AudioToolbox/AudioToolbox.h>   // AAC
-#else
+#elif !defined(_WIN32)
 #include "android/aac_android.h"         // AAC on AMediaCodec
 #endif
 // Vorbis (movie audio tracks, Link's Awakening): stb_vorbis, built into this file (dm/third_party/stb_vorbis); only its push-data API, floats out
@@ -98,7 +102,7 @@ typedef struct {
     // AAC (Monster Hunter Rise's movies): AudioToolbox's converter, opened at the first packet from the AudioSpecificConfig (Configure's csd-0, kept in vhdr[0]); the packet being fed
 #if PLAT_APPLE
     AudioConverterRef aac; const uint8_t *aac_pkt; UInt32 aac_pkt_n; AudioStreamPacketDescription aac_desc;
-#else
+#elif !defined(_WIN32)
     maac *aac;   // AMediaCodec (android/aac_android.c), opened at the first packet as on the Mac
 #endif
     uint64_t dec_n, dec_ns, dec_max;            // decode timing (on the host thread, per packet)
@@ -148,7 +152,11 @@ static mdec_t *md_of(void **self) { return self ? (mdec_t *)self[1] : NULL; }
 // An EventType pointer that can be signalled: 8-byte aligned and readable (vm_read_overwrite fails instead of faulting)
 static int ev_ok(const void *p) {
     uint64_t w; uintptr_t a = (uintptr_t)p;
+#ifdef _WIN32
+    return a && !(a & 7) && !plat_mem_read(a, &w, sizeof w);
+#else
     return a >= 0x100000000ull && !(a & 7) && !plat_mem_read(a, &w, sizeof w);
+#endif
 }
 // The SDK keeps only the pointer to the client's struct (DecoderImpl::RegisterClientEvents: str x1, [x0, #0xd0]) and reads the entry each time it signals, skipping a null one
 // (SendOutputBufferEventAvailableToClient and the others, subsdk0+0x1feb0 in DRAGON QUEST XI S). That game's movie player registers its struct before it fills it (main+0x39edab0, right after
@@ -241,7 +249,14 @@ static void md_dims(const mdec_t *d, int *w, int *h, int *stride, int *slice) {
 
 // ---------- Host decoding thread ----------
 enum { MDJ_NONE, MDJ_DECODE, MDJ_CLOSE, MDJ_QUIT, MDJ_TAKE };
-static int md_threads(void) { long n = sysconf(_SC_NPROCESSORS_ONLN); return n >= 8 ? 4 : 2; }
+static int md_threads(void) {
+#ifdef _WIN32
+    int n = pthread_num_processors_np();
+#else
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+#endif
+    return n >= 8 ? 4 : 2;
+}
 // I420 → NV12 (stride = width, plane height = height); a smaller picture is padded with black, a larger one cropped
 void md_nv12(const vpx_image_t *im, uint8_t *dst, int w, int h) {
     int cw = (int)im->d_w < w ? (int)im->d_w : w, ch = (int)im->d_h < h ? (int)im->d_h : h;
@@ -494,7 +509,7 @@ static int md_aac(mdec_t *d, const uint8_t *p, int n, int slot) {
     return frames > 0;
 }
 static void md_aac_close(mdec_t *d) { AudioConverterDispose(d->aac); d->aac = NULL; }
-#else
+#elif !defined(_WIN32)
 // one packet → at most one AAC frame of PCM16 in the slot (the size GetOutputBufferSize promised); samples the decoder gave beyond it wait in maac for the next packet
 static int md_aac(mdec_t *d, const uint8_t *p, int n, int slot) {
     if (!d->aac) { if (d->red_vb) return 0; if (!(d->aac = maac_new(&d->rate, &d->ch, d->vhdr[0], d->vhdr_n[0]))) { d->red_vb++; return 0; } }
@@ -510,6 +525,7 @@ static void md_aac_close(mdec_t *d) { maac_free(d->aac); d->aac = NULL; }
 #endif
 // The H.264 decoder, made by Configure (when the stream's parameter sets come with it) or by the first packet; RGBA pictures in the native texture mode either way.
 // Absolum's movies bring csd-0 / csd-1 to Configure, and a decoder made there used to stay NV12: the frames' bytes went into the RGBA texture as they were
+#ifndef _WIN32
 static void md_avc_open(mdec_t *d) { if (!d->avc) { d->avc = mavc_new(); if (d->fmt == MD_FMT_ABGR) mavc_set_rgba(d->avc); } }
 // H.264: decode the packet (if any) and hand out the next picture in presentation order (with jflush every queued one in turn); 1 = a picture is in the slot, its time in jpts_out
 static int md_avc(mdec_t *d, const uint8_t *p, int n, int slot, int take_only) {
@@ -522,7 +538,15 @@ static int md_avc(mdec_t *d, const uint8_t *p, int n, int slot, int take_only) {
     if (got) d->cs_known = mavc_colour(d->avc, &d->cs709, &d->csfull);   // PEANUTS: for nv12-colorspace (md_colorspace): the SPS's colour space
     return got;
 }
-static void md_close(mdec_t *d) { if (d->vpx_on) { vpx_codec_destroy(&d->vpx); d->vpx_on = 0; } if (d->vb) { stb_vorbis_close(d->vb); d->vb = NULL; } if (d->aac) md_aac_close(d); if (d->avc) { mavc_free(d->avc); d->avc = NULL; } }
+#endif
+static void md_close(mdec_t *d) {
+    if (d->vpx_on) { vpx_codec_destroy(&d->vpx); d->vpx_on = 0; }
+    if (d->vb) { stb_vorbis_close(d->vb); d->vb = NULL; }
+#ifndef _WIN32
+    if (d->aac) md_aac_close(d);
+    if (d->avc) { mavc_free(d->avc); d->avc = NULL; }
+#endif
+}
 void dm_host_helper_qos(plat_qos_t q);   // hle_thread.c
 static void *md_worker(void *arg) {
     mdec_t *d = arg;
@@ -535,8 +559,13 @@ static void *md_worker(void *arg) {
         pthread_mutex_unlock(&d->wmu);
         if (job == MDJ_DECODE || job == MDJ_TAKE) {
             uint64_t t0 = now_ns();
-            d->jgot = d->type == MD_TYPE_AVC ? md_avc(d, d->jp, d->jn, d->jslot, job == MDJ_TAKE) : d->type == MD_TYPE_VORBIS ? md_vorbis(d, d->jp, d->jn, d->jslot) :
-                      d->type == MD_TYPE_AAC ? md_aac(d, d->jp, d->jn, d->jslot) : md_vpx(d, d->jp, d->jn, d->jslot);
+            d->jgot =
+#ifndef _WIN32
+                d->type == MD_TYPE_AVC ? md_avc(d, d->jp, d->jn, d->jslot, job == MDJ_TAKE) :
+                d->type == MD_TYPE_AAC ? md_aac(d, d->jp, d->jn, d->jslot) :
+#endif
+                d->type == MD_TYPE_VORBIS ? md_vorbis(d, d->jp, d->jn, d->jslot) :
+                md_vpx(d, d->jp, d->jn, d->jslot);
             uint64_t dt = now_ns() - t0; d->dec_n++; d->dec_ns += dt; if (dt > d->dec_max) d->dec_max = dt;
         }
         else md_close(d);
@@ -659,6 +688,12 @@ HLE_FORCE("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11De
     static void *vt; if (!vt) { uint8_t *t = guest_sym("_ZTVN5movie7DecoderE"); if (!t) die("movie: missing the vtable of movie::Decoder"); vt = t + 0x10; }
     md_syms();
     self[0] = vt; self[1] = NULL;
+#ifdef _WIN32
+    if (type == MD_TYPE_AVC || type == MD_TYPE_AAC) {
+        LOG("[RED] movie: decoder type %d requires a Windows media backend", type);
+        return;
+    }
+#endif
     // Only video (AVC / VP8 / VP9 = 1..3): NV12 output (Engage's Unity, CPU buffers), or RGBA output into the client's NVN texture (mode 2: Metroid Dread's VP9, Monster Hunter Rise's AVC);
     // anything else (audio) keeps a null impl and every method returns the SDK's failure code. VP8 / VP9 use libvpx, AVC uses VideoToolbox (hle_movie_avc.c)
     // Audio: Vorbis to PCM16 (Link's Awakening's movies carry a Vorbis track; without a decoder the SDK's player plays them silent), AAC to PCM16 with AudioToolbox (Monster Hunter Rise)
@@ -749,12 +784,14 @@ HLE_FORCE("_ZN5movie7Decoder9ConfigureEPNS_9MediaDataE", "movie decoder configur
         return 0;
     }
     d->cs_known = 0;   // PEANUTS(upstream-candidate): a new stream declares its own colour space (md_colorspace)
+#ifndef _WIN32
     if (d->type == MD_TYPE_AVC && md) {   // SPS / PPS: csd-0 / csd-1 (Annex B, as Android's MediaCodec takes them) or, from this SDK's MP4 demuxer (Super Mario Odyssey), "avcc" = the avcC box
         md_avc_open(d);
         void *b = NULL;
         for (int k = 0; k < 2; k++) { char key[8]; snprintf(key, sizeof key, "csd-%d", k); if (G.find_buf(md, key, &b) && b && G.data(b) && G.size(b)) mavc_param_sets(d->avc, G.data(b), G.size(b)); }
         if (G.find_buf(md, "avcc", &b) && b && G.data(b) && G.size(b)) mavc_avcc(d->avc, G.data(b), G.size(b));
     }
+#endif
     int w = 0, h = 0; if (md) { G.find_i32(md, "width", &w); G.find_i32(md, "height", &h); }
     dm_host_mutex_lock(&d->mu); if (w > 0 && h > 0 && !d->fmt_sent) { d->w = w; d->h = h; } pthread_mutex_unlock(&d->mu);
     MD_TRACE(d, 0, "Configure: MediaData width %d height %d", w, h);
@@ -779,7 +816,9 @@ HLE_FORCE("_ZN5movie7Decoder5StartEv", "movie decoder start: all inputs empty, n
 static void md_reset(mdec_t *d, int close) {
     dm_host_lock(&d->dmu);   // wait for the packet being decoded
     if (close) md_job(d, MDJ_CLOSE);
+#ifndef _WIN32
     if (d->avc) mavc_drop(d->avc);   // H.264 pictures waiting for their turn belong to the old position
+#endif
     dm_host_mutex_lock(&d->mu);
     // Every input goes back to the free list, as with MediaCodec, but one the client holds may still be sent: Big Brain Academy: Brain vs. Brain's event thread acquires inputs while its
     // control thread flushes to loop an activity preview, and sends them after the flush (SendInputBufferForDecode claims them back). Those are withheld for a while (h_movie_AcqIn)
@@ -923,7 +962,9 @@ static void md_format(mdec_t *d, void *md) {
     // every chroma row was read from the first one (a grey movie with vertical bands). The picture size again, as the SDK's DecoderImpl::GetOutputBufferFormatFromDecoder
     // (SDK 19 subsdk0+0x121f50) also sets it
     G.set_i32(md, "nv12-uv-stride", stride); G.set_i32(md, "nv12-width", w); G.set_i32(md, "nv12-height", h);
+#ifndef _WIN32
     if (!d->cs_known && d->avc) d->cs_known = mavc_colour(d->avc, &d->cs709, &d->csfull);   // PEANUTS(upstream-candidate): an SPS from Configure, before the first picture
+#endif
     int ov = DM_GAME_MOVIE_NV12_COLORSPACE;   // PEANUTS: game.tsv movie_nv12_colorspace
     int cs = ov ? ov : md_colorspace(d); G.set_i32(md, "nv12-colorspace", cs);   // PEANUTS(upstream-candidate): md_colorspace
     if (cs != d->cs_said) { d->cs_said = cs; LOG("[movie] nv12-colorspace %d (%s)", cs, ov ? "from profile movie_nv12_colorspace" : d->cs_known ? "as the stream declares" : "the stream declares none: BT.601 limited"); }   // PEANUTS(upstream-candidate)

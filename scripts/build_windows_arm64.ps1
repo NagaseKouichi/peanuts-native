@@ -39,6 +39,7 @@ if (-not $dxcPath) { throw '[RED] DirectX Shader Compiler not found. Pass -Shade
 $shaders = @(
     @{ Profile = 'cs_6_0'; Entry = 'main'; Source = 'windows/host/selftest_compute.hlsl'; Symbol = 'selftest_compute_dxil' },
     @{ Profile = 'cs_6_0'; Entry = 'bounded_constants'; Source = 'windows/host/selftest_compute.hlsl'; Symbol = 'selftest_bounded_constants_dxil' }
+    @{ Profile = 'cs_6_0'; Entry = 'write_image'; Source = 'windows/host/selftest_compute.hlsl'; Symbol = 'selftest_write_image_dxil' }
     @{ Profile = 'vs_6_0'; Entry = 'vertex_main'; Source = 'windows/host/selftest_graphics.hlsl'; Symbol = 'selftest_vertex_dxil' }
     @{ Profile = 'vs_6_0'; Entry = 'vertex_color'; Source = 'windows/host/selftest_graphics.hlsl'; Symbol = 'selftest_color_dxil' }
     @{ Profile = 'ps_6_0'; Entry = 'feedback_main'; Source = 'windows/host/selftest_graphics.hlsl'; Symbol = 'selftest_feedback_dxil' }
@@ -47,6 +48,8 @@ $shaders = @(
     @{ Profile = 'ps_6_0'; Entry = 'fragment_main'; Source = 'windows/host/sprite_preview.hlsl'; Symbol = 'sprite_fragment_dxil' }
     @{ Profile = 'vs_6_0'; Entry = 'vertex_main'; Source = 'dm/gfx/d3d12/texture_blit.hlsl'; Symbol = 'texture_blit_vertex_dxil' }
     @{ Profile = 'ps_6_0'; Entry = 'fragment_main'; Source = 'dm/gfx/d3d12/texture_blit.hlsl'; Symbol = 'texture_blit_fragment_dxil' }
+    @{ Profile = 'ps_6_0'; Entry = 'fragment_depth'; Source = 'dm/gfx/d3d12/texture_blit.hlsl'; Symbol = 'texture_blit_depth_dxil' }
+    @{ Profile = 'ps_6_0'; Entry = 'fragment_depth_stencil'; Source = 'dm/gfx/d3d12/texture_blit.hlsl'; Symbol = 'texture_blit_depth_stencil_dxil' }
 )
 foreach ($shader in $shaders) {
     $header = Join-Path $output ($shader.Symbol + '.h')
@@ -55,6 +58,8 @@ foreach ($shader in $shaders) {
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }
 $sources = @(
+    (Join-Path $repo 'windows/host/amiibo_platform.cpp')
+    (Join-Path $repo 'windows/host/audio_out.cpp')
     (Join-Path $repo 'windows/host/guest_audio.cpp')
     (Join-Path $repo 'windows/host/wasapi_output.cpp')
     (Join-Path $repo 'windows/host/guest_code.cpp')
@@ -64,6 +69,7 @@ $sources = @(
     (Join-Path $repo 'windows/host/nso_module.cpp')
     (Join-Path $repo 'windows/host/horizon.cpp')
     (Join-Path $repo 'windows/host/hipc.cpp')
+    (Join-Path $repo 'windows/host/movie_platform.cpp')
     (Join-Path $repo 'windows/host/hid_input.cpp')
     (Join-Path $repo 'windows/host/raw_gamepads.cpp')
     (Join-Path $repo 'windows/host/launcher_input.cpp')
@@ -98,7 +104,27 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $swizzleObject = Join-Path $output 'nvn_deswizzle.obj'
 & $compilerCommand.Source '--target=aarch64-w64-mingw32' -x c -std=c11 -O2 -Wall -Wextra -Werror -c (Join-Path $repo 'dm/gfx/tex/nvn_deswizzle.c') -o $swizzleObject
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-& $compilerCommand.Source @flags @sources $layoutObject $swizzleObject '-Wl,--disable-high-entropy-va' -ld3d12 -ldxgi -luser32 -lbcrypt -o $exe
+$vpx = Join-Path $repo 'dm/third_party/libvpx'
+$movieObjects = (New-Item -ItemType Directory -Force -Path (Join-Path $output 'movie-objects')).FullName
+$movieSources = @(Get-ChildItem -LiteralPath $vpx -Filter '*.c' -File -Recurse | Sort-Object FullName | ForEach-Object FullName)
+$movieSources += Join-Path $repo 'dm/host/hle_movie.c'
+$movieSources += Join-Path $repo 'dm/peanuts/peanuts_amiibo.c'
+Push-Location -LiteralPath $movieObjects
+try {
+    & $compilerCommand.Source '--target=aarch64-w64-mingw32' -x c -std=gnu11 -O2 -D_WIN32_WINNT=0x0A00 `
+        -I (Join-Path $repo 'windows/host') `
+        -I $vpx -I (Join-Path $vpx 'config') -I (Join-Path $repo 'dm/third_party/stb_vorbis') -c @movieSources
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+} finally {
+    Pop-Location
+}
+$movieCompiled = $movieSources | ForEach-Object {
+    Join-Path $movieObjects ([IO.Path]::GetFileNameWithoutExtension($_) + '.o')
+}
+Copy-Item -LiteralPath (Join-Path $vpx 'LICENSE') -Destination (Join-Path $output 'libvpx-LICENSE.txt')
+Copy-Item -LiteralPath (Join-Path $vpx 'PATENTS') -Destination (Join-Path $output 'libvpx-PATENTS.txt')
+Copy-Item -LiteralPath (Join-Path $repo 'dm/third_party/stb_vorbis/LICENSE') -Destination (Join-Path $output 'stb_vorbis-LICENSE.txt')
+& $compilerCommand.Source @flags @sources $layoutObject $swizzleObject @movieCompiled '-Wl,--disable-high-entropy-va' -ld3d12 -ldxgi -luser32 -lbcrypt -lwinpthread -lwinmm -o $exe
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 Write-Output $exe
 if ($Run) {

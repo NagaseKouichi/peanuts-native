@@ -26,6 +26,13 @@ The audio renderer (`dm/host/hle_audren.c`), AudioOut, audio devices and codecs.
 - **Fix:** start a worker through the SDK's thread API and pace the renderer from the Windows performance counter. Use the SDK update mutex while generating its command list. The SDK runs the DSP commands, and the Windows host reads the bounded SDK 21 device sink and queues stereo PCM to the default Windows output. The host joins the worker before closing the renderer.
 - **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
 
+### SDK 20 Span commands keep the audio header magic on Windows
+
+- **Symptom:** The SDK's CPU renderer succeeds and Windows opens a WASAPI stream, but the game remains silent and the Windows trace counts zero decoded blocks.
+- **Cause:** The command generator's Span ABI and the DSP command bytes change in different SDK generations. SDK 20 returns a Span and uses the 0x148-byte, magic-tagged DeviceSink with ID 0x14. SDK 21 uses the same generator ABI with a compact 0x140-byte sink. The Windows host selected the compact layout whenever it used the Span generator.
+- **Fix:** Detect the command header from the stream and use its size, enable bit and channel offsets. Keep the sink ID selection independent of the header so the SDK 16 raw generator still uses ID 0x13.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
+
 ### Running the SDK's own renderer on the CPU
 
 Check whether the SDK carries the renderer: list the `sdk` module's exports for `nn::audio::server::` and `nn::audio::dsp::CommandListProcessor`. If they are there ([Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md), SDK 16), do not write a mixer:
@@ -333,6 +340,14 @@ On Windows, `guest_audio.cpp` selects the raw-buffer or span command-generation 
 - **Cause:** SDK 22 calls **`nn::audio::OpenAudioOut(AudioOut*, const char*, const AudioOutParameter&)`** (`sdk+0x1f7914`, `nn::audio::OpenAudioOut(AudioOut*, const char*, const AudioOutParameter&)`'s failure path) — the overload without the `SystemEvent` the host implemented (`_ZN2nn5audio12OpenAudioOutEPNS0_8AudioOutEPKcRKNS0_17AudioOutParameterEPNS_2os11SystemEventE`). With no hook the SDK's own IPC path ran and the audout service is not there.
 - **Fix:** `hle_audio.c` gained the 4-argument hook, which opens through the same `au_open_at` and leaves the release event NULL (`au_open_at(g, NULL, name, param, __builtin_return_address(0))`), so the output polls its released buffers. The log then reads `OpenAudioOut … , no release event (the game polls)`.
 - **Found on:** [Well Dweller](../../dm/games/0100217023F6C000/README.md) (SDK 22.2.0); the game's first `AudioOut` is the "DeviceOut" form, the second its 48 kHz music output.
+
+### Direct PCM output on Windows
+
+- **Symptom:** an SDK `OpenDefaultAudioOut` call requires an audio service separate from the game's audio renderer on Windows.
+- **Cause:** the Android host takes over both `AudioOut` and the audio renderer. Windows supported the CPU renderer, but the game still carries a direct PCM path.
+- **Fix:** route the direct PCM SDK opens, appends, releases and playback controls through a Windows waveform output stream. The host copies each accepted PCM buffer, preserves its guest token, and signals the SDK event when Windows returns it. The Windows path supports PCM16 mono, stereo and 5.1 layouts. [Waveform audio buffer completion](https://learn.microsoft.com/en-us/windows/win32/multimedia/wom-done).
+- **Check:** `DM_WINDOWS_TEST_AUDIO=1` with ARM64 `--self-test` plays a silent stereo test buffer on the Windows endpoint and checks queue limits, release notification, stop, restart and flush.
+- **Found on:** the `OpenDefaultAudioOut` call at `main+0x1893b00` in [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game). The tested game scenes used the CPU renderer. The direct PCM check uses a separate synthetic stream.
 
 ### SDK 21's OutputStream on a virtual output device
 

@@ -18,7 +18,11 @@
 // eraser and the restorer as done with nothing to change (every game has an area of its own here).
 // The app reads nxhost_peanuts_amiibo_status: whether amiibo is on for this game, whether the game is searching, since when, which search it is, and what lies
 // on the stand.
+#ifdef _WIN32
+#include "amiibo_platform.h"
+#else
 #include "../host/hle.h"
+#endif
 #include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -29,11 +33,13 @@
 
 // ---------- the switch: the table the loader asks first ----------
 // As hle.h's HLE_FORCE, into the section pnamiibo instead of swforce, so the two tables can hold the same names (the loader dies on a duplicate in one table)
+#ifndef _WIN32
 #define PN_FORCE(mangled, why, ret, cname, ...)                                                    \
     static ret cname(__VA_ARGS__);                                                                \
     PLAT_TABLE(pnamiibo) static const hle_force_ent pn_amiibo_##cname = {mangled, (void *)cname, why}; \
     static ret cname(__VA_ARGS__)
 extern const hle_force_ent __start_pnamiibo[] __attribute__((weak, visibility("hidden"))), __stop_pnamiibo[] __attribute__((weak, visibility("hidden")));
+#endif
 // PN_AMIIBO=1 in the game's environment, read once by the loader's first lookup: main.c has set the game's environment by then, and the modules are
 // resolved before any game code runs. -1 until then: the app's calls can come earlier (its screen starts before the host's main), and they must not
 // decide it, or the game would keep the answer of an environment that was not set yet
@@ -47,8 +53,15 @@ void *peanuts_amiibo_force(const char *name) {
         if (atomic_exchange(&g_enabled, on) < 0) LOG("amiibo: %s for this game (PN_AMIIBO)", on ? "on, Peanuts' stand takes nfc and nfp" : "off, hle_sdk16.c's nfc and nfp");
     }
     if (name[0] != '_' || strncmp(name, "_ZN2nn3nf", 9) || !enabled()) return NULL;   // nn::nfc and nn::nfp only: every other name goes by at once
+#ifdef _WIN32
+    size_t count;
+    const amiibo_import *imports = windows_amiibo_imports(&count);
+    for (size_t i = 0; i < count; ++i)
+        if (!strcmp(imports[i].name, name)) return (void *)imports[i].address;
+#else
     for (const hle_force_ent *e = __start_pnamiibo; e && e < __stop_pnamiibo; e++)
         if (!strcmp(e->name, name)) return e->fn;
+#endif
     return NULL;
 }
 
@@ -161,6 +174,9 @@ static void queue_write(int idx) {   // under g_mu: the area idx of the tag on t
     pthread_cond_signal(&g_cv);
 }
 static int put(const char *dir, const char *name, const void *data, size_t n) {
+#ifdef _WIN32
+    return windows_write_amiibo_file(dir, name, data, n);
+#else
     char path[600], tmp[620];
     snprintf(path, sizeof path, "%s/%s", dir, name); snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "wb");
@@ -168,6 +184,7 @@ static int put(const char *dir, const char *name, const void *data, size_t n) {
     int ok = fwrite(data, 1, n, f) == n; ok &= fclose(f) == 0;
     if (ok && rename(tmp, path) == 0) return 1;
     LOG("[RED] amiibo: %s not written: %s", path, strerror(errno)); remove(tmp); return 0;
+#endif
 }
 static void do_write(const write_t *w) {
     char name[64], text[96];
@@ -434,6 +451,9 @@ PN_FORCE("_ZN2nn3nfp8FinalizeEv", "amiibo library finalize: the stand is cleared
     pthread_cond_broadcast(&g_lib_cv);
     pthread_mutex_unlock(&g_mu);
     (void)deact;   // the game's events go with the library
+#ifdef _WIN32
+    windows_release_amiibo_events();
+#endif
 }
 PN_FORCE("_ZN2nn3nfp5FlushERKNS0_12DeviceHandleE", "write the open area back (the app's folder for the amiibo)", Result, h_nfp_Flush, const NfpDeviceHandle *h) {
     (void)h; ensure();

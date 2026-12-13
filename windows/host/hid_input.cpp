@@ -18,6 +18,7 @@ namespace {
 // Horizon's ten Npad slots start at 0x9a00. Each slot starts with the style
 // and color information followed by a ring for every controller style.
 constexpr size_t npad_start = 0x9a00, slot_stride = 0x5000;
+constexpr size_t npad_condition = 0x3e200;
 constexpr size_t full_key_ring = 0x28, handheld_ring = 0x378, common_ring = 0x1408;
 constexpr size_t device_type_offset = 0x4188;
 constexpr uint32_t full_key_style = 1, handheld_style = 2, handheld_id = 0x20;
@@ -171,6 +172,7 @@ struct HidInput::State {
     SetControllerVibration set_vibration = nullptr;
     HANDLE timer = nullptr;
     uint32_t supported_styles = 0;
+    uint32_t joy_hold_type = 0;
     uint32_t supported_slots = (1u << npad_count) - 1;
     std::array<uint32_t, npad_count> published_styles{};
     std::array<HANDLE, npad_count> style_events{};
@@ -184,6 +186,7 @@ struct HidInput::State {
         XINPUT_GAMEPAD controls{};
         std::array<Vibration, 2> motors{silent, silent};
         bool connected = false;
+        bool awaiting_reconnect = false;
     };
     std::array<Controller, controller_count> controllers{};
 
@@ -200,6 +203,14 @@ struct HidInput::State {
         for (HANDLE event : style_events)
             if (event) CloseHandle(event);
         if (xinput) FreeLibrary(xinput);
+    }
+
+    void publish_condition(std::byte *page) const noexcept
+    {
+        // The SDK reads the hold orientation directly from NpadCondition.
+        auto *condition = page + npad_condition;
+        std::atomic_ref(*reinterpret_cast<uint32_t *>(condition + 8)).store(joy_hold_type, std::memory_order_release);
+        std::atomic_ref(*reinterpret_cast<uint8_t *>(condition + 12)).store(active, std::memory_order_release);
     }
 
     void stop_vibration(DWORD index) noexcept
@@ -229,41 +240,52 @@ struct HidInput::State {
         self.publish_sample();
     }
 
+    bool handheld_active() const noexcept
+    {
+        return active && !docked && (supported_slots & (1u << handheld_slot)) &&
+               (supported_styles & handheld_style);
+    }
+
+    bool eligible(size_t slot, bool handheld) const noexcept
+    {
+        if (slot == handheld_slot) return handheld;
+        return active && (slot != 0 || !handheld) && (supported_slots & (1u << slot)) &&
+               (supported_styles & full_key_style);
+    }
+
     void publish_sample() noexcept
     {
-        const bool use_handheld = active && !docked && (supported_slots & (1u << handheld_slot)) &&
-                                  (supported_styles & handheld_style);
+        const bool use_handheld = handheld_active();
         const auto primary = use_handheld ? handheld_slot : 0;
         const auto previous = devices;
         unsigned assigned = 0;
+        const auto sample_controller = [](Controller &controller, bool connected, const XINPUT_GAMEPAD &sample) {
+            if (!connected || (sample.wButtons & ~controller.controls.wButtons))
+                controller.awaiting_reconnect = false;
+            controller.connected = connected;
+            controller.controls = sample;
+        };
         for (DWORD index = 0; index < XUSER_MAX_COUNT; ++index) {
             XINPUT_STATE sample{};
-            auto &controller = controllers[index];
-            controller.connected = active && poll && poll(index, &sample) == ERROR_SUCCESS;
-            controller.controls = sample.Gamepad;
+            const bool connected = active && poll && poll(index, &sample) == ERROR_SUCCESS;
+            sample_controller(controllers[index], connected, sample.Gamepad);
         }
         const auto raw = active ? windows_raw_gamepads_snapshot() : RawGamepads{};
         for (size_t i = 0; i < raw.size(); ++i) {
-            auto &controller = controllers[XUSER_MAX_COUNT + i];
-            controller.controls = raw[i].controls;
-            controller.connected = raw[i].connected;
+            sample_controller(controllers[XUSER_MAX_COUNT + i], raw[i].connected, raw[i].controls);
         }
-        const auto eligible = [&](size_t slot) {
-            if (slot == handheld_slot) return use_handheld;
-            return active && (slot != 0 || !use_handheld) && (supported_slots & (1u << slot)) &&
-                   (supported_styles & full_key_style);
-        };
         // Keep existing assignments on hot-plug. Fill new slots in player
         // order even if Windows gives the first controller a nonzero index.
         for (size_t slot = 0; slot < devices.size(); ++slot) {
             auto &index = devices[slot];
-            if (!eligible(slot) || index == no_controller || !controllers[index].connected) index = no_controller;
+            if (!eligible(slot, use_handheld) || index == no_controller || !controllers[index].connected) index = no_controller;
             else assigned |= 1u << index;
         }
         const auto assign = [&](size_t slot) {
-            if (!eligible(slot) || devices[slot] != no_controller) return;
+            if (!eligible(slot, use_handheld) || devices[slot] != no_controller) return;
             for (DWORD index = 0; index < controllers.size(); ++index) {
-                if (!controllers[index].connected || (assigned & (1u << index))) continue;
+                if (!controllers[index].connected || controllers[index].awaiting_reconnect ||
+                    (assigned & (1u << index))) continue;
                 devices[slot] = index;
                 assigned |= 1u << index;
                 break;
@@ -276,7 +298,7 @@ struct HidInput::State {
 
         const auto keys = keyboard_buttons.load(std::memory_order_acquire);
         for (size_t slot = 0; slot < devices.size(); ++slot) {
-            const bool connected = eligible(slot) && (slot == primary || devices[slot] != no_controller);
+            const bool connected = eligible(slot, use_handheld) && (slot == primary || devices[slot] != no_controller);
             const auto style = connected ? (slot == handheld_slot ? handheld_style : full_key_style) : 0;
             publish_slot(slot, style, slot == primary ? keys : 0);
         }
@@ -388,6 +410,7 @@ bool HidInput::map(std::byte *page) noexcept
         }
     }
     *slot = page;
+    state_->publish_condition(page);
     state_->publish_sample();
     return true;
 }
@@ -402,6 +425,8 @@ void HidInput::activate(bool enabled) noexcept
 {
     const std::lock_guard lock(state_->lock);
     state_->active = enabled;
+    for (auto *page : state_->pages)
+        if (page) state_->publish_condition(page);
     state_->publish_sample();
 }
 
@@ -425,6 +450,20 @@ uint32_t HidInput::styles() const noexcept
     return state_->supported_styles;
 }
 
+void HidInput::set_joy_hold_type(uint32_t type) noexcept
+{
+    const std::lock_guard lock(state_->lock);
+    state_->joy_hold_type = type;
+    for (auto *page : state_->pages)
+        if (page) state_->publish_condition(page);
+}
+
+uint32_t HidInput::joy_hold_type() const noexcept
+{
+    const std::lock_guard lock(state_->lock);
+    return state_->joy_hold_type;
+}
+
 void HidInput::set_ids(std::span<const uint32_t> ids) noexcept
 {
     const std::lock_guard lock(state_->lock);
@@ -436,6 +475,40 @@ void HidInput::set_ids(std::span<const uint32_t> ids) noexcept
     state_->publish_sample();
 }
 
+bool HidInput::disconnect(uint32_t id) noexcept
+{
+    const auto slot = npad_slot(id);
+    if (slot >= npad_count) return false;
+    // The console's attached Joy-Con stay connected on the Handheld npad.
+    if (slot == handheld_slot) return true;
+    const std::lock_guard lock(state_->lock);
+    auto &index = state_->devices[slot];
+    if (index != no_controller) {
+        state_->controllers[index].awaiting_reconnect = true;
+        state_->stop_vibration(index);
+        index = no_controller;
+        state_->publish_sample();
+    }
+    return true;
+}
+
+bool HidInput::swap_assignments(uint32_t first, uint32_t second) noexcept
+{
+    const auto a = npad_slot(first), b = npad_slot(second);
+    if (a >= npad_count || b >= npad_count) return false;
+    const std::lock_guard lock(state_->lock);
+    if (a == b) return true;
+    const bool handheld = state_->handheld_active();
+    if (!state_->eligible(a, handheld) || !state_->eligible(b, handheld)) return false;
+    if (state_->devices[a] != state_->devices[b]) {
+        std::swap(state_->devices[a], state_->devices[b]);
+        state_->publish_sample();
+        if (state_->style_events[a]) SetEvent(state_->style_events[a]);
+        if (state_->style_events[b]) SetEvent(state_->style_events[b]);
+    }
+    return true;
+}
+
 HANDLE HidInput::style_event(uint32_t id) noexcept
 {
     const auto slot = npad_slot(id);
@@ -444,6 +517,28 @@ HANDLE HidInput::style_event(uint32_t id) noexcept
     auto &event = state_->style_events[slot];
     if (!event) event = CreateEventW(nullptr, TRUE, state_->published_styles[slot] != 0, nullptr);
     return event;
+}
+
+uint32_t HidInput::controller_support(int minimum, int maximum, bool single,
+                                      uint32_t &count, uint32_t &selected) const noexcept
+{
+    constexpr uint32_t canceled = 202u | 3101u << 9;
+    const std::lock_guard lock(state_->lock);
+    maximum = single ? 1 : std::clamp(maximum, 1, static_cast<int>(handheld_slot));
+    minimum = std::clamp(minimum, 1, maximum);
+    const auto &styles = state_->published_styles;
+    const auto available = std::ranges::count_if(styles, [](uint32_t style) { return style != 0; });
+    count = 0;
+    selected = UINT32_MAX;
+    if (available < minimum) return canceled;
+
+    count = static_cast<uint32_t>(std::min<ptrdiff_t>(available, maximum));
+    if (styles[handheld_slot]) selected = handheld_id;
+    else {
+        const auto first = std::ranges::find_if(styles, [](uint32_t style) { return style != 0; });
+        selected = static_cast<uint32_t>(first - styles.begin());
+    }
+    return 0;
 }
 
 bool HidInput::has_vibration(uint32_t id) const noexcept

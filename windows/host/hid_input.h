@@ -27,7 +27,13 @@ public:
     void set_docked(bool docked) noexcept;
     void set_styles(uint32_t styles) noexcept;
     uint32_t styles() const noexcept;
+    void set_joy_hold_type(uint32_t type) noexcept;
+    uint32_t joy_hold_type() const noexcept;
     void set_ids(std::span<const uint32_t> ids) noexcept;
+    bool disconnect(uint32_t id) noexcept;
+    bool swap_assignments(uint32_t first, uint32_t second) noexcept;
+    uint32_t controller_support(int minimum, int maximum, bool single,
+                                uint32_t &count, uint32_t &selected) const noexcept;
     HANDLE style_event(uint32_t id) noexcept;
     using Vibration = std::array<float, 4>;
     bool has_vibration(uint32_t id) const noexcept;

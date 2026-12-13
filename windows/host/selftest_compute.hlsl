@@ -25,3 +25,11 @@ void bounded_constants(uint3 thread : SV_DispatchThreadID)
     uint red = (uint)round(image.Load(int4(0, 0, 0, 0)).r * 255.);
     data.Store(4 * thread.x, source[16 * thread.x].x + witness.x + red);
 }
+
+RWTexture2D<float4> output_image : register(u4);
+
+[numthreads(1, 1, 1)]
+void write_image()
+{
+    output_image[uint2(1, 0)] = float4(0, 1, 0, 1);
+}

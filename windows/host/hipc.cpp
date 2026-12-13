@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <bcrypt.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -12,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -21,6 +23,7 @@ constexpr uint32_t sfci = 0x49434653, sfco = 0x4f434653, special = 1u << 31;
 // Match the default local user in dm/host/hle_account.c.
 constexpr std::array<uint64_t, 2> local_user{0x78626c0000000001, 0x53574e4154495645};
 constexpr char utc_location[0x24] = "Etc/UTC";
+std::array<std::atomic<uint32_t>, 2> performance_configurations{0x10000u, 0x10001u};
 struct UtcCalendar {
     uint16_t year;
     uint8_t month, day, hour, minute, second, padding;
@@ -38,6 +41,16 @@ struct LaunchUser {
 };
 static_assert(sizeof(LaunchUser) == 0x88);
 constexpr LaunchUser launch_user;
+
+struct FindHandle {
+    HANDLE value;
+    ~FindHandle() { if (value != INVALID_HANDLE_VALUE) FindClose(value); }
+};
+
+struct FileHandle {
+    HANDLE value;
+    ~FileHandle() { if (value != INVALID_HANDLE_VALUE) CloseHandle(value); }
+};
 
 uint32_t list_local_users(int32_t *count, void *users, int capacity) noexcept
 {
@@ -153,7 +166,242 @@ uint32_t save_path(const std::wstring &root, std::string_view path, std::wstring
     return 0;
 }
 
+enum class DirectoryRemoval { contents, tree, child };
+
+uint32_t remove_save_directory(const std::wstring &path, DirectoryRemoval mode)
+{
+    // Hold each directory open without delete sharing during traversal. Open
+    // reparse points themselves so a junction can never redirect the walk.
+    const bool remove_entry = mode != DirectoryRemoval::contents;
+    FileHandle entry{CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES | (remove_entry ? DELETE : 0),
+                        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
+    if (entry.value == INVALID_HANDLE_VALUE) return save_error(GetLastError());
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(entry.value, &info)) return save_error(GetLastError());
+    const bool directory = info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
+    const bool reparse = info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT;
+    if (mode != DirectoryRemoval::child && (!directory || reparse)) return 0x202;
+    if (directory && !reparse) {
+        WIN32_FIND_DATAW child{};
+        FindHandle search{FindFirstFileW((path + L"\\*").c_str(), &child)};
+        if (search.value == INVALID_HANDLE_VALUE && GetLastError() != ERROR_FILE_NOT_FOUND)
+            return save_error(GetLastError());
+        if (search.value != INVALID_HANDLE_VALUE) {
+            do {
+                const std::wstring_view name(child.cFileName);
+                if (name == L"." || name == L"..") continue;
+                if (const auto result = remove_save_directory(path + L"\\" + child.cFileName, DirectoryRemoval::child))
+                    return result;
+            } while (FindNextFileW(search.value, &child));
+            if (GetLastError() != ERROR_NO_MORE_FILES) return save_error(GetLastError());
+        }
+    }
+    if (!remove_entry) return 0;
+    FILE_DISPOSITION_INFO disposition{TRUE};
+    return SetFileInformationByHandle(entry.value, FileDispositionInfo, &disposition, sizeof(disposition))
+        ? 0 : save_error(GetLastError());
+}
+
+uint32_t copy_save_tree(const std::wstring &from, const std::wstring &to, std::span<std::byte> buffer)
+{
+    FileHandle source{CreateFileW(from.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                  nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr)};
+    if (source.value == INVALID_HANDLE_VALUE) return save_error(GetLastError());
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(source.value, &info)) return save_error(GetLastError());
+    if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) return 0x2ee02;
+    if (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+        if (!CreateDirectoryW(to.c_str(), nullptr)) return save_error(GetLastError());
+        WIN32_FIND_DATAW child{};
+        FindHandle search{FindFirstFileW((from + L"\\*").c_str(), &child)};
+        if (search.value == INVALID_HANDLE_VALUE) {
+            const auto error = GetLastError();
+            return error == ERROR_FILE_NOT_FOUND ? 0 : save_error(error);
+        }
+        do {
+            const std::wstring_view name(child.cFileName);
+            if (name == L"." || name == L"..") continue;
+            const auto suffix = std::wstring(L"\\") + child.cFileName;
+            if (const auto result = copy_save_tree(from + suffix, to + suffix, buffer)) return result;
+        } while (FindNextFileW(search.value, &child));
+        const auto error = GetLastError();
+        return error == ERROR_NO_MORE_FILES ? 0 : save_error(error);
+    }
+
+    FileHandle destination{CreateFileW(to.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                       FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr)};
+    if (destination.value == INVALID_HANDLE_VALUE) return save_error(GetLastError());
+    for (;;) {
+        DWORD bytes = 0, written = 0;
+        if (!ReadFile(source.value, buffer.data(), static_cast<DWORD>(buffer.size()), &bytes, nullptr))
+            return save_error(GetLastError());
+        if (!bytes) break;
+        if (!WriteFile(destination.value, buffer.data(), bytes, &written, nullptr)) return save_error(GetLastError());
+        if (written != bytes) return 0x2ee02;
+    }
+    if (!SetFileTime(destination.value, &info.ftCreationTime, &info.ftLastAccessTime, &info.ftLastWriteTime) ||
+        !FlushFileBuffers(destination.value)) return save_error(GetLastError());
+    return 0;
+}
+
 } // namespace
+
+void windows_apm_set_configuration(uint32_t mode, uint32_t configuration) noexcept
+{
+    if (mode < performance_configurations.size()) performance_configurations[mode].store(configuration);
+}
+
+uint32_t windows_apm_get_configuration(uint32_t mode) noexcept
+{
+    return mode < performance_configurations.size() ? performance_configurations[mode].load() : 0;
+}
+
+struct HorizonIpc::SaveDirectory {
+    struct Entry {
+        char name[0x301]{};
+        uint8_t attributes = 0;
+        uint8_t reserved[2]{};
+        uint32_t type = 0;
+        uint64_t size = 0;
+    };
+    static_assert(offsetof(Entry, type) == 0x304 && sizeof(Entry) == 0x310);
+    static constexpr uint32_t directories = 1, files = 2, omit_size = 1u << 31;
+    std::vector<Entry> entries;
+    size_t position = 0;
+
+    uint32_t open(const std::wstring &path, uint32_t mode)
+    {
+        WIN32_FIND_DATAW data{};
+        FindHandle search{FindFirstFileW((path + L"\\*").c_str(), &data)};
+        if (search.value == INVALID_HANDLE_VALUE) {
+            const auto error = GetLastError();
+            return error == ERROR_FILE_NOT_FOUND ? 0 : save_error(error);
+        }
+        do {
+            const std::wstring_view name(data.cFileName);
+            if (name == L"." || name == L".." || (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+            const bool directory = data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
+            if (!(mode & (directory ? directories : files))) continue;
+            Entry entry;
+            if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, data.cFileName, -1,
+                                     entry.name, sizeof(entry.name), nullptr, nullptr)) return 0x2ee02;
+            entry.type = directory ? 0 : 1;
+            if (!directory && !(mode & omit_size))
+                entry.size = (uint64_t{data.nFileSizeHigh} << 32) | data.nFileSizeLow;
+            entries.push_back(entry);
+        } while (FindNextFileW(search.value, &data));
+        const auto error = GetLastError();
+        return error == ERROR_NO_MORE_FILES ? 0 : save_error(error);
+    }
+};
+
+struct HorizonIpc::SaveTransaction {
+    const std::wstring committed, work, staged, backup;
+    FileHandle lock{INVALID_HANDLE_VALUE};
+    bool mounted = false;
+    uint32_t write_error = 0;
+
+    explicit SaveTransaction(const std::wstring &path)
+        : committed(path), work(path + L".nx-work"), staged(path + L".nx-new"), backup(path + L".nx-old") {}
+
+    static uint32_t inspect(const std::wstring &path, bool &exists)
+    {
+        const auto attributes = GetFileAttributesW(path.c_str());
+        exists = attributes != INVALID_FILE_ATTRIBUTES;
+        if (!exists) {
+            const auto error = GetLastError();
+            return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? 0 : save_error(error);
+        }
+        if (!(attributes & FILE_ATTRIBUTE_DIRECTORY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return 0x2ee02;
+        return 0;
+    }
+
+    static uint32_t discard(const std::wstring &path)
+    {
+        bool exists;
+        if (const auto result = inspect(path, exists)) return result;
+        return exists ? remove_save_directory(path, DirectoryRemoval::tree) : 0;
+    }
+
+    uint32_t recover()
+    {
+        bool current, previous, staging;
+        if (const auto result = inspect(committed, current)) return result;
+        if (const auto result = inspect(backup, previous)) return result;
+        if (const auto result = inspect(staged, staging)) return result;
+        if (previous && staging && current) {
+            // Older launchers may create the missing mount directory before
+            // the host starts. While staging still exists it was never
+            // published. Remove only the empty placeholder.
+            if (!RemoveDirectoryW(committed.c_str())) return save_error(GetLastError());
+            current = false;
+        }
+        // A stopped publication always has one complete committed version.
+        // If the original name is absent, put the preceding commit back.
+        if (previous && !current &&
+            !MoveFileExW(backup.c_str(), committed.c_str(), MOVEFILE_WRITE_THROUGH)) return save_error(GetLastError());
+        if (previous && current) {
+            if (const auto result = discard(backup)) return result;
+        }
+        return staging ? discard(staged) : 0;
+    }
+
+    uint32_t acquire()
+    {
+        if (lock.value == INVALID_HANDLE_VALUE) {
+            FileHandle handle{CreateFileW((committed + L".nx-lock").c_str(), GENERIC_READ | GENERIC_WRITE,
+                                          0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_HIDDEN |
+                                          FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
+            if (handle.value == INVALID_HANDLE_VALUE) return save_error(GetLastError());
+            BY_HANDLE_FILE_INFORMATION info{};
+            if (!GetFileInformationByHandle(handle.value, &info) ||
+                (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) return 0x2ee02;
+            std::swap(lock.value, handle.value);
+        }
+        return recover();
+    }
+
+    uint32_t ensure()
+    {
+        if (const auto result = acquire()) return result;
+        if (directory_is_local(committed)) return 0;
+        return CreateDirectoryW(committed.c_str(), nullptr) ? 0 : save_error(GetLastError());
+    }
+
+    uint32_t mount()
+    {
+        if (mounted) return 0;
+        if (const auto result = acquire()) return result;
+        if (const auto result = discard(work)) return result;
+        if (const auto result = clone(committed, work)) return result;
+        mounted = true;
+        return 0;
+    }
+
+    static uint32_t clone(const std::wstring &from, const std::wstring &to)
+    {
+        const auto buffer = std::make_unique<std::array<std::byte, 65536>>();
+        return copy_save_tree(from, to, *buffer);
+    }
+
+    uint32_t commit()
+    {
+        if (write_error) return write_error;
+        if (const auto result = recover()) return result;
+        if (const auto result = clone(work, staged)) return result;
+        if (!MoveFileExW(committed.c_str(), backup.c_str(), MOVEFILE_WRITE_THROUGH)) return save_error(GetLastError());
+        if (!MoveFileExW(staged.c_str(), committed.c_str(), MOVEFILE_WRITE_THROUGH)) {
+            const auto error = GetLastError();
+            MoveFileExW(backup.c_str(), committed.c_str(), MOVEFILE_WRITE_THROUGH);
+            return save_error(error);
+        }
+        // Publication is complete. Recovery can remove the previous version if
+        // its directory is temporarily in use.
+        discard(backup);
+        return 0;
+    }
+};
 
 std::span<const HostImport> windows_account_imports() noexcept
 {
@@ -198,8 +446,8 @@ HorizonIpc::HorizonIpc() : language_(system_language())
     auto save_root = environment_path(L"DM_HORIZON_SAVE");
     if (!save_root.empty()) {
         if (!directory_is_local(save_root)) throw std::runtime_error("DM_HORIZON_SAVE must name a local directory");
-        account_save_path_ = save_root + L"\\account";
-        device_save_path_ = save_root + L"\\device";
+        account_save_ = std::make_unique<SaveTransaction>(save_root + L"\\account");
+        device_save_ = std::make_unique<SaveTransaction>(save_root + L"\\device");
     }
     if (const auto path = environment_path(L"DM_HORIZON_ROMFS"); !path.empty()) romfs_.open(path.c_str());
     if (const auto title = environment_path(L"DM_GAME"); title.size() == 16 &&
@@ -407,10 +655,10 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
     const uint32_t descriptors = m[0] >> 16;
     const bool input_buffer = !tipc && (descriptors == 0x10 || descriptors == 0x11);
     const bool output_buffer = !tipc && descriptors == 0x100;
-    const bool input_path = !tipc && descriptors == 1;
-    const bool input_pointer_pair = !tipc && descriptors == 2 && session->service == Service::hid;
+    const bool input_path = !tipc && (descriptors == 1 || descriptors == 2);
+    const bool input_pointer_pair = input_path && descriptors == 2;
     const uint32_t receive_mode = (m[1] >> 10) & 15;
-    if ((descriptors && !input_buffer && !output_buffer && !input_path && !input_pointer_pair) ||
+    if ((descriptors && !input_buffer && !output_buffer && !input_path) ||
         (m[1] & ~(special | 0x3fff)) ||
         (receive_mode && (!output_buffer || receive_mode != 3)) ||
         (!tipc && !control && type != 4 && type != 6))
@@ -427,15 +675,16 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
     const auto descriptor = data;
     if (input_buffer || output_buffer) data += 3; // One map-alias descriptor.
     if (input_path || descriptors == 0x11) data += 2; // One input pointer descriptor.
-    if (input_pointer_pair) data += 4;
+    if (input_pointer_pair) data += 2;
     const auto end = data + (m[1] & 0x3ff);
     auto cm = (data + 3) & ~size_t{3};
     if (end > m.size()) return invalid_handle;
     // AutoSelect emits an unused receive-list entry when the server's pointer
     // buffer is zero and the real output uses the map-alias descriptor.
     if (receive_mode && (end + 2 > m.size() || m[end] || m[end + 1])) return unsupported;
-    auto service = session->service;
+    auto *service_slot = &session->service;
     auto *save_file = &session->file;
+    auto *save_directory = &session->directory;
     auto storage = session->storage;
     if (domain) {
         if (cm + 4 > end) return invalid_handle;
@@ -444,12 +693,14 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
         auto &objects = session->domain->objects;
         if (!object || object > objects.size()) return invalid_handle;
         save_file = &session->domain->files[object - 1];
+        save_directory = &session->domain->directories[object - 1];
         storage = session->domain->storage[object - 1];
-        service = objects[object - 1];
-        if (service == Service::unused) return invalid_handle;
+        service_slot = &objects[object - 1];
+        if (*service_slot == Service::unused) return invalid_handle;
         if (request == 2) { // Close a domain object.
             if (save_file->handle) CloseHandle(save_file->handle);
             *save_file = {};
+            save_directory->reset();
             session->domain->storage[object - 1] = nullptr;
             objects[object - 1] = Service::unused;
             std::ranges::fill(m, 0);
@@ -458,14 +709,16 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
         if (request != 1 || (m[cm] & 0xff00)) return unsupported;
         cm += 4;
     }
+    const auto service = *service_slot;
     const bool account_save = service == Service::account_save || service == Service::account_save_readonly;
     const bool device_save = service == Service::device_save || service == Service::device_save_readonly;
     const bool read_only_save = service == Service::account_save_readonly || service == Service::device_save_readonly;
+    auto *transaction = account_save ? account_save_.get() : device_save ? device_save_.get() : nullptr;
     if (input_buffer && service != Service::logger && service != Service::audio_device && service != Service::save_file)
         return unsupported;
     if (output_buffer && service != Service::random && service != Service::romfs_storage &&
         service != Service::launch_parameter_accessor && service != Service::audio_device && service != Service::save_file &&
-        service != Service::add_on_content)
+        service != Service::add_on_content && service != Service::save_directory)
         return unsupported;
     if (input_path && !account_save && !device_save && service != Service::hid &&
         service != Service::audio_device)
@@ -476,7 +729,9 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
     const auto version = tipc ? 0 : m[cm + 1];
     const auto token = tipc ? 0 : m[cm + 3];
     const auto args = tipc ? data : cm + 4;
-    if (input_pointer_pair && (service != Service::hid || command != 206)) return unsupported;
+    if (input_pointer_pair && !((service == Service::hid && command == 206) ||
+                                ((account_save || device_save) && (command == 5 || command == 6))))
+        return unsupported;
     if (trace)
         std::fprintf(stderr, " [HIPC type %u service %u cmd %u]", type, static_cast<unsigned>(service), command);
     uint32_t result = unsupported, moved = 0, copied = 0, child = 0;
@@ -493,6 +748,15 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
         return std::pair<uint64_t, uint64_t>{address, packed >> 16};
     };
     if (input_path) std::tie(buffer_address, buffer_size) = pointer_buffer(descriptor);
+    const auto guest_path = [&](size_t at, std::string_view &path) {
+        const auto [address, bytes] = pointer_buffer(at);
+        if (!bytes || bytes > 0x301 || !memory.readable(memory.context, address, bytes)) return uint32_t{0xcc01};
+        const auto *name = reinterpret_cast<const char *>(address);
+        const auto *nul = static_cast<const char *>(std::memchr(name, 0, bytes));
+        if (!nul) return uint32_t{0x2ee02};
+        path = std::string_view(name, nul - name);
+        return uint32_t{0};
+    };
     if (output_buffer || input_buffer) {
         const auto alias = descriptor + (descriptors == 0x11 ? 2 : 0);
         if (descriptors == 0x11 && ((m[descriptor] >> 16) || m[descriptor + 1])) return unsupported;
@@ -545,6 +809,7 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
             if (auto *clone = find(moved)) {
                 clone->initialized = initialized;
                 clone->storage = storage;
+                clone->directory = *save_directory;
                 clone->domain = session->domain;
                 if (clone->domain) ++clone->domain->references;
             }
@@ -576,9 +841,41 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
                 else if (name == 0x753a636f61) target = Service::add_on_content; // "aoc:u"
                 else if (name == 0x646968) target = Service::hid; // "hid"
                 else if (name == 0x753a6e6572647561) target = Service::audio_renderer_manager; // "audren:u"
+                else if (name == 0x6d7061 || name == 0x6d613a6d7061) target = Service::apm_manager; // "apm", "apm:am"
+                else if (name == 0x6c746370) target = Service::pctl_factory; // Application service "pctl".
                 result = target == Service::unused ? not_registered : open_object(target);
             }
         }
+    } else if (service == Service::apm_manager && !tipc) {
+        if (command == 0) result = open_object(Service::apm_session);
+        else if (command == 1) {
+            output = docked_;
+            output_size = sizeof(uint32_t);
+            result = 0;
+        } else if (command == 6) {
+            output_size = sizeof(uint8_t); // Host CPU clocks stay under Windows control.
+            result = 0;
+        }
+    } else if (service == Service::apm_session && !tipc && args < end) {
+        if (m[args] > 1) result = 0xcc01;
+        else if (command == 0 && args + 2 <= end) {
+            windows_apm_set_configuration(m[args], m[args + 1]);
+            result = 0;
+        } else if (command == 1) {
+            output = windows_apm_get_configuration(m[args]);
+            output_size = sizeof(uint32_t);
+            result = 0;
+        }
+    } else if (service == Service::pctl_factory && !tipc && send_pid && args + 2 <= end && command <= 1) {
+        result = open_object(command == 0 ? Service::pctl_service : Service::pctl_service_uninitialized);
+    } else if ((service == Service::pctl_service || service == Service::pctl_service_uninitialized) && !tipc) {
+        if (command == 1) {
+            *service_slot = Service::pctl_service;
+            result = 0;
+        } else if (service == Service::pctl_service_uninitialized) result = not_initialized;
+        else if (command == 1001 || command == 1018) {
+            result = 0x1ba8e; // This offline host makes free communication unavailable.
+        } else if (command == 1017) result = 0;
     } else if (service == Service::settings && !tipc && command == 0) {
         result = 0;  // GetLanguageCode
         output = language_;
@@ -690,17 +987,26 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
             copied = copy_event(input_.style_event(id));
             result = copied ? 0 : no_sessions;
         } else result = 0x1c01;
+    } else if (service == Service::hid && !tipc && command == 107 && send_pid && args + 2 <= end) {
+        result = input_.disconnect(m[args]) ? 0 : 0x58aca;
     } else if (service == Service::hid && !tipc && command == 120 && args < end) {
-        joy_hold_type_ = m[args]; // SetNpadJoyHoldType
+        input_.set_joy_hold_type(m[args]); // SetNpadJoyHoldType
         result = 0;
     } else if (service == Service::hid && !tipc && command == 121) {
-        output = joy_hold_type_;
+        output = input_.joy_hold_type();
         output_size = sizeof(output);
         result = 0;
+    } else if (service == Service::hid && !tipc && command == 124 && send_pid && args + 2 <= end) {
+        // SetNpadJoyAssignmentModeDual. Each host slot already represents a
+        // complete controller, so a valid request needs no reassignment.
+        const auto id = m[args];
+        result = (id < 8 || id == 0x20) ? 0 : 0x58aca;
     } else if (service == Service::hid && !tipc && (command == 126 || command == 127) && send_pid && args + 2 <= end) {
         // Start/StopLrAssignmentMode. Host devices already report complete
         // gamepads, and the title still receives their L and R inputs.
         result = 0;
+    } else if (service == Service::hid && !tipc && command == 130 && send_pid && args + 4 <= end) {
+        result = input_.swap_assignments(m[args], m[args + 1]) ? 0 : 0x58aca;
     } else if (service == Service::hid && !tipc && command == 203) {
         result = open_object(Service::vibration_list);
     } else if (service == Service::vibration_list && !tipc && command == 0 && args < end) {
@@ -821,80 +1127,160 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
         const auto type = m[args + 10] & 0xff;
         if (trace) std::fprintf(stderr, " [save space %u type %u]", space, type);
         const bool account = type == 1 && std::memcmp(local_user.data(), &m[args + 4], sizeof(local_user)) == 0;
-        const auto &path = account ? account_save_path_ : device_save_path_;
-        if (space == 1 && (account || type == 3) && !path.empty() && directory_is_local(path)) {
-            auto target = account ? Service::account_save : Service::device_save;
-            if (command == 53) target = account ? Service::account_save_readonly : Service::device_save_readonly;
-            result = open_object(target);
+        auto *save = account ? account_save_.get() : device_save_.get();
+        if (space == 1 && (account || type == 3) && save) {
+            try {
+                result = save->mount();
+                if (!result) {
+                    auto target = account ? Service::account_save : Service::device_save;
+                    if (command == 53) target = account ? Service::account_save_readonly : Service::device_save_readonly;
+                    result = open_object(target);
+                }
+            } catch (const std::bad_alloc &) { result = no_sessions; }
         } else result = 0x202;
-    } else if ((account_save || device_save) && !tipc && command == 10 && !read_only_save) {
-        // Writes on this local filesystem use write-through file handles.
-        result = 0;
-    } else if ((account_save || device_save) && input_path) {
-        if (!buffer_size || buffer_size > 0x301 || !memory.readable(memory.context, buffer_address, buffer_size)) result = 0xcc01;
-        else {
-            const auto *path = reinterpret_cast<const char *>(buffer_address);
-            const auto *end_path = static_cast<const char *>(std::memchr(path, 0, buffer_size));
-            if (end_path) {
-                try {
-                    std::wstring file;
-                    DWORD attributes;
-                    result = save_path(account_save ? account_save_path_ : device_save_path_,
-                                       std::string_view(path, end_path - path), file, attributes);
-                    if (!result) {
-                        result = unsupported;
-                        if (command == 7) {
-                            if (attributes == INVALID_FILE_ATTRIBUTES) result = 0x202;
-                            else {
-                                output = attributes & FILE_ATTRIBUTE_DIRECTORY ? 0 : 1;
-                                output_size = sizeof(uint32_t);
-                                result = 0;
-                            }
-                        } else if (command == 8 && args < end) {
-                            const auto mode = m[args];
-                            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY))
-                                result = 0x202;
-                            else if ((mode & 3) && !(mode & ~7u) && (!read_only_save || mode == 1)) {
-                                const DWORD access = (mode & 1 ? GENERIC_READ : 0) |
-                                                     (mode & 2 ? GENERIC_WRITE | FILE_READ_ATTRIBUTES : 0);
-                                const auto native = CreateFileW(file.c_str(), access, FILE_SHARE_READ, nullptr,
-                                                                OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT |
-                                                                (mode & 2 ? FILE_FLAG_WRITE_THROUGH : 0), nullptr);
-                                if (native == INVALID_HANDLE_VALUE) result = save_error(GetLastError());
-                                else if (GetFileType(native) != FILE_TYPE_DISK) {
-                                    CloseHandle(native);
-                                    result = 0x2ee02;
-                                } else {
-                                    result = open_object(Service::save_file);
-                                    if (result) CloseHandle(native);
-                                    else if (domain) session->domain->files[child - 1] = {native, mode};
-                                    else find(moved)->file = {native, mode};
-                                }
-                            }
-                        } else if (command == 0 && args + 4 <= end && !read_only_save) {
-                            LARGE_INTEGER size{};
-                            std::memcpy(&size, &m[args + 2], sizeof(size));
-                            if (attributes != INVALID_FILE_ATTRIBUTES) result = 0x402;
-                            else if (size.QuadPart < 0 || m[args] != 0) result = 0xca01;
-                            else {
-                                const auto native = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                                                                FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH, nullptr);
-                                if (native == INVALID_HANDLE_VALUE) result = save_error(GetLastError());
-                                else {
-                                    result = GetFileType(native) == FILE_TYPE_DISK &&
-                                             SetFilePointerEx(native, size, nullptr, FILE_BEGIN) && SetEndOfFile(native)
-                                                 ? 0 : save_error(GetLastError());
-                                    CloseHandle(native);
-                                    // Roll back only a file this command created itself.
-                                    if (result) DeleteFileW(file.c_str());
-                                }
-                            }
-                        } else if (command == 2 && !read_only_save) {
-                            result = CreateDirectoryW(file.c_str(), nullptr) ? 0 : save_error(GetLastError());
+    } else if (transaction && !tipc && command == 10 && !read_only_save) {
+        try { result = transaction->commit(); }
+        catch (const std::bad_alloc &) { result = no_sessions; }
+    } else if (transaction && input_path) {
+        std::string_view path;
+        result = guest_path(descriptor, path);
+        if (!result) {
+            try {
+                const auto &root = transaction->work;
+                std::wstring file;
+                DWORD attributes;
+                result = save_path(root, path, file, attributes);
+                if (!result) {
+                    result = unsupported;
+                    if (command == 7) {
+                        if (attributes == INVALID_FILE_ATTRIBUTES) result = 0x202;
+                        else {
+                            output = attributes & FILE_ATTRIBUTE_DIRECTORY ? 0 : 1;
+                            output_size = sizeof(uint32_t);
+                            result = 0;
                         }
+                    } else if (command == 8 && args < end) {
+                        const auto mode = m[args];
+                        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY))
+                            result = 0x202;
+                        else if ((mode & 3) && !(mode & ~7u) && (!read_only_save || mode == 1)) {
+                            const DWORD access = (mode & 1 ? GENERIC_READ : 0) |
+                                                 (mode & 2 ? GENERIC_WRITE | FILE_READ_ATTRIBUTES : 0);
+                            const auto native = CreateFileW(file.c_str(), access, FILE_SHARE_READ, nullptr,
+                                                            OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT |
+                                                            (mode & 2 ? FILE_FLAG_WRITE_THROUGH : 0), nullptr);
+                            if (native == INVALID_HANDLE_VALUE) result = save_error(GetLastError());
+                            else if (GetFileType(native) != FILE_TYPE_DISK) {
+                                CloseHandle(native);
+                                result = 0x2ee02;
+                            } else {
+                                result = open_object(Service::save_file);
+                                if (result) CloseHandle(native);
+                                else if (domain) session->domain->files[child - 1] = {native, mode, transaction};
+                                else find(moved)->file = {native, mode, transaction};
+                            }
+                        }
+                    } else if (command == 9 && args < end) { // OpenDirectory
+                        const auto mode = m[args];
+                        constexpr auto types = SaveDirectory::directories | SaveDirectory::files;
+                        if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+                            result = 0x202;
+                        else if (!(mode & types) || (mode & ~(types | SaveDirectory::omit_size)))
+                            result = 0xca01;
+                        else {
+                            auto directory = std::make_shared<SaveDirectory>();
+                            result = directory->open(file, mode);
+                            if (!result) result = open_object(Service::save_directory);
+                            if (!result) {
+                                if (domain) session->domain->directories[child - 1] = std::move(directory);
+                                else find(moved)->directory = std::move(directory);
+                            }
+                        }
+                    } else if (command == 0 && args + 4 <= end && !read_only_save) {
+                        LARGE_INTEGER size{};
+                        std::memcpy(&size, &m[args + 2], sizeof(size));
+                        if (attributes != INVALID_FILE_ATTRIBUTES) result = 0x402;
+                        else if (size.QuadPart < 0 || m[args] != 0) result = 0xca01;
+                        else {
+                            const auto native = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                                            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH, nullptr);
+                            if (native == INVALID_HANDLE_VALUE) result = save_error(GetLastError());
+                            else {
+                                result = GetFileType(native) == FILE_TYPE_DISK &&
+                                         SetFilePointerEx(native, size, nullptr, FILE_BEGIN) && SetEndOfFile(native)
+                                             ? 0 : save_error(GetLastError());
+                                CloseHandle(native);
+                                // Roll back only a file this command created itself.
+                                if (result && !DeleteFileW(file.c_str())) transaction->write_error = result;
+                            }
+                        }
+                    } else if (command == 2 && !read_only_save) {
+                        result = CreateDirectoryW(file.c_str(), nullptr) ? 0 : save_error(GetLastError());
+                    } else if (command == 1 && !read_only_save) { // DeleteFile
+                        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY))
+                            result = 0x202;
+                        else result = DeleteFileW(file.c_str()) ? 0 : save_error(GetLastError());
+                    } else if ((command == 3 || command == 4) && !read_only_save) {
+                        if (file == root) result = 0x2ee02;
+                        else if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+                            result = 0x202;
+                        else if (command == 3) result = RemoveDirectoryW(file.c_str()) ? 0 : save_error(GetLastError());
+                        else {
+                            result = remove_save_directory(file, DirectoryRemoval::tree);
+                            if (result) transaction->write_error = result;
+                        }
+                    } else if ((command == 5 || command == 6) && input_pointer_pair && !read_only_save) {
+                        std::string_view destination_path;
+                        result = guest_path(descriptor + 2, destination_path);
+                        if (!result) {
+                            std::wstring destination;
+                            DWORD destination_attributes;
+                            result = save_path(root, destination_path, destination, destination_attributes);
+                            if (!result) {
+                                const bool directory = attributes & FILE_ATTRIBUTE_DIRECTORY;
+                                if (file == root || destination == root) result = 0x2ee02;
+                                else if (attributes == INVALID_FILE_ATTRIBUTES || directory != (command == 6))
+                                    result = 0x202;
+                                else if (destination_attributes != INVALID_FILE_ATTRIBUTES) result = 0x402;
+                                else result = MoveFileExW(file.c_str(), destination.c_str(), MOVEFILE_WRITE_THROUGH)
+                                    ? 0 : save_error(GetLastError());
+                            }
+                        }
+                    } else if (command == 11 || command == 12) {
+                        ULARGE_INTEGER free_bytes{}, total_bytes{};
+                        if (GetDiskFreeSpaceExW(root.c_str(), &free_bytes, &total_bytes, nullptr)) {
+                            output = command == 11 ? free_bytes.QuadPart : total_bytes.QuadPart;
+                            output_size = sizeof(output);
+                            result = 0;
+                        } else result = save_error(GetLastError());
+                    } else if (command == 13 && !read_only_save) {
+                        result = remove_save_directory(file, DirectoryRemoval::contents);
+                        if (result && attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY))
+                            transaction->write_error = result;
                     }
-                } catch (const std::bad_alloc &) { result = no_sessions; }
-            } else result = 0x2ee02;
+                }
+            } catch (const std::bad_alloc &) { result = no_sessions; }
+        }
+    } else if (service == Service::save_directory && *save_directory && !tipc) {
+        auto &directory = **save_directory;
+        if (command == 0 && output_buffer) { // Read
+            const auto count = std::min<uint64_t>(buffer_size / sizeof(SaveDirectory::Entry),
+                                                  directory.entries.size() - directory.position);
+            const auto bytes = count * sizeof(SaveDirectory::Entry);
+            if (buffer_size % sizeof(SaveDirectory::Entry)) result = 0xca01;
+            else if (bytes && !memory.writable(memory.context, buffer_address, bytes)) result = 0xcc01;
+            else {
+                if (bytes) std::memcpy(reinterpret_cast<void *>(buffer_address),
+                                       directory.entries.data() + directory.position, bytes);
+                directory.position += count;
+                output = count;
+                output_size = sizeof(output);
+                result = 0;
+            }
+        } else if (command == 1) { // GetEntryCount keeps the read position.
+            output = directory.entries.size();
+            output_size = sizeof(output);
+            result = 0;
         }
     } else if (service == Service::save_file && save_file->handle && !tipc) {
         const auto native = static_cast<HANDLE>(save_file->handle);
@@ -907,12 +1293,16 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
             } else result = save_error(GetLastError());
         } else if (command == 2) {
             result = !(save_file->mode & 2) || FlushFileBuffers(native) ? 0 : save_error(GetLastError());
+            if (result) save_file->transaction->write_error = result;
         } else if (command == 3 && args + 2 <= end && (save_file->mode & 2)) {
             LARGE_INTEGER size;
             std::memcpy(&size, &m[args], sizeof(size));
             if (size.QuadPart < 0) result = 0xca01;
-            else result = SetFilePointerEx(native, size, nullptr, FILE_BEGIN) && SetEndOfFile(native)
-                            ? 0 : save_error(GetLastError());
+            else {
+                result = SetFilePointerEx(native, size, nullptr, FILE_BEGIN) && SetEndOfFile(native)
+                    ? 0 : save_error(GetLastError());
+                if (result) save_file->transaction->write_error = result;
+            }
         } else if (args + 6 <= end && ((command == 0 && output_buffer && (save_file->mode & 1)) ||
                                       (command == 1 && input_buffer && (save_file->mode & 2)))) {
             LARGE_INTEGER offset;
@@ -934,6 +1324,8 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
                                          : WriteFile(native, reinterpret_cast<const void *>(buffer_address), static_cast<DWORD>(size), &transferred, nullptr));
                 if (ok && !read && (m[args] & 1)) ok = FlushFileBuffers(native);
                 result = ok ? 0 : save_error(GetLastError());
+                if (ok && !read && transferred != size) result = 0x2ee02;
+                if (result && !read) save_file->transaction->write_error = result;
                 if (ok && read) {
                     output = transferred;
                     output_size = sizeof(output);
@@ -1053,14 +1445,12 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
         const std::array<uint32_t, 4> device_user{};
         const bool account = std::memcmp(local_user.data(), &m[args], sizeof(local_user)) == 0;
         const bool device = std::memcmp(device_user.data(), &m[args], sizeof(device_user)) == 0;
-        const auto &path = account ? account_save_path_ : device_save_path_;
+        auto *save = account ? account_save_.get() : device_save_.get();
         result = 0x202;
-        if ((account || device) && !path.empty()) {
-            if (!directory_is_local(path)) CreateDirectoryW(path.c_str(), nullptr);
-            if (directory_is_local(path)) {
-                output_size = sizeof(uint64_t);
-                result = 0;
-            }
+        if ((account || device) && save) {
+            try { result = save->ensure(); }
+            catch (const std::bad_alloc &) { result = no_sessions; }
+            if (!result) output_size = sizeof(uint64_t);
         }
     } else if (service == Service::application_functions && !tipc && command == 21) {
         output = language_; // GetDesiredLanguage
@@ -1127,6 +1517,14 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
         result = 0;
     } else if (service == Service::self_controller && !tipc && command == 16 && args < end) {
         suspend_out_of_focus_ = m[args] & 1;
+        result = 0;
+    } else if (service == Service::self_controller && !tipc && command == 62 && args < end && m[args] <= 2) {
+        // Keep the applet's idle policy setting separate from Windows power management.
+        idle_time_detection_extension_ = m[args];
+        result = 0;
+    } else if (service == Service::self_controller && !tipc && command == 63) {
+        output = idle_time_detection_extension_;
+        output_size = sizeof(idle_time_detection_extension_);
         result = 0;
     } else if (service == Service::self_controller && !tipc && (command == 9 || command == 91)) {
         copied = copy_applet_event(command == 91 ? 1 : 2);

@@ -7,6 +7,8 @@ extern "C" {
 #include "nvn_timestamp.h"
 #include "texture_blit_vertex_dxil.h"
 #include "texture_blit_fragment_dxil.h"
+#include "texture_blit_depth_dxil.h"
+#include "texture_blit_depth_stencil_dxil.h"
 #ifdef NVN_D3D12_ASTC
 #include "astcenc.h"
 #endif
@@ -361,6 +363,14 @@ struct Attachment {
     bool srgb = false;
 };
 
+struct ComputeImage {
+    ID3D12Resource *image;
+    ID3D12Resource *storage;
+    ColorTarget *color;
+    UINT subresource;
+    D3D12_CPU_DESCRIPTOR_HANDLE descriptor;
+};
+
 // A long render pass can cross both adaptive thresholds. If at least
 // one planned batch remains, divide the remaining draws between the
 // second prefix and the final list instead of submitting adjacent binds.
@@ -396,6 +406,7 @@ struct ReplayState {
     std::array<Attachment, 8> colors{};
     Attachment depth{};
     std::array<std::array<uint64_t, 128>, 6> texture_handles{};
+    std::array<std::array<uint64_t, 32>, 6> image_handles{};
     dpool_t texture_pool{}, sampler_pool{};
     p_bind_vattr attributes{};
     p_bind_vstream streams{};
@@ -419,6 +430,7 @@ struct ReplayState {
     p_prim_restart restart{};
     std::array<std::array<int, 3>, 2> stencil{{{255, 255, 0}, {255, 255, 0}}};
     DrawRegion region{};
+    int64_t copy_row_stride = 0;
     bool draw_enabled = true, depth_clamp = false, discard = false;
     bool near_minus_w = false;
     float alpha_ref = 0;
@@ -680,6 +692,8 @@ struct FrameTiming {
         interval_start = stamp;
     }
 };
+
+constexpr uint32_t graphics_alpha_test = 1u << 8;
 
 struct GuestPipelineKey {
     std::array<uint32_t, 16> attributes{};
@@ -1432,12 +1446,14 @@ DXGI_FORMAT texture_format(int format)
     }
     switch (format) {
     case NVN_FORMAT_R8: return DXGI_FORMAT_R8_UNORM;
+    case NVN_FORMAT_RG8: return DXGI_FORMAT_R8G8_UNORM;
     case NVN_FORMAT_R16UI: return DXGI_FORMAT_R16_UINT;
     case NVN_FORMAT_R32F: return DXGI_FORMAT_R32_FLOAT;
     case NVN_FORMAT_RG16F: return DXGI_FORMAT_R16G16_FLOAT;
     case NVN_FORMAT_RGBA8: return DXGI_FORMAT_R8G8B8A8_UNORM;
     case NVN_FORMAT_RGBA8_SRGB: return DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
     case NVN_FORMAT_RGBA16F: return DXGI_FORMAT_R16G16B16A16_FLOAT;
+    case NVN_FORMAT_RGB565: return DXGI_FORMAT_B5G6R5_UNORM;
     case NVN_FORMAT_R11G11B10F: return DXGI_FORMAT_R11G11B10_FLOAT;
     case NVN_FORMAT_RGB_DXT1:
     case NVN_FORMAT_RGBA_DXT1: return DXGI_FORMAT_BC1_UNORM;
@@ -1461,6 +1477,7 @@ bool color_target_format(int format)
 {
     switch (format) {
     case NVN_FORMAT_R8:
+    case NVN_FORMAT_RG8:
     case NVN_FORMAT_R32F:
     case NVN_FORMAT_RG16F:
     case NVN_FORMAT_RGBA8:
@@ -1836,10 +1853,12 @@ private:
     Attachment select_depth(const tex_t &texture, const view_t *view, DepthTarget *preview);
     void clear_texture(std::span<const std::byte> payload);
     void copy_texture(std::span<const std::byte> payload);
+    void copy_guest_texture_buffer(std::span<const std::byte> payload, int64_t row_stride, bool upload);
     void copy_textures(std::span<const std::byte> payload);
     void blit_texture(ID3D12Resource *source, D3D12_RESOURCE_STATES before, ColorTarget &destination,
                       const NVNcopyRegion &source_region, const NVNcopyRegion &destination_region,
-                      bool linear, bool flip_y = false);
+                      bool linear, bool flip_y = false, bool source_srgb = false, bool dest_srgb = false,
+                      const DepthFormat *depth = nullptr, bool flip_x = false);
     ComPtr<ID3D12Resource> stage_texture(Texture &texture, const tex_t &object,
         std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> &footprints, bool background = false, unsigned helpers = 0);
     Texture create_texture(int format, uint32_t width, uint32_t height, uint16_t levels,
@@ -1864,7 +1883,11 @@ private:
                     const ReplayState &state, PipelineScan *scan);
     void dispatch_guest(const p_dispatch &command, GuestProgram &program, const ReplayState &state);
     void bind_guest_resources(const std::vector<GuestBinding> &bindings, const ReplayState &state,
-                              int base_instance, const p_dispatch *dispatch, bool trace_inputs);
+                              int base_instance, const p_dispatch *dispatch, bool trace_inputs,
+                              std::vector<ComputeImage> *images = nullptr);
+    D3D12_CPU_DESCRIPTOR_HANDLE bind_compute_image(const ReplayState &state, const GuestBinding &entry,
+                                                   std::vector<ComputeImage> &images);
+    void copy_compute_image(const ComputeImage &binding, bool writeback);
     D3D12_GPU_VIRTUAL_ADDRESS input_buffer(uint64_t address, uint64_t size);
     D3D12_VERTEX_BUFFER_VIEW align_vertices(const NVNbufferRange &range, unsigned stride, va_st attribute);
     D3D12_VERTEX_BUFFER_VIEW decode_packed_vertices(const NVNbufferRange &range, unsigned stride, unsigned offset);
@@ -1909,8 +1932,8 @@ private:
     int64_t present_frequency_ = 0, previous_present_ = 0;
     std::array<ComPtr<ID3D12DescriptorHeap>, 2> backbuffer_rtvs_;
     ComPtr<ID3D12RootSignature> compute_root_, graphics_root_;
-    std::array<ComPtr<ID3D12RootSignature>, 2> blit_roots_;
-    std::array<std::map<DXGI_FORMAT, ComPtr<ID3D12PipelineState>>, 2> blit_pipelines_;
+    std::array<ComPtr<ID3D12RootSignature>, 3> blit_roots_;
+    std::array<std::map<DXGI_FORMAT, ComPtr<ID3D12PipelineState>>, 3> blit_pipelines_;
     std::unordered_map<const void *, ComPtr<ID3D12PipelineState>> compute_programs_;
     std::unordered_map<const void *, GraphicsProgram> graphics_programs_;
     std::unordered_map<uint64_t, GuestProgram> guest_programs_;
@@ -2038,7 +2061,7 @@ private:
     std::vector<StorageReadback> storage_pages_;
     std::map<std::pair<uint64_t, uint64_t>, D3D12_GPU_VIRTUAL_ADDRESS> vertex_uploads_;
     std::map<std::pair<uint64_t, uint64_t>, D3D12_GPU_VIRTUAL_ADDRESS> constant_uploads_;
-    std::map<uint32_t, D3D12_GPU_VIRTUAL_ADDRESS> support_uploads_;
+    std::map<uint64_t, D3D12_GPU_VIRTUAL_ADDRESS> support_uploads_;
     struct DriverUpload {
         std::array<std::byte, DMSH_DRV_SIZE> data;
         D3D12_GPU_VIRTUAL_ADDRESS address = 0;
@@ -3438,17 +3461,19 @@ void Replay::Device::clear_texture(std::span<const std::byte> payload)
     if (!(clear.mask & D3D12_COLOR_WRITE_ENABLE_ALL)) return;
 
     const auto object = read_payload<tex_t>(payload.subspan(offset));
-    const auto target = targets_.find(object.serial);
     const auto &view = clear.view;
     const auto &region = clear.r;
-    if (target == targets_.end() || clear.is_uint || clear.mask != D3D12_COLOR_WRITE_ENABLE_ALL ||
+    if (clear.is_uint || clear.mask != D3D12_COLOR_WRITE_ENABLE_ALL ||
         (clear.has_view && ((view.set_levels && view.base_level) ||
                            (view.set_layers && view.min_layer) ||
                            (view.set_format && view.format != object.d.format))) ||
         region.zoffset || region.depth != 1)
         throw std::runtime_error("Unsupported NVN texture clear layout, format " +
                                  std::to_string(object.d.format) + ", mask " + std::to_string(clear.mask));
-    const auto &image = target->second.footprint.Footprint;
+    // ClearTexture can be the first render-target use of this image.
+    const auto attachment = select_color(object, clear.has_view ? &view : nullptr, nullptr);
+    auto &target = targets_.at(attachment.serial);
+    const auto &image = target.footprint.Footprint;
     const auto right = int64_t(region.xoffset) + region.width;
     const auto bottom = int64_t(region.yoffset) + region.height;
     if (region.xoffset < 0 || region.yoffset < 0 || region.width < 0 || region.height < 0 ||
@@ -3456,9 +3481,9 @@ void Replay::Device::clear_texture(std::span<const std::byte> payload)
         throw std::runtime_error("Invalid NVN texture clear region");
     if (!region.width || !region.height) return;
     const D3D12_RECT rectangle{region.xoffset, region.yoffset, static_cast<LONG>(right), static_cast<LONG>(bottom)};
-    transition(target->second, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    list_->ClearRenderTargetView(target->second.heap->GetCPUDescriptorHandleForHeapStart(), clear.c.f, 1, &rectangle);
-    target->second.mark_written();
+    transition(target, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    list_->ClearRenderTargetView(target.view(attachment.slice, attachment.srgb, attachment.level), clear.c.f, 1, &rectangle);
+    target.mark_written(attachment.level + attachment.slice * target.mips);
 }
 
 void Replay::Device::copy_texture(std::span<const std::byte> payload)
@@ -3503,6 +3528,109 @@ void Replay::Device::copy_texture(std::span<const std::byte> payload)
     transition(texture.gpu.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
     texture.uploaded = true;
     temporary_.push_back(std::move(packed));
+}
+
+void Replay::Device::copy_guest_texture_buffer(std::span<const std::byte> payload, int64_t row_stride, bool upload)
+{
+    constexpr size_t offset = (sizeof(p_copy_b2t) + 7) & ~size_t{7};
+    if (payload.size() != offset + sizeof(tex_t))
+        throw std::runtime_error("Invalid NVN texture and buffer copy record");
+    const auto copy = read_payload<p_copy_b2t>(payload.first(sizeof(p_copy_b2t)));
+    if (reinterpret_cast<const std::byte *>(copy.tex) != payload.data() + offset)
+        throw std::runtime_error("Invalid NVN texture and buffer copy snapshot");
+    const auto object = read_payload<tex_t>(payload.subspan(offset));
+    const auto &r = copy.r;
+    const unsigned level = copy.has_view && copy.view.set_levels ? copy.view.base_level : 0;
+    int block_width, block_height;
+    const int texel_size = nvn_fmt_bpb(object.d.format, &block_width, &block_height);
+    const auto extent = [](unsigned size, unsigned mip) { return std::max(1u, size >> std::min(mip, 31u)); };
+    if (object.magic != MAGIC('T', 'E', 'X', 0) || !object.serial ||
+        object.d.target != NVN_TEXTURE_TARGET_2D || object.d.samples > 1 || level >= object.d.levels ||
+        (copy.flags & ~NVN_COPY_FLAGS_ENGINE_2D_BIT) || r.zoffset || r.depth < 0 || r.depth > 1 ||
+        r.xoffset < 0 || r.yoffset < 0 || r.width < 0 || r.height < 0 ||
+        int64_t(r.xoffset) + r.width > extent(object.d.width, level) ||
+        int64_t(r.yoffset) + r.height > extent(object.d.height, level) ||
+        (copy.has_view && ((copy.view.set_format && copy.view.format != object.d.format) ||
+                           (copy.view.set_layers && copy.view.min_layer))) ||
+        texel_size <= 0 || block_width != 1 || block_height != 1 ||
+        depth_format(object.d.format).resource != DXGI_FORMAT_UNKNOWN)
+        throw std::runtime_error("Unsupported NVN texture and buffer copy, format " +
+            std::to_string(object.d.format) + " target " + std::to_string(object.d.target) +
+            " mip " + std::to_string(level) + " flags " + std::to_string(copy.flags) +
+            " region " + std::to_string(r.width) + "x" + std::to_string(r.height) + "x" + std::to_string(r.depth));
+    if (!r.width || !r.height) return;
+
+    const auto bytes = uint64_t(r.width) * texel_size;
+    if (row_stride && (row_stride < static_cast<int64_t>(bytes) || row_stride % texel_size ||
+                       uint64_t(row_stride) > (UINT64_MAX - bytes) / unsigned(r.height)))
+        throw std::runtime_error("Invalid NVN texture and buffer copy row stride");
+    const auto stride = row_stride ? uint64_t(row_stride) : bytes;
+    const size_t span = stride * (unsigned(r.height) - 1) + bytes;
+    const auto source_bytes = upload ? guest_bytes(copy.src, span) : std::span<const std::byte>{};
+    if (!upload && (!guest_access_.writable || !guest_access_.writable(copy.src, span)))
+        throw std::runtime_error("Unwritable NVN texture-to-buffer destination");
+
+    ID3D12Resource *image;
+    D3D12_RESOURCE_STATES before;
+    if (auto live = targets_.find(object.serial); live != targets_.end()) {
+        image = live->second.gpu.Get();
+        before = live->second.state;
+        if (upload) live->second.mark_written(level);
+    } else {
+        if (!textures_.contains(object.serial))
+            add_texture(object.serial, 0, object.d.format, object.d.width, object.d.height,
+                        static_cast<uint16_t>(object.d.levels));
+        auto &texture = textures_.at(object.serial);
+        const bool whole_image = object.d.levels == 1 && !r.xoffset && !r.yoffset &&
+            unsigned(r.width) == object.d.width && unsigned(r.height) == object.d.height;
+        if (!upload || !whole_image) prepare_texture(texture, object);
+        if (upload) texture.uploaded = texture.linear_checked = true;
+        image = texture.gpu.Get();
+        before = D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
+    }
+
+    auto desc = image->GetDesc();
+    desc.Width = r.width;
+    desc.Height = r.height;
+    desc.MipLevels = 1;
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+    UINT64 total = 0;
+    device_->GetCopyableFootprints(&desc, 0, 1, 0, &footprint, nullptr, nullptr, &total);
+    const D3D12_TEXTURE_COPY_LOCATION texture_location{image, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                                                       {.SubresourceIndex = level}};
+    const D3D12_RANGE range{0, static_cast<SIZE_T>(total)}, no_write{};
+    void *mapped = nullptr;
+    if (upload) {
+        auto staging = buffer(total, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+        check(staging->Map(0, &no_write, &mapped), "Map NVN buffer-to-texture upload");
+        auto *out = static_cast<std::byte *>(mapped) + footprint.Offset;
+        for (unsigned y = 0; y < unsigned(r.height); ++y)
+            std::memcpy(out + y * uint64_t(footprint.Footprint.RowPitch), source_bytes.data() + y * stride, bytes);
+        staging->Unmap(0, &range);
+        const D3D12_TEXTURE_COPY_LOCATION buffer_location{staging.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                                                          {.PlacedFootprint = footprint}};
+        transition(image, before, D3D12_RESOURCE_STATE_COPY_DEST);
+        list_->CopyTextureRegion(&texture_location, r.xoffset, r.yoffset, 0, &buffer_location, nullptr);
+        transition(image, D3D12_RESOURCE_STATE_COPY_DEST, before);
+        temporary_.push_back(std::move(staging));
+        return;
+    }
+    auto readback = buffer(total, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+    const D3D12_TEXTURE_COPY_LOCATION buffer_location{readback.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                                                      {.PlacedFootprint = footprint}};
+    const D3D12_BOX box{UINT(r.xoffset), UINT(r.yoffset), 0, UINT(r.xoffset + r.width), UINT(r.yoffset + r.height), 1};
+    transition(image, before, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    list_->CopyTextureRegion(&buffer_location, 0, 0, 0, &texture_location, &box);
+    transition(image, D3D12_RESOURCE_STATE_COPY_SOURCE, before);
+    // Publish before any following command can snapshot the destination from guest RAM.
+    finish_segment();
+    check(readback->Map(0, &range, &mapped), "Map NVN texture-to-buffer readback");
+    auto *out = reinterpret_cast<std::byte *>(copy.src);
+    const auto *in = static_cast<const std::byte *>(mapped) + footprint.Offset;
+    for (unsigned y = 0; y < unsigned(r.height); ++y)
+        std::memcpy(out + y * stride, in + y * uint64_t(footprint.Footprint.RowPitch), bytes);
+    readback->Unmap(0, &no_write);
+    begin_segment();
 }
 
 #ifdef NVN_D3D12_ASTC
@@ -4368,9 +4496,15 @@ void Replay::Device::copy_textures(std::span<const std::byte> payload)
             r.xoffset >= 0 && r.yoffset >= 0 && r.width >= 0 && r.height >= 0 &&
             int64_t(r.xoffset) + r.width <= object.d.width && int64_t(r.yoffset) + r.height <= object.d.height;
     };
+    const bool convert = source.d.format != destination.d.format;
+    const bool convertible = color_target_format(source.d.format) && color_target_format(destination.d.format);
+    const bool mirror_x = copy.flags & NVN_COPY_FLAGS_MIRROR_X_BIT;
+    const bool mirror_y = copy.flags & NVN_COPY_FLAGS_MIRROR_Y_BIT;
+    const bool transform = mirror_x || mirror_y || copy.sr.width != copy.dr.width || copy.sr.height != copy.dr.height;
     if (!valid(source, copy.sv, copy.has_sv, copy.sr) || !valid(destination, copy.dv, copy.has_dv, copy.dr) ||
-        source.serial == destination.serial || source.d.format != destination.d.format ||
-        (copy.flags & ~(NVN_COPY_FLAGS_ENGINE_2D_BIT | NVN_COPY_FLAGS_LINEAR_FILTER_BIT)))
+        source.serial == destination.serial || (convert && !convertible) ||
+        (copy.flags & ~(NVN_COPY_FLAGS_ENGINE_2D_BIT | NVN_COPY_FLAGS_LINEAR_FILTER_BIT |
+                        NVN_COPY_FLAGS_MIRROR_X_BIT | NVN_COPY_FLAGS_MIRROR_Y_BIT)))
     {
         const auto describe = [](const tex_t &object, const view_t &view, bool has_view, const NVNcopyRegion &r) {
             char message[200];
@@ -4392,6 +4526,38 @@ void Replay::Device::copy_textures(std::span<const std::byte> payload)
                      static_cast<unsigned long long>(source.serial), copy.sr.xoffset, copy.sr.yoffset,
                      copy.sr.width, copy.sr.height, static_cast<unsigned long long>(destination.serial),
                      copy.dr.xoffset, copy.dr.yoffset, copy.dr.width, copy.dr.height);
+    const auto depth = depth_format(source.d.format);
+    if (depth.resource != DXGI_FORMAT_UNKNOWN && !convert) {
+        select_depth(source, copy.has_sv ? &copy.sv : nullptr, nullptr);
+        select_depth(destination, copy.has_dv ? &copy.dv : nullptr, nullptr);
+        auto &src = depth_targets_.at(source.serial)->second;
+        auto &dst = depth_targets_.at(destination.serial)->second;
+        const auto full = [](const tex_t &texture, const NVNcopyRegion &r) {
+            return !r.xoffset && !r.yoffset &&
+                unsigned(r.width) == texture.d.width && unsigned(r.height) == texture.d.height;
+        };
+        if (transform || !full(source, copy.sr) || !full(destination, copy.dr)) {
+            if (src.gpu.Get() == dst.gpu.Get())
+                throw std::runtime_error("Unsupported NVN depth blit within one D3D12 resource");
+            blit_texture(src.gpu.Get(), src.state, dst, copy.sr, copy.dr, false, mirror_y, false, false, &depth, mirror_x);
+            return;
+        }
+        if (src.gpu.Get() == dst.gpu.Get()) return;
+        const auto src_state = src.state, dst_state = dst.state;
+        transition(src, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        transition(dst, D3D12_RESOURCE_STATE_COPY_DEST);
+        D3D12_TEXTURE_COPY_LOCATION from{}, to{};
+        from.pResource = src.gpu.Get();
+        to.pResource = dst.gpu.Get();
+        for (unsigned plane = 0; plane < (depth.stencil ? 2u : 1u); ++plane) {
+            from.SubresourceIndex = to.SubresourceIndex = plane;
+            list_->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
+        }
+        transition(src, src_state);
+        transition(dst, dst_state);
+        dst.mark_written();
+        return;
+    }
     if (!color_target_format(source.d.format))
         throw std::runtime_error("Unsupported NVN image copy texel format " + std::to_string(source.d.format));
 
@@ -4411,12 +4577,13 @@ void Replay::Device::copy_textures(std::span<const std::byte> payload)
         static_cast<uint32_t>(copy.dr.width) != destination.d.width ||
         static_cast<uint32_t>(copy.dr.height) != destination.d.height;
     const auto [source_gpu, source_state] = image(source, true, true);
-    if (copy.sr.width != copy.dr.width || copy.sr.height != copy.dr.height) {
-        auto target = targets_.find(destination.serial);
-        if (target == targets_.end())
-            throw std::runtime_error("Scaled NVN texture copy needs a D3D12 render target");
-        blit_texture(source_gpu, source_state, target->second, copy.sr, copy.dr,
-                     (copy.flags & NVN_COPY_FLAGS_LINEAR_FILTER_BIT) != 0);
+    if (convert || transform) {
+        if (partial && !targets_.contains(destination.serial)) image(destination, true, true);
+        const auto attachment = select_color(destination, copy.has_dv ? &copy.dv : nullptr, nullptr);
+        blit_texture(source_gpu, source_state, targets_.at(attachment.serial), copy.sr, copy.dr,
+                     (copy.flags & NVN_COPY_FLAGS_LINEAR_FILTER_BIT) != 0, mirror_y,
+                     source.d.format == NVN_FORMAT_RGBA8_SRGB, destination.d.format == NVN_FORMAT_RGBA8_SRGB,
+                     nullptr, mirror_x);
         return;
     }
     const auto [destination_gpu, destination_state] = image(destination, false, partial);
@@ -4435,12 +4602,17 @@ void Replay::Device::copy_textures(std::span<const std::byte> payload)
 
 void Replay::Device::blit_texture(ID3D12Resource *source, D3D12_RESOURCE_STATES before,
                                  ColorTarget &destination, const NVNcopyRegion &sr,
-                                 const NVNcopyRegion &dr, bool linear, bool flip_y)
+                                 const NVNcopyRegion &dr, bool linear, bool flip_y, bool source_srgb, bool dest_srgb,
+                                 const DepthFormat *depth, bool flip_x)
 {
-    auto &root = blit_roots_[linear];
-    auto &pipeline = blit_pipelines_[linear][destination.format];
+    const bool stencil = depth && depth->stencil;
+    const unsigned mode = stencil ? 2 : unsigned(linear);
+    const unsigned views = stencil ? 2 : 1;
+    auto &root = blit_roots_[mode];
+    const auto format = depth ? depth->target : dest_srgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : destination.format;
+    auto &pipeline = blit_pipelines_[mode][format];
     if (!root) {
-        D3D12_DESCRIPTOR_RANGE srv{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0};
+        D3D12_DESCRIPTOR_RANGE srv{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, views, 0, 0, 0};
         D3D12_ROOT_PARAMETER bindings[2]{};
         bindings[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         bindings[0].DescriptorTable = {1, &srv};
@@ -4458,6 +4630,12 @@ void Replay::Device::blit_texture(ID3D12Resource *source, D3D12_RESOURCE_STATES 
         root = root_signature(device_.Get(), layout);
     }
     if (!pipeline) {
+        if (stencil) {
+            D3D12_FEATURE_DATA_D3D12_OPTIONS features{};
+            if (FAILED(device_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &features, sizeof(features))) ||
+                !features.PSSpecifiedStencilRefSupported)
+                throw std::runtime_error("D3D12 stencil blits require a pixel shader stencil reference");
+        }
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
         desc.pRootSignature = root.Get();
         desc.VS = {texture_blit_vertex_dxil, sizeof(texture_blit_vertex_dxil)};
@@ -4468,15 +4646,30 @@ void Replay::Device::blit_texture(ID3D12Resource *source, D3D12_RESOURCE_STATES 
         desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
         desc.RasterizerState.DepthClipEnable = TRUE;
         desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        desc.NumRenderTargets = 1;
-        desc.RTVFormats[0] = destination.format;
+        if (depth) {
+            desc.PS = stencil ? D3D12_SHADER_BYTECODE{texture_blit_depth_stencil_dxil, sizeof(texture_blit_depth_stencil_dxil)}
+                              : D3D12_SHADER_BYTECODE{texture_blit_depth_dxil, sizeof(texture_blit_depth_dxil)};
+            desc.DSVFormat = format;
+            auto &ds = desc.DepthStencilState;
+            ds.DepthEnable = TRUE;
+            ds.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+            ds.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+            ds.StencilEnable = stencil;
+            ds.StencilReadMask = ds.StencilWriteMask = 0xff;
+            ds.FrontFace = ds.BackFace = {D3D12_STENCIL_OP_KEEP, D3D12_STENCIL_OP_KEEP,
+                                         D3D12_STENCIL_OP_REPLACE, D3D12_COMPARISON_FUNC_ALWAYS};
+        } else {
+            desc.NumRenderTargets = 1;
+            desc.RTVFormats[0] = format;
+        }
         desc.SampleDesc.Count = 1;
         check(device_->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pipeline)), "Create NVN texture blit pipeline");
     }
 
-    auto &page = reserve_descriptors(1, 0);
-    const auto descriptor = page.views_used++ *
-        uint64_t(device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV));
+    auto &page = reserve_descriptors(views, 0);
+    const auto increment = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    const auto descriptor = page.views_used * uint64_t(increment);
+    page.views_used += views;
     auto cpu = page.views->GetCPUDescriptorHandleForHeapStart();
     auto gpu = page.views->GetGPUDescriptorHandleForHeapStart();
     cpu.ptr += descriptor;
@@ -4484,16 +4677,26 @@ void Replay::Device::blit_texture(ID3D12Resource *source, D3D12_RESOURCE_STATES 
     const auto size = source->GetDesc();
     D3D12_SHADER_RESOURCE_VIEW_DESC view{};
     view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    view.Format = size.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS ? DXGI_FORMAT_R8G8B8A8_UNORM : size.Format;
+    view.Format = depth ? depth->sampled : size.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS
+        ? (source_srgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM) : size.Format;
     view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     view.Texture2D.MipLevels = 1;
     device_->CreateShaderResourceView(source, &view, cpu);
+    if (stencil) {
+        view.Format = depth->resource == DXGI_FORMAT_R24G8_TYPELESS
+            ? DXGI_FORMAT_X24_TYPELESS_G8_UINT : DXGI_FORMAT_X32_TYPELESS_G8X24_UINT;
+        view.Texture2D.PlaneSlice = 1;
+        cpu.ptr += increment;
+        device_->CreateShaderResourceView(source, &view, cpu);
+    }
     const float width = static_cast<float>(size.Width), height = static_cast<float>(size.Height);
-    const float coordinates[] = {sr.xoffset / width, (sr.yoffset + (flip_y ? sr.height : 0)) / height,
-                                  sr.width / width, (flip_y ? -sr.height : sr.height) / height};
+    const float coordinates[] = {(sr.xoffset + (flip_x ? sr.width : 0)) / width,
+                                 (sr.yoffset + (flip_y ? sr.height : 0)) / height,
+                                 (flip_x ? -sr.width : sr.width) / width,
+                                 (flip_y ? -sr.height : sr.height) / height};
     const D3D12_VIEWPORT viewport{float(dr.xoffset), float(dr.yoffset), float(dr.width), float(dr.height), 0, 1};
     const D3D12_RECT rectangle{dr.xoffset, dr.yoffset, dr.xoffset + dr.width, dr.yoffset + dr.height};
-    const auto rtv = destination.heap->GetCPUDescriptorHandleForHeapStart();
+    const auto rtv = dest_srgb ? destination.view(0, true, 0) : destination.heap->GetCPUDescriptorHandleForHeapStart();
     if (before != D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE)
         transition(source, before, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
     list_->SetGraphicsRootSignature(root.Get());
@@ -4503,8 +4706,13 @@ void Replay::Device::blit_texture(ID3D12Resource *source, D3D12_RESOURCE_STATES 
     list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     list_->RSSetViewports(1, &viewport);
     list_->RSSetScissorRects(1, &rectangle);
-    transition(destination, D3D12_RESOURCE_STATE_RENDER_TARGET);
-    list_->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    if (depth) {
+        transition(destination, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+        list_->OMSetRenderTargets(0, nullptr, FALSE, &rtv);
+    } else {
+        transition(destination, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        list_->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    }
     list_->DrawInstanced(3, 1, 0, 0);
     if (trace_dred_) draw_breadcrumbs_.push_back({"blit", "blit", NVN_DRAW_PRIMITIVE_TRIANGLES, 3, -1});
     if (before != D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE)
@@ -4744,7 +4952,8 @@ BindingType binding_type(const GuestBinding &entry)
     case DMSH_VK_KIND_DRVCB: return BindingType::cbv;
     case DMSH_VK_KIND_TEX: case DMSH_VK_KIND_TEX_UBO: return BindingType::srv;
     case DMSH_VK_KIND_UBO_PTR: case DMSH_VK_KIND_SBUF:
-    case DMSH_VK_KIND_GMEM_MAP: case DMSH_VK_KIND_GMEM_LOG: return BindingType::uav;
+    case DMSH_VK_KIND_GMEM_MAP: case DMSH_VK_KIND_GMEM_LOG:
+    case DMSH_VK_KIND_IMG: return BindingType::uav;
     case DMSH_VK_KIND_SAMP_TEX: case DMSH_VK_KIND_SAMP_ID:
     case DMSH_VK_KIND_SAMP_UBO: return BindingType::sampler;
     default: throw std::runtime_error("Unsupported NVN DXIL binding kind " + std::to_string(binding.kind) +
@@ -4804,9 +5013,98 @@ std::vector<D3D12_ROOT_PARAMETER> binding_parameters(std::vector<GuestBinding> &
     return parameters;
 }
 
+void Replay::Device::copy_compute_image(const ComputeImage &binding, bool writeback)
+{
+    const auto state = binding.color ? binding.color->state : D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
+    const auto image_copy = writeback ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_COPY_SOURCE;
+    const auto storage_copy = writeback ? D3D12_RESOURCE_STATE_COPY_SOURCE : D3D12_RESOURCE_STATE_COPY_DEST;
+    D3D12_TEXTURE_COPY_LOCATION image{}, storage{};
+    image.pResource = binding.image;
+    image.SubresourceIndex = binding.subresource;
+    storage.pResource = binding.storage;
+    transition(binding.image, state, image_copy);
+    transition(binding.storage, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, storage_copy);
+    list_->CopyTextureRegion(writeback ? &image : &storage, 0, 0, 0, writeback ? &storage : &image, nullptr);
+    transition(binding.storage, storage_copy, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    transition(binding.image, image_copy, state);
+    if (writeback && binding.color) binding.color->mark_written(binding.subresource);
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE Replay::Device::bind_compute_image(
+    const ReplayState &state, const GuestBinding &entry, std::vector<ComputeImage> &images)
+{
+    const auto &binding = entry.binding;
+    if (binding.dim != 1 || !(binding.flags & DMSH_VK_BF_RW) ||
+        (binding.flags & DMSH_VK_BF_ATOMIC) || binding.count != 1 || binding.reg < 0)
+        throw std::runtime_error("Unsupported NVN compute image binding in " + std::string(entry.shader->name));
+    const auto handle = state.image_handles.at(entry.stage).at(binding.reg);
+    if (handle > UINT32_MAX) throw std::runtime_error("Invalid NVN image handle");
+    const auto address = binding_address(state.texture_pool, static_cast<unsigned>(handle));
+    tex_t object{};
+    view_t view{};
+    if (!guest_access_.texture || !guest_access_.texture(address, &object, &view))
+        throw std::runtime_error("Unregistered NVN compute image");
+    const bool array = object.d.target == NVN_TEXTURE_TARGET_2D_ARRAY ||
+                       object.d.target == NVN_TEXTURE_TARGET_CUBEMAP ||
+                       object.d.target == NVN_TEXTURE_TARGET_CUBEMAP_ARRAY;
+    const unsigned layers = array ? object.L.layers : 1;
+    const unsigned level = view.set_levels ? view.base_level : 0;
+    const unsigned slice = view.set_layers ? view.min_layer : 0;
+    if ((!array && object.d.target != NVN_TEXTURE_TARGET_2D) || object.d.samples > 1 ||
+        level >= object.d.levels || slice >= layers || (!view.set_layers && layers > 1) ||
+        (view.set_layers && view.nlayers != 1) ||
+        (view.set_format && view.format != object.d.format))
+        throw std::runtime_error("Unsupported NVN compute image layout, format " + std::to_string(object.d.format));
+    const auto format = texture_format(object.d.format);
+    D3D12_FEATURE_DATA_FORMAT_SUPPORT support{format, D3D12_FORMAT_SUPPORT1_NONE, D3D12_FORMAT_SUPPORT2_NONE};
+    if (FAILED(device_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) ||
+        !(support.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE))
+        throw std::runtime_error("NVN compute image format has no typed UAV store, format " +
+                                 std::to_string(object.d.format));
+    ColorTarget *color = nullptr;
+    ID3D12Resource *image = nullptr;
+    if (const auto found = targets_.find(object.serial); found != targets_.end()) {
+        color = &found->second;
+        image = color->gpu.Get();
+    } else {
+        if (!textures_.contains(object.serial) && !prepared_textures_.empty()) consume_prefetch(object);
+        if (!textures_.contains(object.serial))
+            add_texture(object.serial, 0, object.d.format, object.d.width, object.d.height,
+                        object.d.levels, 0, layers);
+        auto &texture = textures_.at(object.serial);
+        prepare_texture(texture, object);
+        image = texture.gpu.Get();
+    }
+    const UINT subresource = level + slice * object.d.levels;
+    for (const auto &old : images)
+        if (old.image == image && old.subresource == subresource) return old.descriptor;
+
+    // Expose a mip or face as the shader's single Texture2D UAV. A staging
+    // image also allows inputs to keep their existing SRV and RTV layouts.
+    auto desc = sampled_description(object.d.format, std::max(1u, object.d.width >> level),
+                                    std::max(1u, object.d.height >> level), 1, 0, 1);
+    desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    heap.CreationNodeMask = heap.VisibleNodeMask = 1;
+    ComPtr<ID3D12Resource> storage;
+    check(device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+              D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&storage)), "Create NVN compute image UAV");
+    D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
+    uav.Format = format;
+    uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+    const auto descriptor = cpu_views_.allocate(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    device_->CreateUnorderedAccessView(storage.Get(), nullptr, &uav, descriptor);
+    images.push_back({image, storage.Get(), color, subresource, descriptor});
+    temporary_.push_back(std::move(storage));
+    copy_compute_image(images.back(), false);
+    return descriptor;
+}
+
 void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindings,
                                           const ReplayState &state, int base_instance,
-                                          const p_dispatch *dispatch, bool trace_inputs)
+                                          const p_dispatch *dispatch, bool trace_inputs,
+                                          std::vector<ComputeImage> *images)
 {
     const auto started = timing_.now();
     const bool cache_sampled = reuse_sampled_views_ && !tracing_frame();
@@ -4889,10 +5187,13 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
         if (root_cbv) {
             D3D12_GPU_VIRTUAL_ADDRESS gpu;
             if (binding.kind == DMSH_VK_KIND_SUPPORT) {
-                auto [cached, fresh] = support_uploads_.try_emplace(std::bit_cast<uint32_t>(state.alpha_ref));
+                const uint32_t alpha_func = state.color.alpha_func;
+                const auto key = (uint64_t(alpha_func) << 32) | std::bit_cast<uint32_t>(state.alpha_ref);
+                auto [cached, fresh] = support_uploads_.try_emplace(key);
                 if (fresh) {
                     std::array<float, 348> support{};
                     support[0] = state.alpha_ref;
+                    support[1] = std::bit_cast<float>(alpha_func);
                     for (size_t scale = 48; scale < support.size(); scale += 4) support[scale] = 1.f;
                     cached->second = upload_bytes(std::as_bytes(std::span(support)), true);
                 }
@@ -4977,6 +5278,11 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
             continue;
         }
         if (resource == BindingType::uav) {
+            if (binding.kind == DMSH_VK_KIND_IMG) {
+                if (!images) throw std::runtime_error("NVN writable images require a compute dispatch");
+                view_sources_.push_back(bind_compute_image(state, entry, *images));
+                continue;
+            }
             const auto &range = binding.kind == DMSH_VK_KIND_UBO_PTR ?
                 state.uniform_buffers.at(entry.stage).at(binding.reg) :
                 state.storage_buffers.at(entry.stage).at(binding.reg);
@@ -5048,10 +5354,18 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
             break;
         default:
             handle = static_cast<uint32_t>(state.texture_handles.at(entry.stage).at(binding.reg));
+            // The GPU exposes image slots in the texture table starting at
+            // slot 32. A shader can query a bound image's dimensions there.
+            if (binding.kind == DMSH_VK_KIND_TEX && binding.reg >= 32 &&
+                static_cast<size_t>(binding.reg - 32) < state.image_handles[entry.stage].size()) {
+                const auto image_handle = state.image_handles[entry.stage][binding.reg - 32];
+                if (image_handle) handle = static_cast<uint32_t>(image_handle);
+            }
             break;
         }
         if (resource == BindingType::srv) {
-            const auto address = binding_address(state.texture_pool, handle & 0xfffff);
+            const auto texture_id = handle & 0xfffff;
+            const auto address = texture_id || state.texture_pool.pool ? binding_address(state.texture_pool, texture_id) : 0;
             SampledBinding *remember = nullptr;
             if (cache_sampled) {
                 // Pool registrations and CPU descriptor slots remain stable within a segment.
@@ -5073,14 +5387,54 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
             }
             tex_t object{};
             view_t view{};
-            if (!guest_access_.texture || !guest_access_.texture(address, &object, &view))
-                throw std::runtime_error("Unregistered NVN texture in DXIL binding");
+            const auto bind_null_texture = [&] {
+                D3D12_SHADER_RESOURCE_VIEW_DESC empty{};
+                empty.Format = binding.dim & DMSH_VK_DIM_UINT ? DXGI_FORMAT_R32_UINT :
+                               binding.dim & DMSH_VK_DIM_SINT ? DXGI_FORMAT_R32_SINT : DXGI_FORMAT_R32_FLOAT;
+                empty.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                switch (binding.dim & (DMSH_VK_DIM_MASK | DMSH_VK_DIM_ARRAY | DMSH_VK_DIM_MS)) {
+                case 1:
+                    empty.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                    empty.Texture2D.MipLevels = 1;
+                    break;
+                case 1 | DMSH_VK_DIM_ARRAY:
+                    empty.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+                    empty.Texture2DArray = {0, 1, 0, 1, 0, 0};
+                    break;
+                case 2:
+                    empty.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
+                    empty.Texture3D.MipLevels = 1;
+                    break;
+                case 3:
+                    empty.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
+                    empty.TextureCube.MipLevels = 1;
+                    break;
+                case 3 | DMSH_VK_DIM_ARRAY:
+                    empty.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBEARRAY;
+                    empty.TextureCubeArray = {0, 1, 0, 1, 0};
+                    break;
+                default: throw std::runtime_error("Unsupported null NVN texture dimension " + std::to_string(binding.dim));
+                }
+                const auto descriptor = cpu_views_.allocate(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+                device_->CreateShaderResourceView(nullptr, &empty, descriptor);
+                view_sources_.push_back(descriptor);
+            };
+            if (!address || !guest_access_.texture || !guest_access_.texture(address, &object, &view)) {
+                if (texture_id)
+                    throw std::runtime_error("Unregistered NVN texture " + std::to_string(texture_id) +
+                    " at binding " + std::to_string(binding.binding) + " slot " + std::to_string(binding.reg) +
+                    " offset " + std::to_string(binding.off) + " dimension " + std::to_string(binding.dim) +
+                    " in shader " + std::string(entry.shader->name));
+                bind_null_texture();
+                continue;
+            }
             if (tracing_frame())
                 std::fprintf(stderr, "[nvn]   SRV %u texture #%llu format %d\n", binding.binding,
                              static_cast<unsigned long long>(object.serial), object.d.format);
             const unsigned base_level = view.set_levels ? view.base_level : 0;
-            const unsigned levels = view.set_levels && view.nlevels ? view.nlevels :
-                base_level < object.d.levels ? object.d.levels - base_level : 0;
+            const unsigned available_levels = base_level < object.d.levels ? object.d.levels - base_level : 0;
+            const unsigned levels = view.set_levels && view.nlevels ?
+                std::min(available_levels, unsigned(view.nlevels)) : available_levels;
             const bool volume = object.d.target == NVN_TEXTURE_TARGET_3D;
             const bool cube = object.d.target == NVN_TEXTURE_TARGET_CUBEMAP;
             const bool cube_array = object.d.target == NVN_TEXTURE_TARGET_CUBEMAP_ARRAY;
@@ -5089,16 +5443,35 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
             const unsigned first_slice = view.set_layers ? view.min_layer : 0;
             const unsigned slice_count = view.set_layers && view.nlayers ? view.nlayers :
                 first_slice < slices ? slices - first_slice : 0;
+            const bool slice_2d = (array || cube || cube_array) && view.set_target &&
+                                  view.target == NVN_TEXTURE_TARGET_2D && slice_count == 1;
+            const bool cube_view = array && view.set_target &&
+                (view.target == NVN_TEXTURE_TARGET_CUBEMAP || view.target == NVN_TEXTURE_TARGET_CUBEMAP_ARRAY) &&
+                first_slice % 6 == 0 && slice_count % 6 == 0 && object.d.width == object.d.height;
+            const auto shader_dimension = binding.dim & DMSH_VK_DIM_MASK;
+            if ((object.d.target == NVN_TEXTURE_TARGET_2D || array) &&
+                (shader_dimension == 2 || (shader_dimension == 3 &&
+                    (slice_count < 6 || object.d.width != object.d.height)))) {
+                // Like Vulkan and Metal, read a 2D placeholder as zero in a volume or cube slot.
+                static std::atomic_flag noted;
+                if (!noted.test_and_set())
+                    std::fprintf(stderr, "[nvn] %s binding fallback: shader %.*s slot %u texture %u is 2D\n",
+                                 shader_dimension == 2 ? "3D" : "cube",
+                                 int(entry.shader->name.size()), entry.shader->name.data(),
+                                 unsigned(binding.reg), texture_id);
+                bind_null_texture();
+                continue;
+            }
             if ((!volume && !cube && !cube_array && !array && object.d.target != NVN_TEXTURE_TARGET_2D) ||
                 (volume && !object.d.depth) ||
                 object.d.samples > 1 || !levels ||
-                base_level >= object.d.levels || levels > object.d.levels - base_level ||
                 !slice_count || first_slice >= slices || slice_count > slices - first_slice ||
-                (cube && (first_slice || slice_count != 6)) ||
-                (cube_array && (first_slice % 6 || slice_count % 6)) ||
+                (cube && !slice_2d && (first_slice || slice_count != 6)) ||
+                (cube_array && !slice_2d && (first_slice % 6 || slice_count % 6)) ||
                 // A registration can name another target for an ordinary 2D
                 // image. Its actual sampled shape comes from the DXIL binding.
-                (object.d.target != NVN_TEXTURE_TARGET_2D && view.set_target && view.target != object.d.target) ||
+                (object.d.target != NVN_TEXTURE_TARGET_2D && view.set_target &&
+                 view.target != object.d.target && !slice_2d && !cube_view) ||
                 (view.set_format && view.format != object.d.format &&
                  !(object.d.format == NVN_FORMAT_RGBA8 && view.format == NVN_FORMAT_RGBA8_SRGB &&
                    targets_.contains(object.serial)))) {
@@ -5160,7 +5533,6 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
             desc.Format = sampled_format == DXGI_FORMAT_UNKNOWN
                 ? texture_format(view.set_format ? view.format : object.d.format) : sampled_format;
             const bool shader_array = (binding.dim & DMSH_VK_DIM_ARRAY) != 0;
-            const auto shader_dimension = binding.dim & DMSH_VK_DIM_MASK;
             const auto plane = sampled_format == DXGI_FORMAT_X24_TYPELESS_G8_UINT ||
                 sampled_format == DXGI_FORMAT_X32_TYPELESS_G8X24_UINT ? 1u : 0u;
             if (binding.dim & DMSH_VK_DIM_MS)
@@ -5180,9 +5552,41 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
             } else if (shader_dimension == 1 && shader_array && !volume) {
                 desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
                 desc.Texture2DArray = {base_level, levels, first_slice, slice_count, plane, 0};
-            } else if (shader_dimension == 1 && !shader_array && !volume && slices == 1) {
+            } else if (shader_dimension == 1 && !shader_array && !volume && (slices == 1 || slice_2d)) {
                 desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
                 desc.Texture2D = {base_level, levels, plane, 0};
+                if (slices > 1) {
+                    if (sampled_depth) throw std::runtime_error("Unsupported NVN sampled depth slice");
+                    // A Texture2D shader expects a non-array SRV. Copy the
+                    // selected layer so its view keeps the original mip count.
+                    auto shape = image->GetDesc();
+                    shape.Width = std::max<uint64_t>(1, shape.Width >> base_level);
+                    shape.Height = std::max(1u, shape.Height >> base_level);
+                    shape.DepthOrArraySize = 1;
+                    shape.MipLevels = static_cast<UINT16>(levels);
+                    shape.Flags = D3D12_RESOURCE_FLAG_NONE;
+                    D3D12_HEAP_PROPERTIES heap{};
+                    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+                    heap.CreationNodeMask = heap.VisibleNodeMask = 1;
+                    ComPtr<ID3D12Resource> layer;
+                    check(device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &shape,
+                              D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&layer)), "Create NVN 2D view of array slice");
+                    transition(image, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                    for (unsigned mip = 0; mip < levels; ++mip) {
+                        D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
+                        src.pResource = image;
+                        src.SubresourceIndex = first_slice * object.d.levels + base_level + mip;
+                        dst.pResource = layer.Get();
+                        dst.SubresourceIndex = mip;
+                        list_->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+                    }
+                    transition(image, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+                    transition(layer.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+                    image = layer.Get();
+                    temporary_.push_back(std::move(layer));
+                    desc.Texture2D.MostDetailedMip = 0;
+                    remember = nullptr;
+                }
             } else {
                 throw std::runtime_error("Incompatible NVN DXIL sampled texture dimension " +
                     std::to_string(binding.dim) + " for target " + std::to_string(object.d.target) +
@@ -5190,11 +5594,14 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
             }
             desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
             const bool opaque_bc1 = object.d.format == NVN_FORMAT_RGB_DXT1 || object.d.format == NVN_FORMAT_RGB_DXT1_SRGB;
-            if (view.set_swizzle || object.set_swz || opaque_bc1) {
+            const bool swap_red_blue = object.d.format == NVN_FORMAT_RGB565;
+            if (view.set_swizzle || object.set_swz || opaque_bc1 || swap_red_blue) {
                 std::array<UINT, 4> swizzle{};
                 for (unsigned c = 0; c < 4; ++c) {
-                    const auto channel = view.set_swizzle ? view.swz[c] : object.set_swz ? (object.swz >> (3 * c)) & 7 : c + 2;
+                    auto channel = view.set_swizzle ? view.swz[c] : object.set_swz ? (object.swz >> (3 * c)) & 7 : c + 2;
                     if (channel > 5) throw std::runtime_error("Invalid NVN texture swizzle");
+                    // NVN RGB565 stores red in the low bits. DXGI B5G6R5 names those bits blue.
+                    if (swap_red_blue && (channel == 2 || channel == 4)) channel = 6 - channel;
                     swizzle[c] = opaque_bc1 && channel == 5 ? D3D12_SHADER_COMPONENT_MAPPING_FORCE_VALUE_1 :
                         channel < 2 ? channel + 4 : channel - 2;
                 }
@@ -5214,15 +5621,21 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
                 *remember = {sampled_binding_epoch_, address, binding.dim, cached->second,
                              sampled_attachment, object.serial, sampled_depth};
         } else {
-            const auto address = binding_address(state.sampler_pool, static_cast<unsigned>(handle >> 20));
+            const auto sampler_id = static_cast<unsigned>(handle >> 20);
+            const auto address = sampler_id || state.sampler_pool.pool ? binding_address(state.sampler_pool, sampler_id) : 0;
             // Pool registration is stable while the bridge replays the queue.
             if (const auto cached = sampler_descriptors_.find(address); cached != sampler_descriptors_.end()) {
                 sampler_sources_.push_back(cached->second);
                 continue;
             }
             samp_par state_sampler{};
-            if (!guest_access_.sampler || !guest_access_.sampler(address, &state_sampler))
-                throw std::runtime_error("Unregistered NVN sampler in DXIL binding");
+            if (!address || !guest_access_.sampler || !guest_access_.sampler(address, &state_sampler)) {
+                if (sampler_id)
+                    throw std::runtime_error("Unregistered NVN sampler " + std::to_string(sampler_id) +
+                        " at binding " + std::to_string(binding.binding) + " in shader " + std::string(entry.shader->name));
+                // Optional inputs and image size queries can have no sampler.
+                state_sampler.ws = state_sampler.wt = state_sampler.wr = NVN_WRAP_MODE_CLAMP_TO_EDGE;
+            }
             if (state_sampler.reduction > NVN_SAMPLER_REDUCTION_MAX || !std::isfinite(state_sampler.aniso))
                 throw std::runtime_error("Invalid NVN sampler reduction or anisotropy");
             const auto min = state_sampler.minf & 1 ? D3D12_FILTER_TYPE_LINEAR : D3D12_FILTER_TYPE_POINT;
@@ -5334,8 +5747,10 @@ void Replay::Device::dispatch_guest(const p_dispatch &command, GuestProgram &pro
     }
     list_->SetComputeRootSignature(program.compute_root.Get());
     list_->SetPipelineState(program.compute_pipeline.Get());
-    bind_guest_resources(bindings, state, 0, &command, false);
+    std::vector<ComputeImage> images;
+    bind_guest_resources(bindings, state, 0, &command, false, &images);
     list_->Dispatch(command.x, command.y, command.z);
+    for (const auto &image : images) copy_compute_image(image, true);
 }
 
 void Replay::Device::graphics_root(GuestPipeline &geometry, const GraphicsShader &vertex, const GraphicsShader &fragment)
@@ -5426,7 +5841,13 @@ D3D12_GRAPHICS_PIPELINE_STATE_DESC Replay::Device::graphics_desc(const GuestPipe
         if (geometry.empty()) geometry = vertex.point_geometry;
         desc.GS = {geometry.data(), geometry.size()};
     }
-    auto pixel = linked(fragment.name, vertex.name, "", "ps");
+    const bool alpha = key.color & graphics_alpha_test;
+    auto pixel = linked(fragment.name, vertex.name, alpha ? ".alpha" : "", "ps");
+    if (pixel.empty() && alpha) {
+        pixel = linked(fragment.name, {}, ".alpha", "ps");
+        if (pixel.empty())
+            throw std::runtime_error("DXIL library needs an alpha test variant for " + std::string(fragment.name));
+    }
     if (pixel.empty()) pixel = fragment.code;
     desc.PS = {pixel.data(), pixel.size()};
     desc.InputLayout = {input.data(), attribute_count};
@@ -5571,7 +5992,7 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
         throw std::runtime_error("NVN point draw needs a matching point-sprite shader pipeline");
     if (state.samples.samples > 1 || state.samples.a2c || state.polygon.mode != NVN_POLYGON_MODE_FILL ||
         state.polygon.cull == NVN_FACE_FRONT_AND_BACK ||
-        state.color.logic_op != NVN_LOGIC_OP_COPY || state.color.alpha_func != NVN_ALPHA_FUNC_ALWAYS)
+        state.color.logic_op != NVN_LOGIC_OP_COPY)
         throw std::runtime_error("Unsupported NVN guest graphics pipeline state: inputs " +
             std::to_string(vertex.inputs) + " stencil " + std::to_string(state.depth_stencil.st) +
             " depth " + std::to_string(state.depth_stencil.dt) + " samples " + std::to_string(state.samples.samples) +
@@ -5607,6 +6028,8 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
     // Key only the state used by the native pipeline. Guest state objects may
     // carry padding or settings for inactive attachments and vertex streams.
     GuestPipelineKey key{};
+    if (rasterize && fragment.alpha_test && state.color.alpha_func && state.color.alpha_func != NVN_ALPHA_FUNC_ALWAYS)
+        key.color |= graphics_alpha_test;
     key.polygon = state.polygon.cull | (state.polygon.front << 2);
     key.depth_clamp = state.depth_clamp;
     key.lower_left = state.region.lower_left;
@@ -5636,6 +6059,7 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
     auto *depth = rasterize && state.depth.serial
         ? (preview ? &preview->depth : &depth_target(state.depth.serial)) : nullptr;
     D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
+    UINT stencil_ref = 0;
     if (depth) {
         if (depth->width(state.depth.level) != target.width(level) ||
             depth->height(state.depth.level) != target.height(level))
@@ -5644,9 +6068,31 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
         const auto &ds = state.depth_stencil;
         key.depth_stencil = ds.dt | (ds.dw << 1) | (ds.dt ? ds.df << 2 : 0);
         if (ds.st) {
-            if (!depth->layout.stencil || state.stencil[0] != state.stencil[1])
-                throw std::runtime_error("Unsupported NVN stencil target or independent face masks");
-            key.stencil_masks = {state.stencil[0][0], state.stencil[0][1]};
+            const auto stencil_face = state.polygon.cull == NVN_FACE_FRONT ? 1u : 0u;
+            if (!depth->layout.stencil)
+                throw std::runtime_error("NVN stencil test on a depth-only target");
+            key.stencil_masks = {state.stencil[stencil_face][0], state.stencil[stencil_face][1]};
+            stencil_ref = state.stencil[stencil_face][2] & 0xff;
+            if (state.polygon.cull == NVN_FACE_NONE && state.stencil[0] != state.stencil[1]) {
+                if (state.stencil[1][0] != key.stencil_masks[0] ||
+                    state.stencil[1][1] != key.stencil_masks[1])
+                    throw std::runtime_error("Unsupported NVN independent stencil read or write masks");
+                const auto reference_bits = [&](unsigned compare, unsigned fail, unsigned zfail, unsigned pass) {
+                    const bool tests_ref = compare != NVN_STENCIL_FUNC_ALWAYS && compare != NVN_STENCIL_FUNC_NEVER;
+                    const bool writes_ref = (compare != NVN_STENCIL_FUNC_ALWAYS && fail == NVN_STENCIL_OP_REPLACE) ||
+                        (compare != NVN_STENCIL_FUNC_NEVER &&
+                            ((ds.dt && ds.df != NVN_DEPTH_FUNC_ALWAYS && zfail == NVN_STENCIL_OP_REPLACE) ||
+                             ((!ds.dt || ds.df != NVN_DEPTH_FUNC_NEVER) && pass == NVN_STENCIL_OP_REPLACE)));
+                    return (tests_ref ? key.stencil_masks[0] : 0) | (writes_ref ? key.stencil_masks[1] : 0);
+                };
+                // The shared D3D12 reference needs to agree only on bits used by each face.
+                const auto front_bits = reference_bits(ds.sf_f, ds.fail_f, ds.zfail_f, ds.zpass_f);
+                const auto back_bits = reference_bits(ds.sf_b, ds.fail_b, ds.zfail_b, ds.zpass_b);
+                const UINT back_ref = state.stencil[1][2] & 0xff;
+                if ((stencil_ref ^ back_ref) & front_bits & back_bits)
+                    throw std::runtime_error("Unsupported NVN conflicting front and back stencil references");
+                stencil_ref = (stencil_ref & front_bits) | (back_ref & back_bits);
+            }
             key.depth_stencil |= uint64_t{1} << 6 |
                 uint64_t(ds.sf_f) << 7 | uint64_t(ds.sf_b) << 11 |
                 uint64_t(ds.fail_f) << 15 | uint64_t(ds.zfail_f) << 19 | uint64_t(ds.zpass_f) << 23 |
@@ -5852,7 +6298,7 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
     set_draw_region(target, state.region, level);
     list_->OMSetRenderTargets(key.target_count, rtvs.data(), FALSE, depth ? &dsv : nullptr);
     list_->OMSetBlendFactor(state.blend_color.rgba);
-    if (depth && state.depth_stencil.st) list_->OMSetStencilRef(state.stencil[0][2] & 0xff);
+    if (depth && state.depth_stencil.st) list_->OMSetStencilRef(stencil_ref);
     list_->IASetPrimitiveTopology(topology.topology);
     const bool sample_draw = gpu_pass_open_ && gpu_passes_.size() == gpu_draw_pass_ &&
                              gpu_timing_used_ <= gpu_timing_slots - 2;
@@ -6074,7 +6520,16 @@ void Replay::Device::replay(std::span<const std::byte> records, ReplayState &sta
             break;
         }
         case OP_COPY_B2B: copy(read_payload<p_copy_b2b>(payload)); break;
-        case OP_COPY_B2T: copy_texture(payload); break;
+        case OP_COPY_B2T:
+            if (buffers_.empty()) copy_guest_texture_buffer(payload, state.copy_row_stride, true);
+            else copy_texture(payload);
+            break;
+        case OP_COPY_T2B: copy_guest_texture_buffer(payload, state.copy_row_stride, false); break;
+        case OP_COPY_STRIDE: {
+            const auto stride = read_payload<p_copy_stride>(payload);
+            if (!stride.image) state.copy_row_stride = stride.stride;
+            break;
+        }
         case OP_COPY_T2T: copy_textures(payload); break;
         case OP_CLEAR_TEX: if (state.draw_enabled) clear_texture(payload); break;
         case OP_CLEAR_BUF: fill(read_payload<p_clear_buf>(payload)); break;
@@ -6239,19 +6694,20 @@ void Replay::Device::replay(std::span<const std::byte> records, ReplayState &sta
             state.texture_handles.at(normalized.stage).at(normalized.first) = normalized.h[0];
             break;
         }
-        case OP_BIND_TEX: {
-            constexpr auto header = offsetof(p_bind_handles, h);
-            if (payload.size() < header) throw std::runtime_error("Truncated NVN texture bindings");
+        case OP_BIND_TEX: case OP_BIND_IMG: {
+            constexpr auto binding_header = offsetof(p_bind_handles, h);
+            if (payload.size() < binding_header) throw std::runtime_error("Truncated NVN texture bindings");
             p_bind_handles info{};
-            std::memcpy(&info, payload.data(), header);
-            auto &slots = state.texture_handles.at(info.stage);
+            std::memcpy(&info, payload.data(), binding_header);
+            auto slots = header.op == OP_BIND_IMG ? std::span<uint64_t>(state.image_handles.at(info.stage))
+                                                 : std::span<uint64_t>(state.texture_handles.at(info.stage));
             if (info.first < 0 || static_cast<size_t>(info.first) > slots.size() || info.n < 0 ||
                 static_cast<size_t>(info.n) > std::size(info.h) ||
                 static_cast<size_t>(info.n) > slots.size() - info.first)
                 throw std::runtime_error("Invalid NVN texture binding range");
             const auto bytes = info.n * sizeof(info.h[0]);
             if (!bytes) break;
-            const auto data = info.defer ? guest_bytes(info.src, bytes) : payload.subspan(header);
+            const auto data = info.defer ? guest_bytes(info.src, bytes) : payload.subspan(binding_header);
             if (data.size() != bytes) throw std::runtime_error("Invalid NVN texture binding size");
             std::memcpy(slots.data() + info.first, data.data(), bytes);
             break;

@@ -270,8 +270,12 @@ def launch_spec(settings, work, host):
         raise ValueError('Select a built Windows ARM64 host in Settings')
     root = work / 'windows-builds' / build['directory']
     save = Path(settings['save']) if settings.get('save') else work / 'windows-save'
+    save.mkdir(parents=True, exist_ok=True)
     for kind in ('account', 'device'):
-        (save / kind).mkdir(parents=True, exist_ok=True)
+        # A stopped transaction can have moved the committed save aside. The
+        # host restores it before accepting requests on that save mount.
+        if not (save / f'{kind}.nx-old').exists():
+            (save / kind).mkdir(exist_ok=True)
     env = dict(os.environ, DM_GAME=build['id'], DM_HORIZON_ROMFS=str(root / 'romfs.bin'),
                DM_HORIZON_SAVE=str(save), DM_OPMODE='1' if settings.get('mode') == 'docked' else '0')
     for variable, value in {

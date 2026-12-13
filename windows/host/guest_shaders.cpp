@@ -115,6 +115,7 @@ public:
                     throw std::runtime_error("Invalid shader binding metadata entry");
                 shader.vertex_inputs = entry.vin_mask;
                 shader.vertex_types = entry.vin_types;
+                shader.alpha_test = (entry.flags & DMSH_VK_F_ALPHA_TEST) != 0;
                 shader.bindings.resize(entry.bind_count);
                 shader.constants.resize(entry.c1_len);
                 if (!bindings.empty() && !shader.bindings.empty())
@@ -179,9 +180,11 @@ void GuestShaders::read_dxil(const std::string &name, const ManifestEntry &entry
 std::span<const std::byte> GuestShaders::linked_shader(std::string_view key, std::string_view partner,
                                                       std::string_view suffix, std::string_view stage)
 {
-    if (key.empty() || partner.empty()) return {};
+    if (key.empty() || (partner.empty() && suffix.empty())) return {};
     std::string name(key);
-    name.append(suffix).append(".linked-").append(partner).append(".dxil");
+    name.append(suffix);
+    if (!partner.empty()) name.append(".linked-").append(partner);
+    name.append(".dxil");
     if (const auto loaded = linked_shaders_.find(name); loaded != linked_shaders_.end()) return loaded->second;
     const auto entry = manifest_.find(name);
     if (entry == manifest_.end()) return {};

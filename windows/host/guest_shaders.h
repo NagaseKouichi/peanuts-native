@@ -18,6 +18,7 @@ struct GuestDxil {
     std::vector<std::byte> lower_left_code;
     std::vector<std::byte> point_code, point_lower_left_code, point_geometry;
     bool point_coord = false;
+    bool alpha_test = false;
     uint32_t vertex_inputs = 0;
     uint64_t vertex_types = 0;
     std::vector<dmsh_vk_bind> bindings;

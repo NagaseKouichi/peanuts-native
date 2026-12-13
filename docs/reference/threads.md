@@ -190,6 +190,14 @@ Guest threads, their synchronization and how the host schedules them. Each entry
 
 ## Synchronization and address arbitration
 
+### Empty wait sets and cancellation on Windows
+
+- **Symptom:** A Windows guest aborts with result `0x1c01` from the SDK's multiwait during movie startup.
+- **Cause:** The SDK can wait without kernel handles because a guest-side holder can wake it through `CancelSynchronization`. The host rejected an indefinite wait on an empty handle set.
+- **Fix:** Preserve pending cancellation and use an alertable Windows wait, including when the handle set is empty. A queued APC wakes an active wait without using one of the 64 object slots. The host consumes the cancellation with Horizon result `0xec01`.
+- **Check:** The Windows synthetic NSO has a worker cancel the main thread's empty wait and checks that the next zero-time wait reports a timeout.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
+
 ### `SignalToAddress` type 2 with count ≤ 0
 
 - **Symptom:** none seen; found while investigating [Fire Emblem Engage](../../dm/games/0100A6301214E000/README.md)'s demo crash, which it did not change (that was the address-space shortage, [Size-aligned regions exhaust the alias address space](memory.md#size-aligned-regions-exhaust-the-alias-address-space)).

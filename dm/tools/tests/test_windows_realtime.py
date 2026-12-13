@@ -1,4 +1,4 @@
-"""Check the Windows launcher preset without a game or graphics device."""
+"""Check Windows launcher preparation without a game or graphics device."""
 import json
 import os
 from pathlib import Path
@@ -85,6 +85,19 @@ class RealtimePreset(unittest.TestCase):
             env = self.launch(version, enabled)
             self.assertNotIn('DM_HORIZON_FPS_PLAN', env)
             self.assertFalse(library.REALTIME_DEFAULTS.keys() & env.keys())
+
+    def test_launch_preserves_interrupted_save_for_host_recovery(self):
+        root = self.work / 'windows-save'
+        previous = root / 'account.nx-old'
+        previous.mkdir(parents=True)
+        (previous / 'current.bin').write_bytes(b'committed')
+
+        env = self.launch(1, False)
+
+        self.assertEqual(Path(env['DM_HORIZON_SAVE']), root)
+        self.assertFalse((root / 'account').exists())
+        self.assertEqual((previous / 'current.bin').read_bytes(), b'committed')
+        self.assertTrue((root / 'device').is_dir())
 
     def test_explicit_overrides_win(self):
         env = self.launch(1, True, DM_HORIZON_WORKER_POOL='0',

@@ -1,6 +1,9 @@
 #include "guest_code.h"
+#include "audio_out.h"
+#include "amiibo_platform.h"
 #include "graphics_bridge.h"
 #include "hid_input.h"
+#include "hipc.h"
 #include "horizon.h"
 #include "linear_write_watch.h"
 #include "nvn_d3d12.h"
@@ -11,6 +14,7 @@ extern "C" {
 #include "sprite_preview.h"
 #include "selftest_bounded_constants_dxil.h"
 #include "selftest_compute_dxil.h"
+#include "selftest_write_image_dxil.h"
 #include "selftest_fragment_dxil.h"
 #include "selftest_feedback_dxil.h"
 #include "selftest_vertex_dxil.h"
@@ -22,6 +26,7 @@ extern "C" {
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -38,6 +43,168 @@ extern const unsigned char nx_guest_fixture_end[];
 int windows_launcher_input(DWORD launcher_pid);
 
 namespace {
+
+void test_service_ipc()
+{
+    wchar_t temp[MAX_PATH]{}, name[MAX_PATH]{};
+    const auto temp_length = GetTempPathW(MAX_PATH, temp);
+    if (!temp_length || temp_length >= MAX_PATH ||
+        !GetTempFileNameW(temp, L"nxs", 0, name) || !DeleteFileW(name) || !CreateDirectoryW(name, nullptr))
+        throw std::runtime_error("Cannot create the save IPC test directory");
+    struct TestDirectory {
+        std::filesystem::path path;
+        ~TestDirectory()
+        {
+            std::error_code error;
+            std::filesystem::remove_all(path, error);
+        }
+    } root{name};
+    std::filesystem::create_directories(root.path / "device.nx-old" / "last-commit");
+    std::filesystem::create_directories(root.path / "device.nx-new" / "interrupted");
+    std::filesystem::create_directories(root.path / "device.nx-work" / "uncommitted");
+    std::filesystem::create_directory(root.path / "device"); // An older launcher may recreate it before recovery.
+    wchar_t previous[MAX_PATH]{};
+    if (GetEnvironmentVariableW(L"DM_HORIZON_SAVE", previous, MAX_PATH) >= MAX_PATH)
+        throw std::runtime_error("Cannot preserve the save environment for self-test");
+    struct SaveEnvironment {
+        const wchar_t *previous;
+        ~SaveEnvironment() { SetEnvironmentVariableW(L"DM_HORIZON_SAVE", *previous ? previous : nullptr); }
+    } environment{previous};
+    if (!SetEnvironmentVariableW(L"DM_HORIZON_SAVE", name))
+        throw std::runtime_error("Cannot set the save environment for self-test");
+
+    HorizonIpc ipc;
+    struct Buffers {
+        char first[0x301]{};
+        char second[0x301]{};
+        std::array<uint8_t, 0x310> entry{};
+    } buffers;
+    const auto accessible = +[](const void *context, uint64_t address, uint64_t size) noexcept {
+        const auto begin = reinterpret_cast<uint64_t>(context);
+        return address >= begin && address - begin <= sizeof(Buffers) && size <= sizeof(Buffers) - (address - begin);
+    };
+    const HorizonIpc::GuestMemory memory{&buffers, accessible, accessible};
+    std::array<uint32_t, 64> message{};
+    uint32_t domain_object = 0;
+    const auto expect = [](bool ok, const char *operation) {
+        if (!ok) throw std::runtime_error(std::string("Horizon IPC self-test: ") + operation);
+    };
+    const auto call = [&](uint32_t handle, uint32_t command, std::initializer_list<uint32_t> args = {},
+                          const char *path = nullptr, const char *destination = nullptr,
+                          bool read = false, bool pid = false, bool control = false) {
+        message.fill(0);
+        message[0] = control ? 5 : 4;
+        size_t data = 2;
+        if (pid) {
+            message[2] = 1;
+            data += 3;
+        }
+        const auto pointer = [&](char *out, const char *in) {
+            std::strcpy(out, in);
+            const auto address = reinterpret_cast<uint64_t>(out);
+            message[0] += 1u << 16;
+            message[data++] = (0x301u << 16) | ((address >> 32) & 15) << 12 | ((address >> 36) & 63) << 6;
+            message[data++] = static_cast<uint32_t>(address);
+        };
+        if (path) pointer(buffers.first, path);
+        if (destination) pointer(buffers.second, destination);
+        if (read) {
+            const auto output = reinterpret_cast<uint64_t>(buffers.entry.data());
+            message[0] |= 0x100u << 16;
+            message[data++] = static_cast<uint32_t>(buffers.entry.size());
+            message[data++] = static_cast<uint32_t>(output);
+            message[data++] = ((output >> 32) & 15) << 28 | (output >> 36) << 2;
+        }
+        auto cmif = (data + 3) & ~size_t{3};
+        if (domain_object && !control) {
+            message[cmif] = 1 | static_cast<uint32_t>((4 + args.size()) * 4) << 16;
+            message[cmif + 1] = domain_object;
+            cmif += 4;
+        }
+        message[cmif] = 0x49434653;
+        message[cmif + 2] = command;
+        std::copy(args.begin(), args.end(), message.begin() + cmif + 4);
+        message[1] = static_cast<uint32_t>(cmif + 4 + args.size() - data) | (pid ? 1u << 31 : 0);
+        expect(ipc.send(handle, message, memory) == 0, "CMIF transport");
+        return message[domain_object && !control ? 10 : 6];
+    };
+    uint64_t sm = 0;
+    expect(ipc.connect_sm(sm) == 0, "connect sm");
+    expect(call(sm, 0, {}, nullptr, nullptr, false, true) == 0, "initialize sm");
+    expect(call(sm, 1, {0x6d7061, 0}) == 0, "open apm");
+    const auto apm = message[3];
+    expect(call(apm, 0) == 0, "open APM configuration session");
+    const auto performance = message[3];
+    const auto configured = windows_apm_get_configuration(1);
+    expect(call(performance, 0, {1, 0x20003}) == 0 && windows_apm_get_configuration(1) == 0x20003,
+           "set performance configuration through IPC");
+    windows_apm_set_configuration(1, configured);
+    expect(call(performance, 1, {1}) == 0 && message[8] == configured && call(performance, 1, {2}) != 0,
+           "read performance configuration through IPC");
+    expect(call(sm, 1, {0x6c746370, 0}) == 0, "open pctl factory");
+    const auto pctl = message[3];
+    expect(call(pctl, 1, {0, 0}, nullptr, nullptr, false, true) == 0, "create application pctl service");
+    const auto parental = message[3];
+    expect(call(parental, 1018) != 0 && call(parental, 1) == 0 &&
+           call(parental, 1018) == 0x1ba8e && call(parental, 1001) == 0x1ba8e && call(parental, 1017) == 0,
+           "keep communication unavailable offline");
+    std::puts("Windows APM configuration and PCTL offline policy passed");
+    expect(call(sm, 1, {0x2d707366, 0x00767273}) == 0, "open fsp-srv");
+    const auto fsp = message[3];
+    expect(call(fsp, 1, {0, 0}, nullptr, nullptr, false, true) == 0, "initialize fsp-srv");
+    const std::initializer_list<uint32_t> device_save{1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3};
+    expect(call(fsp, 51, device_save) == 0, "open writable device save");
+    const auto save = message[3];
+    expect(call(save, 7, {}, "/last-commit") == 0 && call(save, 7, {}, "/interrupted") == 0x202 &&
+           call(save, 7, {}, "/uncommitted") == 0x202, "recover the preceding commit after interrupted publication");
+    expect(call(fsp, 53, device_save) == 0, "open read-only device save");
+    const auto readonly = message[3];
+    expect(call(save, 2, {}, "/first") == 0 && call(save, 2, {}, "/first/child") == 0, "create test directories");
+    expect(call(save, 0, {0, 0, 5, 0}, "/first/sample") == 0, "create test file");
+    expect(call(save, 3, {}, "/first") != 0 && call(save, 1, {}, "/first/child") == 0x202, "reject wrong deletion");
+    expect(call(readonly, 1, {}, "/first/sample") != 0 &&
+           call(readonly, 5, {}, "/first/sample", "/first/changed") != 0, "reject read-only mutations");
+    expect(call(save, 5, {}, "/first/sample", "/first/child") == 0x402 &&
+           call(save, 5, {}, "/first/sample", "/../outside") != 0, "reject replacement and path escape");
+    expect(call(save, 5, {}, "/first/sample", "/first/changed") == 0 &&
+           call(save, 6, {}, "/first", "/second") == 0, "rename file and directory");
+    const auto committed_file = root.path / "device" / "second" / "changed";
+    expect(!std::filesystem::exists(committed_file), "hide writes before commit");
+    expect(call(save, 8, {3}, "/second/changed") == 0, "open a writable file across commit");
+    const auto open_file = message[3];
+    expect(call(save, 10) == 0 && std::filesystem::file_size(committed_file) == 5 &&
+           call(open_file, 4) == 0 && message[8] == 5, "publish complete save with a live working-file handle");
+    expect(ipc.close(open_file) == 0, "close working-file handle");
+    expect(call(readonly, 9, {2}, "/second") == 0, "open files-only directory");
+    const auto directory = message[3];
+    expect(call(directory, 1) == 0 && message[8] == 1, "filtered entry count");
+    expect(call(directory, 0, {}, nullptr, nullptr, true) == 0 && message[8] == 1 &&
+           std::strcmp(reinterpret_cast<const char *>(buffers.entry.data()), "changed") == 0 &&
+           buffers.entry[0x304] == 1 && buffers.entry[0x308] == 5, "read entry name, type and size");
+    expect(call(directory, 1) == 0 && message[8] == 1 &&
+           call(directory, 0, {}, nullptr, nullptr, true) == 0 && message[8] == 0, "entry count and end of directory");
+    expect(ipc.close(directory) == 0, "close directory");
+    expect(call(readonly, 0, {}, nullptr, nullptr, false, false, true) == 0, "convert to domain");
+    domain_object = message[8];
+    expect(call(readonly, 9, {0x80000003}, "/second") == 0, "open mixed directory in domain");
+    domain_object = message[12];
+    expect(call(readonly, 1) == 0 && message[12] == 2, "count domain directory entries");
+    expect(call(readonly, 0, {}, nullptr, nullptr, true) == 0 && message[12] == 1 && !buffers.entry[0x308] &&
+           call(readonly, 0, {}, nullptr, nullptr, true) == 0 && message[12] == 1 && !buffers.entry[0x308],
+           "paged domain directory with sizes omitted");
+    domain_object = 0;
+    expect(ipc.close(readonly) == 0, "close directory domain");
+    expect(call(save, 11, {}, "/") == 0 && call(save, 12, {}, "/") == 0 && (message[8] || message[9]),
+           "query volume space");
+    expect(call(save, 1, {}, "/second/changed") == 0 && call(save, 3, {}, "/second/child") == 0,
+           "delete file and empty directory");
+    expect(call(save, 2, {}, "/second/child") == 0 &&
+           call(save, 4, {}, "/second") == 0 && call(save, 7, {}, "/second") == 0x202, "delete directory tree");
+    expect(std::filesystem::exists(committed_file) && call(save, 10) == 0 &&
+           !std::filesystem::exists(committed_file), "publish deletions only at commit");
+    expect(call(save, 4, {}, "/") != 0 && call(save, 7, {}, "/") == 0, "keep the mount root");
+    std::puts("Windows save IPC renames, deletion, directory handles and space queries passed");
+}
 
 void test_linear_watch()
 {
@@ -104,6 +271,14 @@ void test_hid_ring()
     const uint32_t id = 0x20;
     input.set_styles(2);
     input.activate(true);
+    auto *condition = reinterpret_cast<std::byte *>(storage.data()) + 0x3e200;
+    if (!std::to_integer<uint8_t>(condition[12]))
+        throw std::runtime_error("Activated Npad condition was not published");
+    input.set_joy_hold_type(1);
+    uint32_t hold_type;
+    std::memcpy(&hold_type, condition + 8, sizeof(hold_type));
+    if (input.joy_hold_type() != 1 || hold_type != 1)
+        throw std::runtime_error("Npad hold orientation did not reach shared memory");
     input.set_ids(std::span(&id, 1));
     input.set_styles(2);
     constexpr size_t ring = (0x9a00 + 8 * 0x5000 + 0x378) / sizeof(uint64_t);
@@ -152,19 +327,40 @@ void test_hid_ring()
     if (buttons(0, 0x28) != pad_two_buttons || buttons(3, 0x28) != 2 || buttons(3, 0x1408) != 2 ||
         WaitForSingleObject(player_four_event, 0) != WAIT_OBJECT_0)
         throw std::runtime_error("Hot-plug changed player one or omitted the requested multiplayer slot");
+    uint32_t player_count, selected_id;
+    if (input.controller_support(2, 4, false, player_count, selected_id) || player_count != 2 || selected_id != 0 ||
+        input.controller_support(1, 4, true, player_count, selected_id) || player_count != 1 ||
+        input.controller_support(3, 4, false, player_count, selected_id) != (202u | 3101u << 9) || player_count != 0)
+        throw std::runtime_error("Controller support returned the wrong connected players");
     input.vibrate(3, 0, {1, 160, 0.5f, 320});
     if (controller_motors[0] != 0x7fffffff || controller_motors[2])
         throw std::runtime_error("Vibration went to the wrong controller");
+    ResetEvent(player_four_event);
+    if (!input.swap_assignments(0, 3) || buttons(0, 0x28) != 2 || buttons(3, 0x28) != pad_two_buttons ||
+        WaitForSingleObject(player_four_event, 0) != WAIT_OBJECT_0 || input.swap_assignments(0, 10))
+        throw std::runtime_error("Npad assignment swap did not move both devices and signal the slot event");
+    input.vibrate(0, 0, {0.5f, 160, 1, 320});
+    if (controller_motors[0] != 0xffff7fff || controller_motors[2] || !input.swap_assignments(3, 0))
+        throw std::runtime_error("Npad assignment swap did not move vibration routing");
     ResetEvent(player_four_event);
     connected_controllers = 1u << 2;
     input.activate(true);
     if (buttons(3, 0x28) || controller_motors[0] || input.has_vibration(3) ||
         WaitForSingleObject(player_four_event, 0) != WAIT_OBJECT_0)
         throw std::runtime_error("Disconnected Npad retained input or vibration");
+    if (!input.disconnect(0)) throw std::runtime_error("Valid Npad disconnect failed");
+    input.activate(true);
+    if (buttons(0, 0x28) || input.has_vibration(0))
+        throw std::runtime_error("Held input reconnected the Npad after a guest disconnect");
+    connected_controllers = 0;
+    input.activate(true);
+    connected_controllers = 1u << 2;
     input.set_ids(std::span(&id, 1));
     input.set_styles(2);
     if (buttons(8, 0x378) != pad_two_buttons || !input.has_vibration(id))
         throw std::runtime_error("Controller input did not move to the handheld slot");
+    if (!input.disconnect(id) || buttons(8, 0x378) != pad_two_buttons || !input.has_vibration(id))
+        throw std::runtime_error("DisconnectNpad detached the handheld controls");
     connected_controllers = 0;
     std::puts("Windows HID routes XInput player slots, hot-plug events, sticks and vibration");
 }
@@ -560,6 +756,24 @@ void test_nvn_replay()
         throw std::runtime_error("D3D12 texture clear changed pixels outside its region or missed the region");
     std::puts("NVN texture region clear and D3D12 pixel readback passed");
 
+    auto packed_region = region;
+    packed_region.snapshot.serial = 0x3f01;
+    packed_region.snapshot.d.target = NVN_TEXTURE_TARGET_2D;
+    packed_region.snapshot.d.format = NVN_FORMAT_R11G11B10F;
+    packed_region.snapshot.d.levels = 1;
+    packed_region.clear.tex = &packed_region.snapshot;
+    packed_region.clear.r = {0, 0, 0, width, height, 1};
+    packed_region.clear.c.f[1] = 0.5f;
+    replay.submit(std::as_bytes(std::span(&packed_region, 1)));
+    const auto packed_clear = replay.read_color_target(packed_region.snapshot.serial);
+    if (packed_clear.size() < sizeof(uint32_t))
+        throw std::runtime_error("Missing packed float texture readback");
+    uint32_t first_pixel;
+    std::memcpy(&first_pixel, packed_clear.data(), sizeof(first_pixel));
+    if (first_pixel != (0x380u << 11))
+        throw std::runtime_error("First-use packed float texture clear did not reach the GPU");
+    std::puts("NVN first-use packed float texture clear passed");
+
     std::array<uint8_t, 16> linear{0, 0, 0, 0, 255, 255, 0, 255};
     struct {
         op_hdr header;
@@ -602,6 +816,34 @@ void test_nvn_replay()
         pixel(3, 3) != std::array<uint8_t, 4>{0, 0, 255, 255})
         throw std::runtime_error("D3D12 scaled NVN copy did not preserve its destination rectangle");
     std::puts("NVN scaled texture copy and D3D12 pixel readback passed");
+
+    auto mirrored = transfer;
+    mirrored.copy.src = &mirrored.snapshots[0];
+    mirrored.copy.dst = &mirrored.snapshots[1];
+    mirrored.copy.sr = {0, 0, 0, 2, 2, 1};
+    mirrored.copy.dr = {3, 3, 0, 2, 2, 1};
+    mirrored.copy.flags = NVN_COPY_FLAGS_MIRROR_X_BIT | NVN_COPY_FLAGS_MIRROR_Y_BIT;
+    replay.submit(std::as_bytes(std::span(&mirrored, 1)));
+    if (pixel(3, 4) != std::array<uint8_t, 4>{255, 255, 0, 255} ||
+        pixel(3, 3) != std::array<uint8_t, 4>{0, 0, 0, 0})
+        throw std::runtime_error("D3D12 NVN copy did not mirror both axes");
+    std::puts("NVN mirrored texture copy and D3D12 pixel readback passed");
+
+    auto conversion = transfer;
+    conversion.snapshots[0] = packed_region.snapshot;
+    conversion.snapshots[1].serial = 0x3f02;
+    conversion.snapshots[1].d.format = NVN_FORMAT_RGBA8_SRGB;
+    replay.add_color_target(conversion.snapshots[1].serial, width, height);
+    conversion.copy.src = &conversion.snapshots[0];
+    conversion.copy.dst = &conversion.snapshots[1];
+    conversion.copy.sr = conversion.copy.dr = {0, 0, 0, 1, 1, 1};
+    conversion.copy.flags = NVN_COPY_FLAGS_LINEAR_FILTER_BIT;
+    replay.submit(std::as_bytes(std::span(&conversion, 1)));
+    const auto converted = replay.read_color_target(conversion.snapshots[1].serial);
+    if (converted.size() < 4 || converted[0] != std::byte{0} ||
+        std::abs(std::to_integer<int>(converted[1]) - 188) > 1 ||
+        converted[2] != std::byte{0} || converted[3] != std::byte{255})
+        throw std::runtime_error("NVN texture copy did not convert packed float to sRGB");
 
     prog_t guest_program{};
     guest_program.serial = 7;
@@ -747,6 +989,35 @@ void test_nvn_replay()
         *static_cast<view_t *>(view) = entry->view;
         return true;
     }, nullptr, mapped});
+    {
+        std::array<uint8_t, 16> readback;
+        readback.fill(0x7f);
+        struct {
+            op_hdr stride;
+            p_copy_stride layout;
+            op_hdr header;
+            p_copy_b2t copy;
+            tex_t snapshot;
+            op_hdr end;
+        } read{};
+        static_assert(offsetof(decltype(read), snapshot) ==
+                      offsetof(decltype(read), copy) + ((sizeof(p_copy_b2t) + 7) & ~size_t{7}));
+        read.stride = {OP_COPY_STRIDE, offsetof(decltype(read), header)};
+        read.layout = {8, 0};
+        read.header = {OP_COPY_T2B, offsetof(decltype(read), end) - offsetof(decltype(read), header)};
+        read.copy.src = reinterpret_cast<uint64_t>(readback.data());
+        read.copy.tex = &read.snapshot;
+        read.copy.r = {1, 0, 0, 1, 2, 1};
+        read.snapshot = transfer.snapshots[0];
+        read.end = {OP_END, sizeof(op_hdr)};
+        replay.submit(std::as_bytes(std::span(&read, 1)));
+        constexpr std::array<uint8_t, 16> expected{
+            255, 255, 0, 255, 0x7f, 0x7f, 0x7f, 0x7f,
+            0, 0, 0, 0, 0x7f, 0x7f, 0x7f, 0x7f};
+        if (readback != expected)
+            throw std::runtime_error("NVN texture-to-buffer copy lost pixels or overwrote row padding");
+        std::puts("NVN texture-to-buffer subrectangle and row stride passed");
+    }
     const struct {
         op_hdr program;
         p_bind_program shader;
@@ -790,6 +1061,66 @@ void test_nvn_replay()
     if (guest_values[0] != 371 || guest_values[1] != 354)
         throw std::runtime_error("D3D12 constant buffer read crossed into a neighboring upload");
     std::puts("Dynamically indexed NVN constants and one-layer array views passed");
+
+    {
+        const auto saved = descriptor;
+        std::array<uint16_t, 4> rgb565{0x001f, 0xf800, 0, 0};
+        descriptor.texture = transfer.snapshots[0];
+        descriptor.texture.serial = 0x3f08;
+        descriptor.texture.d.format = NVN_FORMAT_RGB565;
+        descriptor.texture.d.stride = 2 * sizeof(uint16_t);
+        descriptor.texture.mem = reinterpret_cast<uint8_t *>(rgb565.data());
+        descriptor.texture.L.size = sizeof(rgb565);
+        replay.submit(dispatch_bytes);
+        if (guest_values[0] != 371 || guest_values[1] != 354)
+            throw std::runtime_error("NVN RGB565 sampled the low red bits as blue");
+        descriptor = saved;
+        std::puts("NVN RGB565 sampled channel order passed");
+    }
+
+    {
+        const auto saved = descriptor;
+        constexpr uint64_t serial = 0x3f03;
+        descriptor.texture.serial = serial;
+        descriptor.view = {};
+        replay.add_color_target(serial, width, height);
+        dmsh_vk_bind image_binding{};
+        image_binding.kind = DMSH_VK_KIND_IMG;
+        image_binding.binding = 4;
+        image_binding.count = 1;
+        image_binding.flags = DMSH_VK_BF_RW;
+        image_binding.dim = 1;
+        prog_t image_program{};
+        image_program.serial = 0x3f04;
+        replay.add_guest_graphics(image_program.serial, {}, {},
+            {std::as_bytes(std::span(selftest_write_image_dxil)), std::span(&image_binding, 1), {}});
+        struct ImageBinding { int32_t stage, first, count, defer; uint64_t source, handle; };
+        static_assert(offsetof(ImageBinding, handle) == offsetof(p_bind_handles, h));
+        const struct {
+            op_hdr program;
+            p_bind_program shader;
+            op_hdr set_pool;
+            p_set_pool pool;
+            op_hdr bind_image;
+            ImageBinding image;
+            op_hdr dispatch;
+            p_dispatch groups;
+            op_hdr end;
+        } image_test{
+            {OP_BIND_PROGRAM, 24}, {&image_program, NVN_SHADER_STAGE_COMPUTE_BIT},
+            {OP_SET_TEX_POOL, 16}, {&texture_pool},
+            {OP_BIND_IMG, sizeof(op_hdr) + sizeof(ImageBinding)}, {NVN_SHADER_STAGE_COMPUTE, 0, 1, 0, 0, 0},
+            {OP_DISPATCH, 40}, {1, 1, 1, 0, 0},
+            {OP_END, 8},
+        };
+        replay.submit(std::as_bytes(std::span(&image_test, 1)));
+        const auto pixels = replay.read_color_target(serial);
+        if (pixels.size() < 8 || pixels[1] != std::byte{0} || pixels[5] != std::byte{255})
+            throw std::runtime_error("NVN image UAV did not write back the selected pixel");
+        replay.remove_color_target(serial);
+        descriptor = saved;
+        std::puts("NVN writable image compute and pixel readback passed");
+    }
 
 #ifdef NVN_D3D12_ASTC
     {
@@ -1169,6 +1500,39 @@ void test_nvn_replay()
         throw std::runtime_error("D3D12 replacement depth target kept retired pixels");
     std::puts("NVN depth target replacement resets the sampled mip");
 
+    {
+        const auto saved = descriptor;
+        depth.targets.has_dview = 0;
+        depth.snapshot.serial = 0x3f05;
+        depth.snapshot.mem = nullptr;
+        depth.snapshot.d.levels = 1;
+        depth.snapshot.d.format = NVN_FORMAT_DEPTH16;
+        depth.clear = {OP_CLEAR_DS, sizeof(op_hdr) + sizeof(p_clear_ds)};
+        depth.value = {1, 1, 0, 0};
+        replay.submit(depth_bytes);
+
+        auto scaled_depth = transfer;
+        scaled_depth.snapshots[0] = scaled_depth.snapshots[1] = depth.snapshot;
+        auto &small = scaled_depth.snapshots[1];
+        small.serial = 0x3f06;
+        small.d.width = width / 2;
+        small.d.height = height / 2;
+        scaled_depth.copy.src = &scaled_depth.snapshots[0];
+        scaled_depth.copy.dst = &small;
+        scaled_depth.copy.sr = {0, 0, 0, width, height, 1};
+        scaled_depth.copy.dr = {0, 0, 0, width / 2, height / 2, 1};
+        replay.submit(std::as_bytes(std::span(&scaled_depth, 1)));
+        descriptor.texture = small;
+        descriptor.view.base_level = 0;
+        replay.submit(dispatch_bytes);
+        if (guest_values[0] != 371 || guest_values[1] != 354)
+            throw std::runtime_error("D3D12 scaled NVN depth copy lost depth data");
+        replay.remove_color_target(small.serial);
+        replay.remove_color_target(depth.snapshot.serial);
+        descriptor = saved;
+        std::puts("NVN scaled depth copy and shader readback passed");
+    }
+
     NVNcounterData timestamp{UINT64_MAX, 0};
     const struct {
         op_hdr report;
@@ -1513,6 +1877,9 @@ int wmain(int argc, wchar_t **argv)
             test_windows_alias_access();
             test_guest_code();
             test_hid_ring();
+            test_service_ipc();
+            test_windows_amiibo();
+            if (std::getenv("DM_WINDOWS_TEST_AUDIO")) test_windows_audio_out();
             test_windows_graphics_locks();
             test_guest_to_d3d12();
             test_nvn_replay();

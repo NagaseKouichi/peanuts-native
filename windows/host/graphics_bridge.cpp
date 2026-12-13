@@ -163,6 +163,8 @@ class GameWindow {
 public:
     ~GameWindow() { close(); }
 
+    HWND handle() const noexcept { return window_.load(); }
+
     HWND open(int width, int height)
     {
         if (worker_) return window_.load();
@@ -252,6 +254,7 @@ private:
 std::byte display_token;
 struct DisplayLayer {
     int width = 1280, height = 720;
+    nvn_d3d12::PresentCrop crop{};
     GameWindow window;
 } display_layer;
 constexpr uint32_t invalid_display = (1u << 9) | 114u;
@@ -270,6 +273,10 @@ uint32_t create_sized_layer(void **out, const void *display, int width, int heig
         return invalid_display;
     display_layer.width = width;
     display_layer.height = height;
+    {
+        const std::lock_guard lock(window_parameters_lock);
+        display_layer.crop = {};
+    }
     *out = &display_layer;
     return 0;
 }
@@ -295,6 +302,15 @@ uint32_t get_native_window(void **out, const void *layer)
     } catch (const std::exception &) {
         return invalid_display;
     }
+}
+
+uint32_t set_layer_crop(const void *layer, int x, int y, int width, int height)
+{
+    if (layer != &display_layer) return invalid_display;
+    const std::lock_guard lock(window_parameters_lock);
+    display_layer.crop = x >= 0 && y >= 0 && width > 0 && height > 0
+        ? nvn_d3d12::PresentCrop{x, y, width, height} : nvn_d3d12::PresentCrop{};
+    return 0;
 }
 
 void destroy_layer(void *layer)
@@ -341,7 +357,7 @@ nvn_d3d12::GraphicsShader translated_shader(const GuestDxil &shader, bool nvn2)
 {
     return {shader.code, shader.bindings, shader.constants, shader.vertex_inputs, shader.lower_left_code,
             shader.key, shader.point_code, shader.point_lower_left_code, shader.point_geometry,
-            shader.point_coord, shader.vertex_types, nvn2};
+            shader.point_coord, shader.vertex_types, nvn2, shader.alpha_test};
 }
 
 void initialize_graphics(void *, uint64_t size) noexcept
@@ -855,6 +871,11 @@ NVNtextureHandle texture_handle(const NVNdevice *, int texture, int sampler)
     return (static_cast<uint32_t>(texture) & 0xfffff) | (uint64_t(static_cast<uint32_t>(sampler)) << 20);
 }
 
+NVNimageHandle image_handle(const NVNdevice *, int texture)
+{
+    return static_cast<NVNimageHandle>(texture);
+}
+
 tex_builder_t &texture_builder(NVNtextureBuilder *builder)
 {
     return *reinterpret_cast<tex_builder_t *>(builder);
@@ -876,6 +897,11 @@ template<auto Member, class Value>
 void texture_parameter(NVNtextureBuilder *builder, Value value)
 {
     texture_builder(builder).d.*Member = value;
+}
+
+NVNtextureFlags get_builder_flags(const NVNtextureBuilder *builder)
+{
+    return static_cast<NVNtextureFlags>(reinterpret_cast<const tex_builder_t *>(builder)->d.flags);
 }
 
 void texture_size_3d(NVNtextureBuilder *builder, int width, int height, int depth)
@@ -1072,8 +1098,8 @@ void view_swizzle(NVNtextureView *view, NVNtextureSwizzle r, NVNtextureSwizzle g
 
 const view_t &texture_view(const NVNtextureView *view) { return *reinterpret_cast<const view_t *>(view); }
 
-void write_texels_strided(const NVNtexture *texture, const NVNtextureView *view, const NVNcopyRegion *region,
-                          const void *data, ptrdiff_t row_stride, ptrdiff_t image_stride)
+void write_texels_from_memory(const NVNtexture *texture, const NVNtextureView *view, const NVNcopyRegion *region,
+                              const void *data, ptrdiff_t row_stride, ptrdiff_t image_stride, bool host_source)
 {
     const auto &image = *reinterpret_cast<const tex_t *>(texture);
     const unsigned level = view && texture_view(view).set_levels ? texture_view(view).base_level : 0;
@@ -1102,7 +1128,7 @@ void write_texels_strided(const NVNtexture *texture, const NVNtextureView *view,
     const auto slice_size = (rows - 1) * pitch + bytes;
     const auto slice_pitch = image_stride ? uint64_t(image_stride) : pitch * rows;
     if (slice_pitch < slice_size || uint64_t(depth - 1) > (UINT64_MAX - slice_size) / slice_pitch ||
-        !windows_guest_readable(reinterpret_cast<uint64_t>(data), (depth - 1) * slice_pitch + slice_size) ||
+        (!host_source && !windows_guest_readable(reinterpret_cast<uint64_t>(data), (depth - 1) * slice_pitch + slice_size)) ||
         !windows_guest_writable(reinterpret_cast<uint64_t>(image.mem), image.L.size))
         unsupported_nvn("nvnTextureWriteTexels inaccessible storage");
 
@@ -1148,6 +1174,12 @@ void write_texels_strided(const NVNtexture *texture, const NVNtextureView *view,
         }
     }
     if (renderer) renderer->remove_color_target(image.serial);
+}
+
+void write_texels_strided(const NVNtexture *texture, const NVNtextureView *view, const NVNcopyRegion *region,
+                          const void *data, ptrdiff_t row_stride, ptrdiff_t image_stride)
+{
+    write_texels_from_memory(texture, view, region, data, row_stride, image_stride, false);
 }
 
 void write_texels(const NVNtexture *texture, const NVNtextureView *view, const NVNcopyRegion *region, const void *data)
@@ -1261,7 +1293,9 @@ NVNboolean window_initialize(NVNwindow *window, const NVNwindowBuilder *builder)
         source.ntex > static_cast<int>(std::size(source.tex)) || source.interval < 0 || source.interval > 4)
         return 0;
     const auto *first = reinterpret_cast<const tex_t *>(source.tex[0]);
-    if (!first || first->magic != texture_magic) return 0;
+    if (!first || first->magic != texture_magic ||
+        (first->d.format != NVN_FORMAT_RGBA8 && first->d.format != NVN_FORMAT_RGBA8_SRGB))
+        return 0;
     if (source.active && (source.active < 2 || source.active > source.ntex)) return 0;
     WindowState state{};
     state.magic = MAGIC('W', 'I', 'N', 0);
@@ -1269,13 +1303,11 @@ NVNboolean window_initialize(NVNwindow *window, const NVNwindowBuilder *builder)
     state.ntex = source.ntex;
     state.active = source.active ? source.active : source.ntex;
     state.interval = source.interval;
-    state.crop[2] = static_cast<int32_t>(first->d.width);
-    state.crop[3] = static_cast<int32_t>(first->d.height);
     state.origin_ll = get_origin(source.dev) == NVN_WINDOW_ORIGIN_MODE_LOWER_LEFT;
     for (int i = 0; i < source.ntex; ++i) {
         const auto *image = reinterpret_cast<const tex_t *>(source.tex[i]);
         if (!image || image->magic != texture_magic || image->d.width != first->d.width ||
-            image->d.height != first->d.height || image->d.format != NVN_FORMAT_RGBA8 ||
+            image->d.height != first->d.height || image->d.format != first->d.format ||
             image->d.target != NVN_TEXTURE_TARGET_2D || image->d.samples > 1 || image->d.levels != 1)
             return 0;
         state.tex[i] = source.tex[i];
@@ -1433,8 +1465,17 @@ void queue_present_texture(NVNqueue *, NVNwindow *window, int index)
         unsupported_nvn("nvnQueuePresentTexture with invalid window or texture index");
     try {
         const auto &texture = *reinterpret_cast<const tex_t *>(state.tex[index]);
+        auto crop = nvn_d3d12::PresentCrop{state.crop[0], state.crop[1], state.crop[2], state.crop[3]};
+        if (!crop.width && !crop.height && state.native == display_layer.window.handle()) {
+            const auto &layer = display_layer.crop;
+            // Both crop APIs name the source texture rectangle. The
+            // presentation blit applies the lower-left origin to that rectangle.
+            if (layer.width && int64_t(layer.x) + layer.width <= texture.d.width &&
+                int64_t(layer.y) + layer.height <= texture.d.height)
+                crop = layer;
+        }
         renderer->present(texture.serial, windows_guest_present_interval(state.interval), state.origin_ll != 0,
-                          {state.crop[0], state.crop[1], state.crop[2], state.crop[3]});
+                          crop);
         windows_guest_frame_timing();
         if (state.presents++ == 0) {
             std::puts("[nvn] Presented first guest NVN frame");
@@ -1895,6 +1936,38 @@ void command_clear_texture(NVNcommandBuffer *command, const NVNtexture *texture,
     std::memcpy(payload + offset, &object, sizeof(object));
 }
 
+void record_texture_buffer_copy(NVNcommandBuffer *command, int opcode, NVNbufferAddress buffer,
+                                const NVNtexture *texture, const NVNtextureView *view,
+                                const NVNcopyRegion *region, int flags)
+{
+    constexpr size_t offset = (sizeof(p_copy_b2t) + 7) & ~size_t{7};
+    auto *payload = command_record(command, opcode, offset + sizeof(tex_t));
+    p_copy_b2t copy{};
+    copy.src = buffer;
+    copy.tex = reinterpret_cast<const tex_t *>(payload + offset);
+    if (view) {
+        copy.view = *reinterpret_cast<const view_t *>(view);
+        copy.has_view = 1;
+    }
+    copy.r = *region;
+    copy.flags = flags;
+    std::memcpy(payload, &copy, sizeof(copy));
+    std::memcpy(payload + offset, texture, sizeof(tex_t));
+}
+
+void command_read_texture(NVNcommandBuffer *command, const NVNtexture *texture,
+                          const NVNtextureView *view, const NVNcopyRegion *region,
+                          NVNbufferAddress destination, int flags)
+{
+    record_texture_buffer_copy(command, OP_COPY_T2B, destination, texture, view, region, flags);
+}
+
+void command_upload_texture(NVNcommandBuffer *command, NVNbufferAddress source, const NVNtexture *texture,
+                            const NVNtextureView *view, const NVNcopyRegion *region, int flags)
+{
+    record_texture_buffer_copy(command, OP_COPY_B2T, source, texture, view, region, flags);
+}
+
 void command_copy_textures(NVNcommandBuffer *command,
                            const NVNtexture *source, const NVNtextureView *source_view, const NVNcopyRegion *source_region,
                            const NVNtexture *destination, const NVNtextureView *destination_view,
@@ -2028,6 +2101,25 @@ void command_textures(NVNcommandBuffer *command, NVNshaderStage stage, int first
     if (!Deferred) std::memcpy(record + header, handles, bytes);
 }
 
+void command_images(NVNcommandBuffer *command, NVNshaderStage stage, int first, int count,
+                    const NVNimageHandle *handles)
+{
+    if (first < 0 || first > 32 || count < 0 || count > 32 - first || (count && !handles))
+        unsupported_nvn("nvnCommandBufferBindImages range");
+    if (!count) return;
+    constexpr auto header = offsetof(p_bind_handles, h);
+    const auto bytes = count * sizeof(NVNimageHandle);
+    auto *record = command_record(command, OP_BIND_IMG, header + bytes);
+    const p_bind_handles info{stage, first, count, 0, 0, {}};
+    std::memcpy(record, &info, header);
+    std::memcpy(record + header, handles, bytes);
+}
+
+void command_image(NVNcommandBuffer *command, NVNshaderStage stage, int slot, NVNimageHandle handle)
+{
+    command_images(command, stage, slot, 1, &handle);
+}
+
 void command_viewports(NVNcommandBuffer *command, int first, int count, const float *areas)
 {
     if (first < 0 || first > 16 || count < 0 || count > 16 - first || (count && !areas))
@@ -2072,6 +2164,15 @@ void command_depth_range(NVNcommandBuffer *command, float minimum, float maximum
 }
 
 void command_barrier(NVNcommandBuffer *command, int bits) { record_value(command, OP_BARRIER, uint64_t(bits)); }
+
+// Guest debug groups are annotations and do not affect NVN command order.
+void command_push_debug_group(NVNcommandBuffer *, uint32_t, const char *) {}
+void command_pop_debug_group(NVNcommandBuffer *) {}
+void command_pop_debug_group_id(NVNcommandBuffer *, uint32_t) {}
+
+// D3D12 manages hierarchical depth metadata with the depth resource.
+// There is no NVN hardware metadata to save to or restore from guest memory.
+void command_zcull_data(NVNcommandBuffer *, NVNbufferAddress, size_t) {}
 
 void command_dispatch(NVNcommandBuffer *command, int x, int y, int z)
 {
@@ -2394,7 +2495,9 @@ PFNNVNGENERICFUNCPTRPROC lookup_nvn(const NVNdevice *, const char *name) noexcep
         HostImport{"nvnTexturePoolInitialize", reinterpret_cast<uint64_t>(descriptor_pool_initialize<NVNtexturePool>)},
         HostImport{"nvnTexturePoolFinalize", reinterpret_cast<uint64_t>(descriptor_pool_finalize<NVNtexturePool>)},
         HostImport{"nvnTexturePoolRegisterTexture", reinterpret_cast<uint64_t>(register_texture)},
+        HostImport{"nvnTexturePoolRegisterImage", reinterpret_cast<uint64_t>(register_texture)},
         HostImport{"nvnDeviceGetTextureHandle", reinterpret_cast<uint64_t>(texture_handle)},
+        HostImport{"nvnDeviceGetImageHandle", reinterpret_cast<uint64_t>(image_handle)},
         HostImport{"nvnTextureBuilderSetDevice", reinterpret_cast<uint64_t>(texture_device)},
         HostImport{"nvnTextureBuilderSetDefaults", reinterpret_cast<uint64_t>(texture_defaults)},
         HostImport{"nvnTextureBuilderSetFlags", reinterpret_cast<uint64_t>(texture_parameter<&nvn_texdesc::flags, int>)},
@@ -2410,6 +2513,7 @@ PFNNVNGENERICFUNCPTRPROC lookup_nvn(const NVNdevice *, const char *name) noexcep
         HostImport{"nvnTextureBuilderSetSize2D", reinterpret_cast<uint64_t>(texture_size_2d)},
         HostImport{"nvnTextureBuilderSetSize3D", reinterpret_cast<uint64_t>(texture_size_3d)},
         HostImport{"nvnTextureBuilderGetZCullStorageSize", reinterpret_cast<uint64_t>(get_builder_zcull_size)},
+        HostImport{"nvnTextureBuilderGetFlags", reinterpret_cast<uint64_t>(get_builder_flags)},
         HostImport{"nvnTextureBuilderSetStorage", reinterpret_cast<uint64_t>(texture_storage)},
         HostImport{"nvnTextureBuilderSetPackagedTextureLayout", reinterpret_cast<uint64_t>(texture_packaged_layout)},
         HostImport{"nvnTextureBuilderSetPackagedTextureData", reinterpret_cast<uint64_t>(texture_packaged_data)},
@@ -2517,6 +2621,8 @@ PFNNVNGENERICFUNCPTRPROC lookup_nvn(const NVNdevice *, const char *name) noexcep
         HostImport{"nvnCommandBufferReportCounter", reinterpret_cast<uint64_t>(command_report_counter)},
         HostImport{"nvnCommandBufferClearTexture", reinterpret_cast<uint64_t>(command_clear_texture)},
         HostImport{"nvnCommandBufferCopyTextureToTexture", reinterpret_cast<uint64_t>(command_copy_textures)},
+        HostImport{"nvnCommandBufferCopyTextureToBuffer", reinterpret_cast<uint64_t>(command_read_texture)},
+        HostImport{"nvnCommandBufferCopyBufferToTexture", reinterpret_cast<uint64_t>(command_upload_texture)},
         HostImport{"nvnCommandBufferBindVertexBuffer", reinterpret_cast<uint64_t>(command_vertex_buffer)},
         HostImport{"nvnCommandBufferBindVertexBuffers", reinterpret_cast<uint64_t>(command_vertex_buffers)},
         HostImport{"nvnCommandBufferBindVertexAttribState", reinterpret_cast<uint64_t>(command_vertex_attributes)},
@@ -2531,6 +2637,8 @@ PFNNVNGENERICFUNCPTRPROC lookup_nvn(const NVNdevice *, const char *name) noexcep
         HostImport{"nvnCommandBufferBindTexture", reinterpret_cast<uint64_t>(command_texture)},
         HostImport{"nvnCommandBufferBindTextures", reinterpret_cast<uint64_t>(command_textures<false>)},
         HostImport{"nvnCommandBufferBindTexturesDeferred", reinterpret_cast<uint64_t>(command_textures<true>)},
+        HostImport{"nvnCommandBufferBindImage", reinterpret_cast<uint64_t>(command_image)},
+        HostImport{"nvnCommandBufferBindImages", reinterpret_cast<uint64_t>(command_images)},
         HostImport{"nvnCommandBufferSetViewport", reinterpret_cast<uint64_t>(command_viewport)},
         HostImport{"nvnCommandBufferSetViewports", reinterpret_cast<uint64_t>(command_viewports)},
         HostImport{"nvnCommandBufferSetScissor", reinterpret_cast<uint64_t>(command_scissor)},
@@ -2538,6 +2646,13 @@ PFNNVNGENERICFUNCPTRPROC lookup_nvn(const NVNdevice *, const char *name) noexcep
         HostImport{"nvnCommandBufferSetDepthRange", reinterpret_cast<uint64_t>(command_depth_range)},
         HostImport{"nvnCommandBufferSetDepthRanges", reinterpret_cast<uint64_t>(command_depth_ranges)},
         HostImport{"nvnCommandBufferBarrier", reinterpret_cast<uint64_t>(command_barrier)},
+        HostImport{"nvnCommandBufferPushDebugGroupDynamic", reinterpret_cast<uint64_t>(command_push_debug_group)},
+        HostImport{"nvnCommandBufferPushDebugGroupStatic", reinterpret_cast<uint64_t>(command_push_debug_group)},
+        HostImport{"nvnCommandBufferPushDebugGroup", reinterpret_cast<uint64_t>(command_push_debug_group)},
+        HostImport{"nvnCommandBufferPopDebugGroup", reinterpret_cast<uint64_t>(command_pop_debug_group)},
+        HostImport{"nvnCommandBufferPopDebugGroupId", reinterpret_cast<uint64_t>(command_pop_debug_group_id)},
+        HostImport{"nvnCommandBufferSaveZCullData", reinterpret_cast<uint64_t>(command_zcull_data)},
+        HostImport{"nvnCommandBufferRestoreZCullData", reinterpret_cast<uint64_t>(command_zcull_data)},
         HostImport{"nvnCommandBufferDispatchCompute", reinterpret_cast<uint64_t>(command_dispatch)},
         HostImport{"nvnCommandBufferSetShaderScratchMemory", reinterpret_cast<uint64_t>(command_shader_scratch)},
         HostImport{"nvnCommandBufferSetPolygonOffsetClamp", reinterpret_cast<uint64_t>(command_polygon_offset)},
@@ -2598,6 +2713,31 @@ PFNNVNGENERICFUNCPTRPROC lookup_nvn(const NVNdevice *, const char *name) noexcep
 }
 
 } // namespace
+
+extern "C" int nvn_host_write_texture(const void *texture, const void *source, int width, int height,
+                                      size_t row, int *texture_width, int *texture_height)
+{
+    if (!windows_guest_readable(reinterpret_cast<uintptr_t>(texture), sizeof(tex_t))) return -1;
+    const auto &image = *static_cast<const tex_t *>(texture);
+    if (image.magic != MAGIC('T', 'E', 'X', 0)) return -1;
+    if (texture_width) *texture_width = image.d.width;
+    if (texture_height) *texture_height = image.d.height;
+    if (source) {
+        const NVNcopyRegion region{0, 0, 0, width, height, 1};
+        write_texels_from_memory(static_cast<const NVNtexture *>(texture), nullptr, &region, source, row, 0, true);
+    }
+    return image.d.format;
+}
+
+extern "C" int nvn_host_signal_sync(void *sync)
+{
+    if (!windows_guest_writable(reinterpret_cast<uintptr_t>(sync), sizeof(sync_t))) return -1;
+    const GraphicsGuard lock(__func__);
+    auto &state = *static_cast<sync_t *>(sync);
+    if (state.magic != sync_magic) return -1;
+    state.fenced = 1;
+    return 0;
+}
 
 void test_windows_graphics_locks()
 {
@@ -2661,6 +2801,7 @@ std::span<const HostImport> windows_graphics_imports() noexcept
         HostImport{"_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayEii", reinterpret_cast<uint64_t>(create_sized_layer)},
         HostImport{"_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayEPKNS0_21LayerCreationSettingsE", reinterpret_cast<uint64_t>(create_layer_settings)},
         HostImport{"_ZN2nn2vi15GetNativeWindowEPPvPNS0_5LayerE", reinterpret_cast<uint64_t>(get_native_window)},
+        HostImport{"_ZN2nn2vi12SetLayerCropEPNS0_5LayerEiiii", reinterpret_cast<uint64_t>(set_layer_crop)},
         HostImport{"_ZN2nn2vi12DestroyLayerEPNS0_5LayerE", reinterpret_cast<uint64_t>(destroy_layer)},
         HostImport{"_ZN2nn2vi12CloseDisplayEPNS0_7DisplayE", reinterpret_cast<uint64_t>(close_display)},
         HostImport{"_ZN2nn2vi8FinalizeEv", reinterpret_cast<uint64_t>(finalize_display)},

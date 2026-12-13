@@ -313,6 +313,19 @@ def compile_program(dxc, profile, model, target, code):
         early.unlink()
 
 
+def alpha_test_hlsl(source):
+    declaration = 'static const uint dm_alpha_func = SPIRV_CROSS_CONSTANT_ID_1;'
+    if declaration not in source:
+        return None
+    support = re.search(r'^cbuffer support_buffer\s*:\s*register\(b\d+,\s*space0\)\s*\{', source, re.M)
+    if not support or support.start() < source.index(declaration):
+        raise ValueError('alpha test has no DXIL support-buffer layout')
+    # Vulkan supplies the comparison through specialization. The DXIL variant
+    # reads it from the padding after the reference in the same support buffer.
+    return (source[:support.end()] + '\n    uint dm_alpha_func : packoffset(c0.y);' +
+            source[support.end():]).replace(declaration, '', 1)
+
+
 def compile_shader(source, work, staged, cross, dxc, model, triangle_pipelines, keep_hlsl=False,
                    nvn_abi=False):
     shader_rows = []
@@ -371,6 +384,13 @@ def compile_shader(source, work, staged, cross, dxc, model, triangle_pipelines, 
                     translated = runtime_depth_hlsl(translated)
                 hlsl.write_text(translated, encoding='utf-8')
             compile_dxil(target, hlsl, profile, 'ps-point' if point_spirv else profile)
+            if stage == 'frag' and nvn_abi:
+                alpha = alpha_test_hlsl(translated)
+                if alpha is not None:
+                    alpha_source = work / f'{target.stem}.alpha.hlsl'
+                    alpha_source.write_text(alpha, encoding='utf-8')
+                    compile_dxil(staged / f'{target.stem}.alpha.dxil', alpha_source, 'ps', 'ps')
+                    alpha_source.unlink()
             if stage == 'vert' and nvn_abi:
                 point = point_vertex_hlsl(hlsl.read_text(encoding='utf-8'))
                 if point:
@@ -458,6 +478,9 @@ def compile_linked_shaders(shader_pairs, work, staged, dxc, model):
         vertex_source = vs.read_text(encoding='utf-8')
         pixel_source = ps.read_text(encoding='utf-8')
         variations = [(f'{pixel}.linked-{vertex}', 'ps', linked_pixel_hlsl(vertex_source, pixel_source))]
+        linked_pixel = variations[0][2]
+        if linked_pixel is not None:
+            variations.append((f'{pixel}.alpha.linked-{vertex}', 'ps', alpha_test_hlsl(linked_pixel)))
         geometry = work / f'{vertex}.point-geometry.hlsl'
         if geometry.is_file():
             linked = linked_flat_output(geometry.read_text(encoding='utf-8'), pixel_source, 'PointPixel')

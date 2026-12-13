@@ -143,21 +143,25 @@ size_t get_pcm(AudioCommands list, Frame &pcm, unsigned rate, unsigned samples, 
         return 0;
     size_t position = 0x20;
     const uint8_t *sink = nullptr;
-    // The raw-buffer SDK uses a magic word. The span SDK uses a 16-byte header.
-    const size_t header_bytes = raw_commands ? 8 : 16;
-    const size_t sink_bytes = raw_commands ? 0x148 : 0x140;
+    if (!commands || list.bytes - position < 8) return 0;
+    constexpr uint32_t command_magic = 0xcafebabe;
+    // SDK 20 returns a Span, but keeps the magic-tagged wire format.
+    const bool magic_header = field<uint32_t>(list.data, position) == command_magic;
+    const size_t header_bytes = magic_header ? 8 : 16;
+    const size_t sink_bytes = magic_header ? 0x148 : 0x140;
+    const unsigned sink_id = raw_commands ? 0x13 : 0x14;
     for (uint32_t i = 0; i < commands; ++i) {
         if (list.bytes - position < header_bytes) return 0;
         const auto *command = list.data + position;
-        if (raw_commands && field<uint32_t>(command, 0) != 0xcafebabe) return 0;
-        const auto bytes = field<uint16_t>(command, raw_commands ? 6 : 2);
+        if (magic_header && field<uint32_t>(command, 0) != command_magic) return 0;
+        const auto bytes = field<uint16_t>(command, magic_header ? 6 : 2);
         if (bytes < header_bytes || bytes > list.bytes - position) return 0;
-        if (bytes == sink_bytes && (raw_commands ? command[4] && command[5] == 0x13 :
-                                                   (command[0] & 1) && command[1] == 0x14)) sink = command;
+        if (bytes == sink_bytes && (command[magic_header ? 4 : 0] & 1) &&
+            command[magic_header ? 5 : 1] == sink_id) sink = command;
         position += bytes;
     }
     if (!sink) return 0;
-    const auto channel_offset = raw_commands ? 0x130u : 0x128u;
+    const auto channel_offset = magic_header ? 0x130u : 0x128u;
     const auto channels = field<uint32_t>(sink, channel_offset);
     if (!channels || channels > 6) return 0;
     std::array<const int32_t *, 6> buffer{};

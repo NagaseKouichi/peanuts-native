@@ -26,6 +26,13 @@ The SDK's movie library (`movie::Decoder`, `movie::Extractor`), which the host t
 - **Found on:** [Fire Emblem Engage](../../dm/games/0100A6301214E000/README.md): when the movie ends the game continues to its title screen.
 - **Note:** output slots, VP9 decoding and the output format keys are in their own entries ([Packets wait while every output slot is taken](#packets-wait-while-every-output-slot-is-taken), [VP9 on host threads with libvpx](#vp9-on-host-threads-with-libvpx), [Output format keys (`md_format`)](#output-format-keys-md_format)).
 
+### Windows playback of VP8, VP9 and Vorbis
+
+- **Symptom:** Restarting Echoes of Wisdom with a save aborts in `NvOsDrvOpen` while opening its VP9 title movie.
+- **Cause:** The original decoder follows the Switch's NVIDIA driver path. Windows ARM64 previously linked the SDK decoder's own entry points.
+- **Fix:** Use the shared `movie::Decoder` implementation and build the vendored libvpx and stb_vorbis sources into the Windows host. Resolve the SDK vtable from guest data, run event delivery on a guest-aware thread, and write decoded RGBA pictures through the host NVN texture path.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
+
 ### Output format keys (`md_format`)
 
 - **Symptom:** a movie in grey with vertical bands of colour, its luma sharp; or a read far outside guest memory at `main+0x344f74` on the first movie picture (CRI Sofdec2's NV12 → RGB conversion).

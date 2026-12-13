@@ -338,10 +338,10 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each ent
 
 ### A guest clears a texture before binding draw attachments on Windows
 
-- **Symptom:** `Windows D3D12 NVN entry not implemented: nvnCommandBufferClearTexture` stops the first NVN submission.
+- **Symptom:** `Windows D3D12 NVN entry not implemented: nvnCommandBufferClearTexture` stops the first NVN submission. An unregistered packed-float image can also fail with `Unsupported NVN texture clear layout`.
 - **Cause:** the texture clear carries its own image and rectangle. Applying it to the current render target would select the wrong image or inherit unrelated draw state.
-- **Fix:** `graphics_bridge.cpp` captures the texture snapshot in `OP_CLEAR_TEX`. D3D12 replay clears the selected 2D RGBA8 target with that rectangle, independently of the draw scissor or coordinate origin. This path supports a single mip and layer with a full channel mask.
-- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
+- **Fix:** `graphics_bridge.cpp` captures the texture snapshot in `OP_CLEAR_TEX`. D3D12 replay selects or creates the color attachment through the usual attachment path and clears the specified rectangle independently of the draw scissor and coordinate origin. The clear supports a full channel mask on the base mip and layer.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md), [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
 
 ### A D3D12 draw follows an NVN state setup command list
 
@@ -352,10 +352,59 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each ent
 
 ### An NVN image copy scales into the Windows swap chain
 
-- **Symptom:** drawing advances into the first scene, then `nvnCommandBufferCopyTextureToTexture` tries to copy a 1280×720 source into a 1920×1080 destination.
-- **Cause:** NVN accepts rectangles of different sizes for this color copy. D3D12's `CopyTextureRegion` uses the same extent on both sides.
-- **Fix:** equal-size copies use `CopyTextureRegion`. A scaled copy into an RGBA8 render target draws a triangle covering the destination rectangle and samples the source rectangle with the NVN filtering choice. The startup graphics regression checks the selected pixels and that neighboring destination pixels are preserved.
-- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
+- **Symptom:** `nvnCommandBufferCopyTextureToTexture` copies between rectangles of different sizes or between packed-float and sRGB formats. It can also request mirrored axes.
+- **Cause:** NVN supports scaling and conversion for color copies. D3D12's `CopyTextureRegion` requires one extent and compatible storage formats.
+- **Fix:** equal-size copies in the same format use `CopyTextureRegion`. A scaled or format-converting copy draws into the destination rectangle and samples the source rectangle with the requested filtering. On first use, the copy creates a render target for the destination and preserves its previous contents when only a rectangle is written. NVN RG8 uses `R8G8_UNORM` for both sampling and rendering. The blit selects sRGB views where the copy requires decoding or encoding. The Windows window accepts NVN RGBA8 sRGB scanout textures, whose encoded values are sent to the DXGI swap chain. GPU tests check the rectangle, surrounding pixels and packed-float to sRGB conversion.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md), [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
+
+### Writable NVN images in Windows compute dispatches
+
+- **Symptom:** `nvnCommandBufferBindImage` stops Windows startup, or a compute shader cannot resolve a texture at slot 32.
+- **Cause:** NVN stores image descriptors in the same pool as texture descriptors but has separate binding slots. Shaders can refer to image slots as texture slots starting at 32, including when querying image dimensions.
+- **Fix:** Record separate image bindings and resolve that alias when preparing sampled views. Replay exposes a selected mip and layer as a typed 2D D3D12 UAV and copies the result back to the original image after dispatch. The first implementation stages the subresource through a temporary resource, so it preserves other mips and faces at the cost of a copy in each direction. The GPU self-test checks the writeback and the neighboring pixel.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
+
+### NVN array slice and cube views on Windows
+
+- **Symptom:** Windows rejects a sampled 2D view of one array layer or an aligned six-layer cube view of a 2D array.
+- **Cause:** A descriptor's view can select a shape different from the underlying allocation. The guest can also specify a mip range that extends beyond the last stored level.
+- **Fix:** Bound the mip count to the available levels after verifying the base mip. For a shader with a 2D binding, copy the selected layer and mip range into a non-array resource if the source has multiple layers. Aligned groups of six square slices can use a cube view on the existing resource. A zero texture ID with no registration produces a null descriptor for the reflected shape.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
+
+### Compatible front and back stencil references on Windows
+
+- **Symptom:** Windows NVN replay rejects a two-sided stencil draw whose front and back references differ.
+- **Cause:** The Adreno 8cx Gen 3 D3D12 driver exposes one shared reference. A face only reads reference bits through its stencil comparison mask or writes them through a reachable replace operation.
+- **Fix:** Merge the front and back references over the bits each face can use. Preserve both comparisons and all stencil operations. Report incompatible read or write masks and conflicting reference bits.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#rendering-and-shaders).
+
+### Depth and stencil image copies on Windows
+
+- **Symptom:** A Windows NVN submission fails on a depth texture copy. Echoes of Wisdom copies a full D24S8 image and scales a depth image from 1024×576 to 512×288.
+- **Cause:** D3D12 texture-region copies of depth and stencil require whole, equal-sized subresources. NVN also allows scaling and copying subrectangles.
+- **Fix:** Copy each plane of equal-sized, whole subresources with D3D12's copy command. For scaled or partial copies, draw a viewport-sized triangle with point sampling and write `SV_Depth`. A combined format also reads the stencil plane and writes `SV_StencilRef` through a replace operation on hardware supporting pixel shader stencil references.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
+
+### NVN texture and guest buffer transfers on Windows
+
+- **Symptom:** Windows reports `nvnCommandBufferCopyTextureToBuffer` during an autosave or `nvnCommandBufferCopyBufferToTexture` while displaying the save.
+- **Cause:** NVN transfers a rectangle between a texture and guest RAM with a guest-specified row stride. D3D12 uses a placed footprint with aligned rows.
+- **Fix:** Repack only the texel bytes of each row between guest RAM and an aligned upload or readback buffer. For a readback, publish the result after the fence completes and open a new command segment so later commands can read it. The path handles single-sample, uncompressed 2D color regions.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
+
+### NVN alpha test in DXIL on Windows
+
+- **Symptom:** The save menu fails on an NVN draw with a nontrivial alpha comparison.
+- **Cause:** The shared Vulkan shader receives the comparison as a specialization constant. The Windows DXIL used the constant's disabled default.
+- **Fix:** Emit an alpha test DXIL variant from the same shader expression. Its comparison reads the support buffer word after the reference value. Select it for draws with alpha testing and retain base DXIL for other draws. Linked pixel variants keep their vertex signature.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
+
+### NVN RGB565 sampling on Windows
+
+- **Symptom:** Windows NVN replay reports `Unsupported NVN texture format 60` while loading an RGB565 texture.
+- **Cause:** NVN and DXGI assign red and blue to opposite ends of the packed pixel.
+- **Fix:** Preserve the guest bytes in `B5G6R5_UNORM` and compose the DXGI view's red and blue exchange with the NVN swizzle.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#found-on-this-game).
 
 ### The Windows guest samples a block-linear BC7 mip chain
 
@@ -559,7 +608,7 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each ent
 
 - **Symptom:** `texture type mismatch … declares slot 10 as Metal type 5, texture … is type 3` (undefined reads); the later `[RED] texture type mismatch: shader declares a cube, texture is 2D` could also report an unused conditional input as an error.
 - **Cause:** a 2D texture bound where the shader declares a cube (a placeholder for an environment map) has no cube view. The same for a 2D array of fewer than six layers, which is how the host holds some NVN 2D textures. A uniform-controlled branch may choose a different cube input while the unused slot retains a 2D descriptor. Binding all statically declared Metal resources does not establish that this input is sampled.
-- **Fix:** the zero cube is bound instead of a type mismatch with undefined reads (`tex_fit`). This supported binding fallback is informational (`cube binding fallback`), rather than a red error: it cannot diagnose which branch the shader executes. Other unsupported texture mismatches still report errors.
+- **Fix:** Metal binds a zero cube (`tex_fit`). Android uses a null or zero cube. Windows uses a typed null cube SRV when a 2D texture has no view of the requested shape. This binding fallback is informational (`cube binding fallback`). Other unsupported texture mismatches still report errors.
 - **Found on:** [Pokémon Legends: Z-A](../../dm/games/0100F43008C44000/README.md); [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) binds a 2D array of fewer than six layers (format 0x44) at slot 10 of two pixel shaders that declare a cube there as a race loads, and it was bound as is; [Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#rendering-and-shaders) exposed the false error for an unused conditional cube input.
 - **Check:** `make -C dm/gfx/tests GAME=<id> check_t_cube_placeholder` uses production `tex_fit` and GPU sampling under Metal API validation. For 2D descriptors and one- and five-layer arrays, an unselected fallback preserves the other cube's blue output, a selected fallback reads zero, and binding alone raises no error; both cube and cube-array arguments are covered.
 

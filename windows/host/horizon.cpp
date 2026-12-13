@@ -2,9 +2,12 @@
 #include "linear_write_watch.h"
 #include "graphics_bridge.h"
 #include "guest_audio.h"
+#include "audio_out.h"
+#include "amiibo_platform.h"
 #include "hid_input.h"
 #include "hipc.h"
 #include "nso_module.h"
+#include "movie_platform.h"
 #include "nintendo_ext_font.h"
 
 #include <windows.h>
@@ -25,6 +28,7 @@
 #include <ranges>
 #include <stdexcept>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -50,6 +54,7 @@ constexpr uint32_t main_thread_id = 0x51;
 constexpr uint32_t main_thread_priority = 44;
 constexpr uint32_t transfer_handle_base = 0x40000000;
 constexpr uint64_t result_timed_out = 0xea01;
+constexpr uint64_t result_cancelled = 0xec01;
 constexpr uint64_t result_invalid_state = 0xfa01;
 constexpr uint64_t result_limit_reached = 0x10801;
 
@@ -333,18 +338,6 @@ void offline_pseudo_device_id(void *out) noexcept
     constexpr std::array<uint8_t, 16> id{0x78, 0x62, 0x6c, 0x00, 0x53, 0x57, 0x4e, 0x41,
                                          0x54, 0x49, 0x56, 0x45, 0x31, 0x30, 0x30, 0x31};
     std::memcpy(out, id.data(), id.size());
-}
-
-std::array<std::atomic<uint32_t>, 2> performance_configuration{0x10000u, 0x10001u};
-
-void set_performance_configuration(uint32_t mode, uint32_t configuration) noexcept
-{
-    if (mode < performance_configuration.size()) performance_configuration[mode].store(configuration);
-}
-
-uint32_t get_performance_configuration(uint32_t mode) noexcept
-{
-    return mode < performance_configuration.size() ? performance_configuration[mode].load() : 0;
 }
 
 std::atomic<uint64_t> applet_volume_balance{uint64_t{0x3f800000} << 32 | 0x3f800000};
@@ -806,7 +799,16 @@ public:
     static uint64_t guest_font_size(uint32_t type) noexcept;
     static const void *guest_decode_font(const void *address, uint32_t size) noexcept;
     static uint32_t guest_get_display_vsync_event(void *event, void *display) noexcept;
+    static bool attach_readable_event(void *event, HANDLE native, int clear_mode) noexcept;
+    uint32_t primary_npad_id() noexcept
+    {
+        uint32_t count, id;
+        if (!ipc_.input().controller_support(1, 1, true, count, id)) return id;
+        const auto *mode = std::getenv("DM_OPMODE");
+        return mode && std::strcmp(mode, "1") == 0 ? 0u : 0x20u;
+    }
     static void guest_nfp_availability_event(void *event) noexcept;
+    static uint32_t guest_controller_support(uint32_t *result, const int8_t *arguments) noexcept;
     bool accessible(uint64_t address, uint64_t size, bool write) noexcept
     {
         const std::lock_guard lock(svc_lock_);
@@ -819,10 +821,12 @@ public:
     }
     void location(const char *label, uint64_t address) const noexcept { print_location(label, address); }
     uint64_t symbol(std::string_view name) const noexcept;
+    uint64_t data_symbol(std::string_view name) const noexcept;
     bool uses_frame_clock() const noexcept { return modules_.front()->uses_frame_clock(); }
     void record_presented_frame() noexcept { modules_.front()->record_presented_frame(); }
 
 private:
+    struct WaitCancellation { bool pending = false, waiting = false; };
     struct Worker {
         Invocation *invocation = nullptr;
         uint64_t entry = 0, argument = 0;
@@ -831,6 +835,7 @@ private:
         uint64_t core_mask = 1;
         bool open = true;
         HANDLE native = nullptr, finished = nullptr;
+        WaitCancellation cancellation;
         ThreadSlots::State slots;
         ~Worker() { if (native) CloseHandle(native); if (finished) CloseHandle(finished); }
     };
@@ -840,6 +845,7 @@ private:
     uint64_t start_thread(uint32_t handle) noexcept;
     Worker *get_worker(uint32_t handle) const noexcept;
     HANDLE waitable_handle(uint32_t handle) noexcept;
+    uint64_t cancel_synchronization(uint32_t handle) noexcept;
     uint64_t close_handle(uint32_t handle) noexcept;
     uint64_t create_transfer_memory(uint64_t *registers) noexcept;
     uint64_t get_thread_info(uint32_t handle, uint32_t which, uint64_t &value) const noexcept;
@@ -895,6 +901,7 @@ private:
     uint32_t main_priority_ = main_thread_priority;
     uint64_t main_core_mask_ = 1;
     HANDLE watch_stop_ = nullptr, watch_thread_ = nullptr, main_native_ = nullptr;
+    WaitCancellation main_cancellation_;
     alignas(page_size) std::array<std::byte, page_size> exception_context_{};
     const bool short_sleeps_ = [] {
         wchar_t value[2]{};
@@ -1066,6 +1073,20 @@ uint32_t Invocation::guest_get_display_vsync_event(void *event, void *) noexcept
     return 0;
 }
 
+bool Invocation::attach_readable_event(void *event, HANDLE native, int clear_mode) noexcept
+{
+    const auto attach = reinterpret_cast<AttachSystemEvent>(active->symbol(attach_event_symbol));
+    if (!attach) return false;
+    uint32_t handle;
+    {
+        const std::lock_guard lock(active->svc_lock_);
+        handle = active->ipc_.copy_event(native);
+    }
+    if (!handle) return false;
+    attach(event, handle, true, clear_mode);
+    return true;
+}
+
 void Invocation::guest_nfp_availability_event(void *event) noexcept
 {
     const auto attach = reinterpret_cast<AttachSystemEvent>(active->symbol(attach_event_symbol));
@@ -1082,10 +1103,39 @@ void Invocation::guest_nfp_availability_event(void *event) noexcept
     attach(event, handle, true, 0);
 }
 
-void initialize_nfp() noexcept {}
+std::atomic<bool> nfp_initialized{false};
+std::atomic<bool> nfc_initialized{false};
 
-uint32_t list_nfp_devices(void *, int *count, int) noexcept
+void initialize_nfp() noexcept { nfp_initialized.store(true); }
+void finalize_nfp() noexcept { nfp_initialized.store(false); }
+uint32_t nfp_state() noexcept { return nfp_initialized.load(); }
+
+void initialize_nfc() noexcept { nfc_initialized.store(true); }
+void finalize_nfc() noexcept { nfc_initialized.store(false); }
+uint32_t nfc_state() noexcept { return nfc_initialized.load(); }
+uint32_t nfc_enabled() noexcept { return 0; }
+
+uint32_t Invocation::guest_controller_support(uint32_t *result, const int8_t *arguments) noexcept
 {
+    // ControllerSupportArg starts with the player limits and the single-mode flag.
+    // The Windows host can use the current keyboard and controller assignments.
+    if (!active->accessible(reinterpret_cast<uint64_t>(arguments), 6, false) ||
+        (result && !active->accessible(reinterpret_cast<uint64_t>(result), 2 * sizeof(*result), true)))
+        return 0xcc01;
+    uint32_t count, selected;
+    const auto status = active->ipc_.input().controller_support(arguments[0], arguments[1], arguments[5] != 0,
+                                                                count, selected);
+    if (result) {
+        result[0] = count;
+        result[1] = selected;
+    }
+    return status;
+}
+
+uint32_t list_nfp_devices(void *, int *count, int maximum) noexcept
+{
+    if (maximum < 0 || !windows_guest_writable(reinterpret_cast<uint64_t>(count), sizeof(*count)))
+        return 0xcc01;
     *count = 0;
     return 0;
 }
@@ -1167,13 +1217,14 @@ private:
 uint64_t Invocation::run(bool game)
 {
     ExceptionHandler handler(this);
-    if (game && GetEnvironmentVariableW(L"DM_HORIZON_WATCH", nullptr, 0)) {
-        const auto process = GetCurrentProcess();
+    const auto process = GetCurrentProcess();
+    const bool watch = game && GetEnvironmentVariableW(L"DM_HORIZON_WATCH", nullptr, 0);
+    const DWORD thread_access = THREAD_SET_CONTEXT | (watch ? THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT : 0);
+    if (!DuplicateHandle(process, GetCurrentThread(), process, &main_native_, thread_access, FALSE, 0))
+        fail("Open Windows guest main thread");
+    if (watch) {
         watch_stop_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        if (!watch_stop_ ||
-            !DuplicateHandle(process, GetCurrentThread(), process, &main_native_,
-                             THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, 0))
-            fail("Initialize Windows guest watchdog");
+        if (!watch_stop_) fail("Initialize Windows guest watchdog");
         watch_thread_ = CreateThread(nullptr, 0, watch_main, this, 0, nullptr);
         if (!watch_thread_) fail("Start Windows guest watchdog");
     }
@@ -1456,6 +1507,17 @@ uint64_t Invocation::symbol(std::string_view name) const noexcept
     for (const auto *module : modules_) {
         const auto address = module->export_address(name);
         if (address && module->code_offset(address)) return address;
+    }
+    return 0;
+}
+
+uint64_t Invocation::data_symbol(std::string_view name) const noexcept
+{
+    for (const auto *module : modules_) {
+        const auto address = module->export_address(name);
+        if (address && !module->code_offset(address) &&
+            std::ranges::any_of(module->regions(), [address](const auto &region) { return region.contains(address, 1); }))
+            return address;
     }
     return 0;
 }
@@ -1936,16 +1998,22 @@ uint64_t Invocation::wait_synchronization(uint64_t *r) noexcept
     const auto count = static_cast<uint32_t>(r[2]);
     const auto timeout = std::bit_cast<int64_t>(r[3]);
     if (count > MAXIMUM_WAIT_OBJECTS) return invalid_argument;
-    if (!count) {
-        if (timeout < 0) return invalid_argument;
-        return clock_.sleep(timeout) ? timed_out : result_not_implemented;
-    }
     struct WaitHandles {
         std::array<HANDLE, MAXIMUM_WAIT_OBJECTS> native{};
         ~WaitHandles() { for (auto handle : native) if (handle) CloseHandle(handle); }
     } handles;
-    {
-        const std::lock_guard lock(svc_lock_);
+    std::unique_lock lock(svc_lock_);
+    auto *cancellation_state = &main_cancellation_;
+    if (current_guest_handle != main_thread_handle) {
+        const auto thread = std::ranges::find_if(workers_, [](const auto &worker) {
+            return worker && worker->handle == current_guest_handle;
+        });
+        if (thread == workers_.end()) return result_invalid_handle;
+        cancellation_state = &(*thread)->cancellation;
+    }
+    auto &cancellation = *cancellation_state;
+    if (std::exchange(cancellation.pending, false)) return result_cancelled;
+    if (count) {
         const auto bytes = count * sizeof(uint32_t);
         bool readable = accessible_pages(memory_.open(), r[1], bytes) || accessible_pages(stack(), r[1], bytes);
         for (const auto *module : modules_)
@@ -1962,10 +2030,44 @@ uint64_t Invocation::wait_synchronization(uint64_t *r) noexcept
     }
     const uint64_t ms = timeout < 0 ? INFINITE : timeout / 1000000 + (timeout % 1000000 != 0);
     const auto duration = timeout < 0 ? INFINITE : static_cast<DWORD>(std::min<uint64_t>(ms, INFINITE - 1));
-    const DWORD status = WaitForMultipleObjects(count, handles.native.data(), FALSE, duration);
-    if (status == WAIT_TIMEOUT) return timed_out;
-    if (status >= WAIT_OBJECT_0 + count) return result_invalid_handle;
-    r[1] = status - WAIT_OBJECT_0;
+    const auto start = GetTickCount64();
+    auto remaining = duration;
+    for (;;) {
+        cancellation.waiting = true;
+        lock.unlock();
+        // An empty wait set can only time out or be cancelled.
+        const DWORD status = count ? WaitForMultipleObjectsEx(count, handles.native.data(), FALSE, remaining, TRUE)
+                                   : SleepEx(remaining, TRUE);
+        lock.lock();
+        cancellation.waiting = false;
+        if (std::exchange(cancellation.pending, false)) return result_cancelled;
+        if (status == WAIT_IO_COMPLETION) {
+            if (duration != INFINITE) {
+                const auto elapsed = GetTickCount64() - start;
+                remaining = elapsed >= duration ? 0 : static_cast<DWORD>(duration - elapsed);
+            }
+            continue;
+        }
+        if (!count || status == WAIT_TIMEOUT) return timed_out;
+        if (status >= WAIT_OBJECT_0 + count) return result_invalid_handle;
+        r[1] = status - WAIT_OBJECT_0;
+        return 0;
+    }
+}
+
+static void CALLBACK wake_cancelled_wait(ULONG_PTR) {}
+
+uint64_t Invocation::cancel_synchronization(uint32_t handle) noexcept
+{
+    if (handle == current_thread_handle) handle = current_guest_handle;
+    auto *worker = get_worker(handle);
+    if (handle != main_thread_handle && !worker) return result_invalid_handle;
+    auto &cancellation = worker ? worker->cancellation : main_cancellation_;
+    const auto thread = worker ? worker->native : main_native_;
+    // An APC wakes the alertable wait without consuming one of its 64 handle slots.
+    if (cancellation.waiting && !cancellation.pending && !QueueUserAPC(wake_cancelled_wait, thread, 0))
+        return result_invalid_handle;
+    cancellation.pending = true;
     return 0;
 }
 
@@ -2178,6 +2280,7 @@ void Invocation::svc(uint32_t number, uint64_t *r, uint64_t caller) noexcept
         break;
     }
     case 0x18: r[0] = wait_synchronization(r); break;
+    case 0x19: r[0] = cancel_synchronization(static_cast<uint32_t>(r[0])); break;
     case 0x1a: case 0x1b: case 0x1c: case 0x1d: case 0x34: case 0x35: {
         LARGE_INTEGER locked{}, validated{};
         if (time_arbitration) QueryPerformanceCounter(&locked);
@@ -2412,7 +2515,14 @@ static uint64_t invoke_nso(std::span<const std::filesystem::path> prefixes, uint
         host_imports.push_back({"_ZN2nn7account12PopOpenUsersEPiPNS0_10UserHandleEi",
                                 reinterpret_cast<uint64_t>(pop_pushed_open_users)});
         const auto audio = windows_audio_imports();
+        size_t movie_count = 0;
+        const auto *movies = windows_movie_imports(&movie_count);
+        for (const auto &movie : std::span(movies, movie_count)) {
+            host_imports.push_back({movie.name, movie.address});
+        }
         host_imports.insert(host_imports.end(), audio.begin(), audio.end());
+        const auto audio_out = windows_audio_out_imports();
+        host_imports.insert(host_imports.end(), audio_out.begin(), audio_out.end());
         const auto hid_trace = windows_hid_trace_imports();
         host_imports.insert(host_imports.end(), hid_trace.begin(), hid_trace.end());
         host_imports.push_back({"_ZN2nn2os14FlushDataCacheEPKvm",
@@ -2440,9 +2550,9 @@ static uint64_t invoke_nso(std::span<const std::filesystem::path> prefixes, uint
         host_imports.push_back({"_ZN2nn2oe17GetPseudoDeviceIdEPNS_4util4UuidE",
                                 reinterpret_cast<uint64_t>(offline_pseudo_device_id)});
         host_imports.push_back({"_ZN2nn2oe27SetPerformanceConfigurationENS0_15PerformanceModeEi",
-                                reinterpret_cast<uint64_t>(set_performance_configuration)});
+                                reinterpret_cast<uint64_t>(windows_apm_set_configuration)});
         host_imports.push_back({"_ZN2nn2oe27GetPerformanceConfigurationENS0_15PerformanceModeE",
-                                reinterpret_cast<uint64_t>(get_performance_configuration)});
+                                reinterpret_cast<uint64_t>(windows_apm_get_configuration)});
         host_imports.push_back({"_ZN2nn2oe24GetExpectedVolumeBalanceEPfS1_",
                                 reinterpret_cast<uint64_t>(get_applet_volume_balance)});
         host_imports.push_back({"_ZN2nn2oe24SetExpectedVolumeBalanceEff",
@@ -2458,10 +2568,25 @@ static uint64_t invoke_nso(std::span<const std::filesystem::path> prefixes, uint
         host_imports.push_back({decode_font_symbol, reinterpret_cast<uint64_t>(Invocation::guest_decode_font)});
         host_imports.push_back({"_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7DisplayE",
                                 reinterpret_cast<uint64_t>(Invocation::guest_get_display_vsync_event)});
-        host_imports.push_back({"_ZN2nn3nfp10InitializeEv", reinterpret_cast<uint64_t>(initialize_nfp)});
-        host_imports.push_back({"_ZN2nn3nfp29AttachAvailabilityChangeEventEPNS_2os15SystemEventTypeE",
-                                reinterpret_cast<uint64_t>(Invocation::guest_nfp_availability_event)});
-        host_imports.push_back({"_ZN2nn3nfp11ListDevicesEPNS0_12DeviceHandleEPii", reinterpret_cast<uint64_t>(list_nfp_devices)});
+        if (windows_prepare_amiibo()) {
+            size_t count = 0;
+            const auto *amiibo = windows_amiibo_imports(&count);
+            for (const auto &entry : std::span(amiibo, count))
+                host_imports.push_back({entry.name, entry.address});
+        } else {
+            host_imports.push_back({"_ZN2nn3nfp10InitializeEv", reinterpret_cast<uint64_t>(initialize_nfp)});
+            host_imports.push_back({"_ZN2nn3nfp8FinalizeEv", reinterpret_cast<uint64_t>(finalize_nfp)});
+            host_imports.push_back({"_ZN2nn3nfp8GetStateEv", reinterpret_cast<uint64_t>(nfp_state)});
+            host_imports.push_back({"_ZN2nn3nfp29AttachAvailabilityChangeEventEPNS_2os15SystemEventTypeE",
+                                    reinterpret_cast<uint64_t>(Invocation::guest_nfp_availability_event)});
+            host_imports.push_back({"_ZN2nn3nfp11ListDevicesEPNS0_12DeviceHandleEPii", reinterpret_cast<uint64_t>(list_nfp_devices)});
+            host_imports.push_back({"_ZN2nn3nfc10InitializeEv", reinterpret_cast<uint64_t>(initialize_nfc)});
+            host_imports.push_back({"_ZN2nn3nfc8FinalizeEv", reinterpret_cast<uint64_t>(finalize_nfc)});
+            host_imports.push_back({"_ZN2nn3nfc8GetStateEv", reinterpret_cast<uint64_t>(nfc_state)});
+            host_imports.push_back({"_ZN2nn3nfc12IsNfcEnabledEv", reinterpret_cast<uint64_t>(nfc_enabled)});
+        }
+        host_imports.push_back({"_ZN2nn3hid21ShowControllerSupportEPNS0_27ControllerSupportResultInfoERKNS0_20ControllerSupportArgE",
+                                reinterpret_cast<uint64_t>(Invocation::guest_controller_support)});
     }
     for (auto *module : modules) module->link(modules, host_imports);
     Invocation invocation(modules, slots, memory, tick_hz);
@@ -2595,6 +2720,16 @@ bool windows_guest_writable(uint64_t address, uint64_t size) noexcept
     return active && active->accessible(address, size, true);
 }
 
+bool windows_attach_readable_event(void *event, void *native, int clear_mode) noexcept
+{
+    return active && Invocation::attach_readable_event(event, native, clear_mode);
+}
+
+extern "C" uint32_t hle_hid_connected_npad()
+{
+    return active ? active->primary_npad_id() : 0x20;
+}
+
 void windows_guest_location(const char *label, uint64_t address) noexcept
 {
     if (active) {
@@ -2606,4 +2741,9 @@ void windows_guest_location(const char *label, uint64_t address) noexcept
 uint64_t windows_guest_symbol(std::string_view name) noexcept
 {
     return active ? active->symbol(name) : 0;
+}
+
+uint64_t windows_guest_data_symbol(std::string_view name) noexcept
+{
+    return active ? active->data_symbol(name) : 0;
 }
