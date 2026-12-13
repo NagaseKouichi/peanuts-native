@@ -1,4 +1,4 @@
-# kind: evidence  Sifu shaders (provisional profile) (Unreal Engine shader code archives in RomFS + main) → control section + code area keys (dm/gfx/tools/shader_split.py)
+# kind: evidence  Sifu shaders (Unreal Engine shader code archives in RomFS + main) → control section + code area keys (dm/gfx/tools/shader_split.py)
 # column 5 records where each key first appears; no PC shader pairing supplied
 package	index	stage	dm_ctl_sha16	source
 ps_game.bin	0	pixel	1455bf0e36ffef87	/ue_shaders/ShaderArchive-Sifu-GLSL_SWITCH.ushaderbytecode#UE0
