@@ -451,11 +451,21 @@ struct FrameTiming {
     bool profile_gpu = active && std::getenv("DM_D3D12_GPU_TIMING") != nullptr;
     int64_t first = 0, encode = 0, submit_wait = 0, present_wait = 0, pace = 0, dxgi = 0;
     int64_t interval_start = 0, submit_cpu = 0, fence_wait = 0, submit_finish = 0, temporary_release = 0;
+    int64_t submit_entry = 0, submit_return = 0;
+    int64_t before_submit = 0, after_submit = 0, recycle = 0, publish = 0;
+    int64_t texture_reset = 0, texture_finish = 0;
+    uint64_t registered_textures = 0, temporary_count = 0;
+    unsigned submit_calls = 0, submit_phase_samples = 0;
+    unsigned async_game_submits = 0;
     std::array<int64_t, 120> intervals{};
     double gpu_segment_ms = 0, gpu_feedback_ms = 0, gpu_split_gap_ms = 0;
     unsigned gpu_feedback_timed = 0, gpu_feedback_omitted = 0;
     uint64_t guest_readback_bytes = 0;
     unsigned guest_timestamp_reports = 0, guest_readback_segments = 0, guest_lists = 0;
+    double guest_timestamp_pair_ms = 0;
+    unsigned guest_timestamp_pairs = 0;
+    unsigned read_only_storage_draws = 0;
+    unsigned compute_images_created = 0, compute_images_reused = 0;
     unsigned single_vsync_presents = 0;
     unsigned frames = 0, submits = 0, draws = 0, heaps = 0;
     unsigned storage_created = 0, storage_reused = 0, storage_readbacks = 0;
@@ -480,6 +490,7 @@ struct FrameTiming {
     std::array<unsigned, 5> binding_bucket_calls{};
     unsigned binding_sample_frames = 0;
     unsigned sampled_descriptor_hits = 0;
+    unsigned sampled_slice_copies = 0, sampled_slice_reuses = 0;
     unsigned feedback_builds = 0, feedback_reuses = 0, feedback_returns = 0;
     int64_t feedback_creation = 0;
     UINT64 feedback_idle_peak = 0;
@@ -509,12 +520,16 @@ struct FrameTiming {
         return counter.QuadPart;
     }
 
-    void frame(uint64_t presented)
+    static int64_t frame_stamp()
     {
-        if (!active && !interval_only) return;
         LARGE_INTEGER counter;
         QueryPerformanceCounter(&counter);
-        const auto stamp = counter.QuadPart;
+        return counter.QuadPart;
+    }
+
+    void frame(uint64_t presented, int64_t stamp)
+    {
+        if (!active && !interval_only) return;
         if (!first) first = stamp;
         intervals[frames] = interval_start ? stamp - interval_start : 0;
         interval_start = stamp;
@@ -609,6 +624,8 @@ struct FrameTiming {
             std::printf("[timing] Early D3D12 submissions: %u in %u frames\n", early_submits, frames);
         if (pooled_release_cost)
             std::printf("[timing] Per frame: %.2f ms unused resource pool releases\n", ms(pooled_release_cost));
+        if (async_game_submits)
+            std::printf("[timing] Deferred game submissions %u/%u\n", async_game_submits, submits);
         if (deferred_presents)
             std::printf("[timing] Deferred present copies: %u, %u allocator waits (%.2f ms/frame)\n",
                         deferred_presents, present_allocator_waits, ms(present_allocator_wait));
@@ -619,6 +636,16 @@ struct FrameTiming {
                         ms(submit_cpu), ms(fence_wait), ms(submit_finish), gpu_segment_ms / frames,
                         gpu_feedback_ms / frames, double(gpu_feedback_timed) / frames,
                         double(gpu_feedback_omitted) / frames);
+        if (profile_gpu && submit_phase_samples)
+            std::printf("[timing] Single-submit phase means: previous present to submit %.3f ms, submit return to present %.3f ms (%u samples), recycle %.3f ms/frame, publish %.3f ms/frame\n",
+                        ms(before_submit) * frames / submit_phase_samples,
+                        ms(after_submit) * frames / submit_phase_samples,
+                        submit_phase_samples, ms(recycle), ms(publish));
+        if (profile_gpu && registered_textures)
+            std::printf("[timing] Sampled texture state per frame: %.1f registered, reset %.3f ms, complete %.3f ms, release of %.1f temporary resources %.3f ms\n",
+                        double(registered_textures) / frames,
+                        ms(texture_reset), ms(texture_finish), double(temporary_count) / frames,
+                        ms(temporary_release));
         if (profile_gpu && early_submits)
             std::printf("[timing] GPU time between D3D12 command lists: %.2f ms/frame\n",
                         gpu_split_gap_ms / frames);
@@ -626,9 +653,17 @@ struct FrameTiming {
             std::printf("[timing] Guest readback per frame: %.1f segments, %.1f timestamp reports, %.1f KiB of buffer data\n",
                         double(guest_readback_segments) / frames, double(guest_timestamp_reports) / frames,
                         double(guest_readback_bytes) / frames / 1024);
+        if (read_only_storage_draws)
+            std::printf("[timing] Read-only pixel storage %u draws\n", read_only_storage_draws);
+        if (guest_timestamp_pairs)
+            std::printf("[timing] Guest timestamp pairs: %.3f ms mean (%u pairs)\n",
+                        guest_timestamp_pair_ms / guest_timestamp_pairs, guest_timestamp_pairs);
         if (profile_gpu)
             std::printf("[timing] %.1f guest lists/frame, %u/%u presents with interval <= 1\n",
                         double(guest_lists) / frames, single_vsync_presents, frames);
+        if (compute_images_created || compute_images_reused)
+            std::printf("[timing] Compute image staging: %u allocations and %u reuses in %u frames\n",
+                        compute_images_created, compute_images_reused, frames);
         std::printf("[timing] Per frame: %.1f targets (%.2f ms), %.1f sampled textures (%.2f ms), %.1f texture uploads (%.2f ms), %.1f texture releases (%.2f ms)\n",
                     double(targets) / frames, ms(target_cost), double(textures) / frames, ms(texture_cost),
                     double(uploads) / frames, ms(upload_cost), double(releases) / frames, ms(release_cost));
@@ -661,6 +696,9 @@ struct FrameTiming {
         if (sampled_descriptor_hits)
             std::printf("[timing] Per frame: %.1f sampled descriptor fast hits\n",
                         double(sampled_descriptor_hits) / frames);
+        if (profile_gpu && sampled_slice_copies)
+            std::printf("[timing] Sampled array slices copied to 2D textures per frame: %.1f, %.1f reused destinations\n",
+                        double(sampled_slice_copies) / frames, double(sampled_slice_reuses) / frames);
         if (feedback_builds || feedback_returns || feedback_idle_peak)
             std::printf("[timing] Feedback snapshots: %u created (%.3f ms total), %u recovered, idle peak %.2f MiB\n",
                         feedback_builds, ms(feedback_creation) * frames, feedback_returns,
@@ -1386,6 +1424,7 @@ struct GuestBinding {
     int stage;
     const dmsh_vk_bind *combined = nullptr;
     UINT root = 0;
+    bool read_only_storage = false;
 };
 
 struct GuestProgram {
@@ -1510,7 +1549,11 @@ struct DepthStorage {
 struct DepthTarget : ColorTarget {
     size_t references = 0;
     DepthFormat layout{};
+
+    D3D12_CPU_DESCRIPTOR_HANDLE read_only_view(unsigned level) const { return descriptor(mips + level); }
 };
+
+constexpr auto sampled_depth_read = D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
 
 DepthFormat depth_format(int format)
 {
@@ -1669,6 +1712,11 @@ public:
     Device();
     ~Device()
     {
+        try {
+            drain();
+        } catch (const std::exception &error) {
+            std::fprintf(stderr, "[RED] Cannot finish D3D12 submission: %s\n", error.what());
+        }
         if (prefetch_worker_.joinable()) {
             {
                 const std::lock_guard lock(prefetch_lock_);
@@ -1784,14 +1832,19 @@ public:
     {
         if (!guest_programs_.erase(serial)) return;
         std::erase_if(guest_pipelines_, [serial](const auto &entry) {
-            return entry.first.first == serial || entry.first.second == serial;
+            return std::get<0>(entry.first) == serial || std::get<1>(entry.first) == serial;
         });
     }
     void submit(std::span<const std::span<const std::byte>> records, bool lower_left,
                 uintptr_t queue, size_t &list_index, bool near_minus_w);
+    uint64_t pending_fence(uintptr_t queue) const {
+        return queue && queue == pending_game_queue_ ? pending_game_fence_ : 0;
+    }
+    FenceWait wait_fence(uint64_t fence, uint64_t timeout_ns);
+    void drain() { if (pending_game_fence_) wait_fence(pending_game_fence_, UINT64_MAX); }
     void forget_queue(uintptr_t queue) { queues_.erase(queue); }
     void attach_window(HWND hwnd, uint32_t width, uint32_t height);
-    void detach_window() { if (SUCCEEDED(complete_present_copy())) swap_.Reset(); }
+    void detach_window() { drain(); if (SUCCEEDED(complete_present_copy())) swap_.Reset(); }
     void present(uint64_t serial, unsigned interval, bool lower_left, PresentCrop crop);
     std::vector<std::byte> read_color_target(uint64_t serial);
 
@@ -1812,19 +1865,21 @@ private:
     void finish_attachment_states(bool submitted);
     void transition(ID3D12Resource *resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
     void begin(bool presenting = false);
-    void execute(bool game_segment = false, bool defer_present = false);
+    void execute(bool game_segment = false, bool defer_present = false, bool defer_game = false);
     void release_unused_pools();
     HRESULT complete_present_copy() noexcept;
     void submit_prefix();
     void start_gpu_timing();
     void start_gpu_pass(const ReplayState &state);
     void end_gpu_pass();
-    void read_gpu_timing();
+    void read_gpu_timing(uint64_t frame);
     void begin_segment();
-    void finish_segment();
+    void finish_segment(uintptr_t defer_queue = 0);
+    void publish_segment(int64_t completed, uint64_t frame);
     void pace_present(unsigned interval);
     bool use_dxgi_vsync(unsigned interval);
     void measure_display();
+    void report_display();
     struct PipelineScan {
         std::span<const std::span<const std::byte>> lists;
         uintptr_t queue;
@@ -1876,18 +1931,28 @@ private:
               ColorTarget *target, Texture *texture, BlendMode blend, const DrawRegion &region);
     void warm_next_recipe();
     void warm_graphics(uint64_t serial, const GuestProgram &program);
-    void graphics_root(GuestPipeline &geometry, const GraphicsShader &vertex, const GraphicsShader &fragment);
+    void prepare_history_graphics(GraphicsPipelineCache::Job &job, GuestPipeline &geometry,
+                                  GuestPipeline &read_only_geometry, const GraphicsShader &vertex,
+                                  const GraphicsShader &fragment, const GuestPipelineKey &key);
+    void graphics_root(GuestPipeline &geometry, const GraphicsShader &vertex, const GraphicsShader &fragment,
+                       bool read_only_storage = false);
     D3D12_GRAPHICS_PIPELINE_STATE_DESC graphics_desc(const GuestPipelineKey &key, const GraphicsShader &vertex,
-        const GraphicsShader &fragment, ID3D12RootSignature *root, std::array<D3D12_INPUT_ELEMENT_DESC, 32> &input);
+        const GraphicsShader &fragment, ID3D12RootSignature *root, std::array<D3D12_INPUT_ELEMENT_DESC, 32> &input,
+        bool read_only_storage = false);
+    bool can_use_read_only_storage(const GraphicsShader &vertex, const GraphicsShader &fragment,
+                                   const ReplayState &state) const;
     void draw_guest(std::span<const std::byte> payload, bool indexed, ColorTarget &target, unsigned level,
                     const ReplayState &state, PipelineScan *scan);
     void dispatch_guest(const p_dispatch &command, GuestProgram &program, const ReplayState &state);
     void bind_guest_resources(const std::vector<GuestBinding> &bindings, const ReplayState &state,
                               int base_instance, const p_dispatch *dispatch, bool trace_inputs,
-                              std::vector<ComputeImage> *images = nullptr);
+                              std::vector<ComputeImage> *images = nullptr,
+                              DepthTarget *read_only_depth = nullptr);
     D3D12_CPU_DESCRIPTOR_HANDLE bind_compute_image(const ReplayState &state, const GuestBinding &entry,
                                                    std::vector<ComputeImage> &images);
     void copy_compute_image(const ComputeImage &binding, bool writeback);
+    void writeback_compute_images(std::span<const ComputeImage> images);
+    ID3D12Resource *prepare_sampled_slice(const D3D12_RESOURCE_DESC &shape);
     D3D12_GPU_VIRTUAL_ADDRESS input_buffer(uint64_t address, uint64_t size);
     D3D12_VERTEX_BUFFER_VIEW align_vertices(const NVNbufferRange &range, unsigned stride, va_st attribute);
     D3D12_VERTEX_BUFFER_VIEW decode_packed_vertices(const NVNbufferRange &range, unsigned stride, unsigned offset);
@@ -1923,6 +1988,11 @@ private:
     std::shared_ptr<TargetRange> pending_present_range_;
     ComPtr<ID3D12Resource> pending_present_source_, pending_present_backbuffer_;
     uint64_t pending_present_fence_ = 0;
+    uint64_t pending_game_fence_ = 0, pending_game_frame_ = 0;
+    uintptr_t pending_game_queue_ = 0;
+    int64_t pending_frame_stamp_ = 0;
+    std::unique_ptr<void, decltype(&CloseHandle)> game_fence_event_{nullptr, CloseHandle};
+    uint64_t game_event_value_ = 0;
     const bool defer_present_copy_ = std::getenv("DM_D3D12_DEFER_PRESENT_COPY") != nullptr;
     const bool dxgi_vsync_ = std::getenv("DM_D3D12_DXGI_VSYNC") != nullptr;
     HWND present_window_ = nullptr;
@@ -1939,7 +2009,7 @@ private:
     std::unordered_map<uint64_t, GuestProgram> guest_programs_;
     std::unordered_map<const prog_t *, uint64_t> bound_programs_;
     std::map<uint64_t, uint64_t> readable_ranges_;
-    std::map<std::pair<uint64_t, uint64_t>, GuestPipeline> guest_pipelines_;
+    std::map<std::tuple<uint64_t, uint64_t, bool>, GuestPipeline> guest_pipelines_;
     std::unique_ptr<GraphicsPipelineCache> pipeline_library_;
     GuestAccess guest_access_{};
     bool startup_scheduled_ = false;
@@ -1958,6 +2028,18 @@ private:
     }
     ComPtr<ID3D12DescriptorHeap> null_target_heap_;
     std::unordered_map<uint64_t, Texture> textures_;
+    using SampledSliceShape = std::tuple<DXGI_FORMAT, UINT64, UINT, UINT16, D3D12_TEXTURE_LAYOUT, UINT64>;
+    struct SampledSlice {
+        SampledSliceShape shape;
+        ComPtr<ID3D12Resource> resource;
+        uint64_t bytes, last_used;
+    };
+    std::vector<SampledSlice> sampled_slices_;
+    uint64_t sampled_slice_bytes_ = 0;
+    const bool pool_sampled_slices_ = [] {
+        const char *value = std::getenv("DM_D3D12_POOL_SAMPLED_SLICES");
+        return value && std::string_view(value) == "1";
+    }();
     using TargetShape = std::tuple<UINT, UINT, DXGI_FORMAT, UINT>;
     using LayerShape = std::tuple<UINT, UINT, DXGI_FORMAT, UINT, UINT, bool>;
     const bool reuse_layers_ = [] {
@@ -2093,6 +2175,10 @@ private:
     const bool measure_input_cost_ = std::getenv("DM_D3D12_MEASURE_INPUT_COST") != nullptr;
     std::vector<DescriptorPage> descriptor_pages_;
     const bool separate_present_ = defer_present_copy_ && std::getenv("DM_D3D12_SEPARATE_PRESENT") != nullptr;
+    const bool async_game_ = separate_present_ && [] {
+        const auto *value = std::getenv("DM_D3D12_ASYNC_GAME");
+        return value && std::string_view(value) == "1";
+    }();
     bool recording_present_ = false;
     ComPtr<ID3D12CommandAllocator> alternate_allocator_;
     ComPtr<ID3D12GraphicsCommandList> alternate_list_;
@@ -2115,6 +2201,7 @@ private:
     uint64_t sampled_binding_epoch_ = 1;
     const bool reuse_sampled_views_ = std::getenv("DM_D3D12_REUSE_SAMPLED_VIEWS") != nullptr;
     std::map<std::tuple<uintptr_t, uint64_t, uint64_t>, D3D12_CPU_DESCRIPTOR_HANDLE> uav_descriptors_;
+    std::map<std::tuple<uintptr_t, uint64_t, uint64_t>, D3D12_CPU_DESCRIPTOR_HANDLE> raw_srv_descriptors_;
     std::unordered_map<uintptr_t, D3D12_CPU_DESCRIPTOR_HANDLE> sampler_descriptors_;
     std::vector<D3D12_CPU_DESCRIPTOR_HANDLE> view_sources_, sampler_sources_;
     const bool overlap_pool_release_ = std::getenv("DM_D3D12_OVERLAP_POOL_RELEASE") != nullptr;
@@ -2125,7 +2212,14 @@ private:
     ComPtr<ID3D12QueryHeap> gpu_timing_queries_;
     ComPtr<ID3D12Resource> gpu_timing_readback_;
     UINT gpu_timing_used_ = 0;
+    struct GpuComputeSample {
+        UINT slot;
+        unsigned kind;
+        unsigned count = 1;
+    };
+    std::vector<GpuComputeSample> gpu_compute_samples_;
     std::array<UINT, dense_submit_draws.size()> gpu_split_slots_{}, gpu_split_draws_{};
+    int64_t last_present_end_ = 0;
     struct PassTiming {
         UINT slot, width, height;
         DXGI_FORMAT format;
@@ -2149,6 +2243,14 @@ private:
     size_t descriptor_page_ = 0;
     ID3D12DescriptorHeap *bound_views_ = nullptr;
     std::vector<ComPtr<ID3D12Resource>> temporary_;
+    struct ComputeImageStorage {
+        DXGI_FORMAT resource_format, uav_format;
+        uint64_t width, bytes, last_used;
+        UINT height;
+        ComPtr<ID3D12Resource> resource;
+    };
+    std::vector<ComputeImageStorage> compute_image_pool_;
+    uint64_t compute_image_pool_bytes_ = 0;
     struct UploadCommands {
         ComPtr<ID3D12CommandAllocator> allocator;
         ComPtr<ID3D12GraphicsCommandList> list;
@@ -2292,7 +2394,11 @@ private:
     size_t discarded_count_ = 0;
     uint64_t discarded_pixels_ = 0;
     void retire_prefetch(std::shared_ptr<PreparedTexture> &job);
-    const bool retire_uploads_ = std::getenv("DM_D3D12_RETIRE_UPLOADS") != nullptr;
+    const unsigned retire_upload_minimum_ = [] {
+        const char *value = std::getenv("DM_D3D12_RETIRE_UPLOADS");
+        if (!value) return 0u;
+        return std::string_view(value) == "2" ? 1u : 16u;
+    }();
     bool refill_target_heap_ = false;
     bool refill_after_submit_ = false; // Replay thread only.
     std::array<ComPtr<ID3D12Heap>, 2> spare_target_heaps_;
@@ -2816,7 +2922,8 @@ D3D12_GPU_VIRTUAL_ADDRESS Replay::Device::input_buffer(uint64_t address, uint64_
         auto &[base, storage] = *std::prev(next);
         const auto offset = address - base;
         if (storage.shader_modified && offset < storage.guest.size() && size <= storage.guest.size() - offset) {
-            transition(storage, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER);
+            if (storage.state != D3D12_RESOURCE_STATE_GENERIC_READ)
+                transition(storage, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER);
             if (sample) {
                 timing_.input_storage_cost += timing_.now() - started;
                 ++timing_.input_storage_hits;
@@ -3430,7 +3537,7 @@ Attachment Replay::Device::select_depth(const tex_t &texture, const view_t *view
     if (!place_target(target, desc))
         check(device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_DEPTH_WRITE,
             nullptr, IID_PPV_ARGS(&target.gpu)), "Create NVN depth target");
-    D3D12_DESCRIPTOR_HEAP_DESC descriptors{D3D12_DESCRIPTOR_HEAP_TYPE_DSV, levels, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0};
+    D3D12_DESCRIPTOR_HEAP_DESC descriptors{D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 2 * levels, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0};
     check(device_->CreateDescriptorHeap(&descriptors, IID_PPV_ARGS(&target.heap)), "Create NVN DSV heap");
     for (unsigned mip = 0; mip < levels; ++mip) {
         D3D12_DEPTH_STENCIL_VIEW_DESC dsv{};
@@ -3438,6 +3545,10 @@ Attachment Replay::Device::select_depth(const tex_t &texture, const view_t *view
         dsv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
         dsv.Texture2D.MipSlice = mip;
         device_->CreateDepthStencilView(target.gpu.Get(), &dsv, target.view(0, false, mip));
+        dsv.Flags = D3D12_DSV_FLAG_READ_ONLY_DEPTH;
+        if (layout.target == DXGI_FORMAT_D24_UNORM_S8_UINT || layout.target == DXGI_FORMAT_D32_FLOAT_S8X24_UINT)
+            dsv.Flags |= D3D12_DSV_FLAG_READ_ONLY_STENCIL;
+        device_->CreateDepthStencilView(target.gpu.Get(), &dsv, target.read_only_view(mip));
     }
     auto &stored = bind_depth(depth_storage_.emplace(key, std::move(target)).first);
     if (stored.placement) {
@@ -4920,10 +5031,12 @@ void trace_bytes(std::span<const std::byte> data)
     std::fputc('\n', stderr);
 }
 
-void append_bindings(std::vector<GuestBinding> &bindings, int stage, const GraphicsShader *shader)
+void append_bindings(std::vector<GuestBinding> &bindings, int stage, const GraphicsShader *shader,
+                     bool read_only_storage = false)
 {
     for (const auto &binding : shader->bindings) {
         bindings.push_back({binding, shader, stage});
+        bindings.back().read_only_storage = read_only_storage && binding.kind == DMSH_VK_KIND_SBUF;
         if ((binding.kind == DMSH_VK_KIND_TEX || binding.kind == DMSH_VK_KIND_TEX_UBO) && binding.skind) {
             auto sampler = binding;
             sampler.kind = binding.skind;
@@ -4951,7 +5064,14 @@ BindingType binding_type(const GuestBinding &entry)
     case DMSH_VK_KIND_CBUF: case DMSH_VK_KIND_C1: case DMSH_VK_KIND_SUPPORT:
     case DMSH_VK_KIND_DRVCB: return BindingType::cbv;
     case DMSH_VK_KIND_TEX: case DMSH_VK_KIND_TEX_UBO: return BindingType::srv;
-    case DMSH_VK_KIND_UBO_PTR: case DMSH_VK_KIND_SBUF:
+    case DMSH_VK_KIND_SBUF:
+        if (entry.read_only_storage) {
+            if (binding.flags & (DMSH_VK_BF_RW | DMSH_VK_BF_ATOMIC))
+                throw std::runtime_error("Writable DXIL shader storage cannot use a raw SRV");
+            return BindingType::srv;
+        }
+        return BindingType::uav;
+    case DMSH_VK_KIND_UBO_PTR:
     case DMSH_VK_KIND_GMEM_MAP: case DMSH_VK_KIND_GMEM_LOG:
     case DMSH_VK_KIND_IMG: return BindingType::uav;
     case DMSH_VK_KIND_SAMP_TEX: case DMSH_VK_KIND_SAMP_ID:
@@ -5015,6 +5135,12 @@ std::vector<D3D12_ROOT_PARAMETER> binding_parameters(std::vector<GuestBinding> &
 
 void Replay::Device::copy_compute_image(const ComputeImage &binding, bool writeback)
 {
+    const bool timed = gpu_pass_frame_ == presented_frames_ + 1 && gpu_timing_used_ &&
+                       gpu_timing_used_ <= gpu_timing_slots - 2;
+    if (timed) {
+        gpu_compute_samples_.push_back({gpu_timing_used_, writeback ? 1u : 0u});
+        list_->EndQuery(gpu_timing_queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, gpu_timing_used_++);
+    }
     const auto state = binding.color ? binding.color->state : D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
     const auto image_copy = writeback ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_COPY_SOURCE;
     const auto storage_copy = writeback ? D3D12_RESOURCE_STATE_COPY_SOURCE : D3D12_RESOURCE_STATE_COPY_DEST;
@@ -5022,12 +5148,65 @@ void Replay::Device::copy_compute_image(const ComputeImage &binding, bool writeb
     image.pResource = binding.image;
     image.SubresourceIndex = binding.subresource;
     storage.pResource = binding.storage;
-    transition(binding.image, state, image_copy);
-    transition(binding.storage, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, storage_copy);
+    D3D12_RESOURCE_BARRIER barriers[2]{};
+    barriers[0].Type = barriers[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barriers[0].Transition = {binding.image, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, state, image_copy};
+    barriers[1].Transition = {binding.storage, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+                              D3D12_RESOURCE_STATE_UNORDERED_ACCESS, storage_copy};
+    list_->ResourceBarrier(2, barriers);
     list_->CopyTextureRegion(writeback ? &image : &storage, 0, 0, 0, writeback ? &storage : &image, nullptr);
-    transition(binding.storage, storage_copy, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-    transition(binding.image, image_copy, state);
+    for (auto &barrier : barriers)
+        std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+    std::swap(barriers[0], barriers[1]);
+    list_->ResourceBarrier(2, barriers);
+    if (timed)
+        list_->EndQuery(gpu_timing_queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, gpu_timing_used_++);
     if (writeback && binding.color) binding.color->mark_written(binding.subresource);
+}
+
+void Replay::Device::writeback_compute_images(std::span<const ComputeImage> images)
+{
+    if (images.size() < 2 || std::ranges::any_of(images.subspan(1), [&](const auto &binding) {
+            return binding.image != images.front().image;
+        })) {
+        for (const auto &image : images) copy_compute_image(image, true);
+        return;
+    }
+    const bool timed = gpu_pass_frame_ == presented_frames_ + 1 && gpu_timing_used_ &&
+                       gpu_timing_used_ <= gpu_timing_slots - 2;
+    if (timed) {
+        gpu_compute_samples_.push_back({gpu_timing_used_, 1, static_cast<unsigned>(images.size())});
+        list_->EndQuery(gpu_timing_queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, gpu_timing_used_++);
+    }
+    constexpr auto bindings = std::tuple_size_v<decltype(ReplayState::image_handles)::value_type>;
+    // The dispatch wrote separate scratch textures. Transition the common
+    // destination once, copy each face or mip in binding order, then restore it.
+    std::array<D3D12_RESOURCE_BARRIER, bindings + 1> barriers{};
+    UINT count = 0;
+    const auto add_barrier = [&](ID3D12Resource *resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
+        auto &barrier = barriers.at(count++);
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition = {resource, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, before, after};
+    };
+    const auto &destination = images.front();
+    const auto state = destination.color ? destination.color->state : D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
+    add_barrier(destination.image, state, D3D12_RESOURCE_STATE_COPY_DEST);
+    for (const auto &binding : images)
+        add_barrier(binding.storage, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    list_->ResourceBarrier(count, barriers.data());
+    for (const auto &binding : images) {
+        D3D12_TEXTURE_COPY_LOCATION dst{}, src{};
+        dst.pResource = binding.image;
+        dst.SubresourceIndex = binding.subresource;
+        src.pResource = binding.storage;
+        list_->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        if (binding.color) binding.color->mark_written(binding.subresource);
+    }
+    for (auto &barrier : std::span(barriers).first(count))
+        std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+    list_->ResourceBarrier(count, barriers.data());
+    if (timed)
+        list_->EndQuery(gpu_timing_queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, gpu_timing_used_++);
 }
 
 D3D12_CPU_DESCRIPTOR_HANDLE Replay::Device::bind_compute_image(
@@ -5056,11 +5235,6 @@ D3D12_CPU_DESCRIPTOR_HANDLE Replay::Device::bind_compute_image(
         (view.set_format && view.format != object.d.format))
         throw std::runtime_error("Unsupported NVN compute image layout, format " + std::to_string(object.d.format));
     const auto format = texture_format(object.d.format);
-    D3D12_FEATURE_DATA_FORMAT_SUPPORT support{format, D3D12_FORMAT_SUPPORT1_NONE, D3D12_FORMAT_SUPPORT2_NONE};
-    if (FAILED(device_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) ||
-        !(support.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE))
-        throw std::runtime_error("NVN compute image format has no typed UAV store, format " +
-                                 std::to_string(object.d.format));
     ColorTarget *color = nullptr;
     ID3D12Resource *image = nullptr;
     if (const auto found = targets_.find(object.serial); found != targets_.end()) {
@@ -5084,27 +5258,115 @@ D3D12_CPU_DESCRIPTOR_HANDLE Replay::Device::bind_compute_image(
     auto desc = sampled_description(object.d.format, std::max(1u, object.d.width >> level),
                                     std::max(1u, object.d.height >> level), 1, 0, 1);
     desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-    heap.CreationNodeMask = heap.VisibleNodeMask = 1;
-    ComPtr<ID3D12Resource> storage;
-    check(device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-              D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&storage)), "Create NVN compute image UAV");
+    ID3D12Resource *storage = nullptr;
+    const auto reusable = std::ranges::find_if(compute_image_pool_, [&](const auto &candidate) {
+        return candidate.resource_format == desc.Format && candidate.uav_format == format &&
+               candidate.width == desc.Width && candidate.height == desc.Height &&
+               std::ranges::none_of(images, [&](const auto &bound) { return bound.storage == candidate.resource.Get(); });
+    });
+    if (reusable != compute_image_pool_.end()) {
+        storage = reusable->resource.Get();
+        reusable->last_used = pool_epoch_;
+        if (timing_.active) ++timing_.compute_images_reused;
+    } else {
+        D3D12_FEATURE_DATA_FORMAT_SUPPORT support{format, D3D12_FORMAT_SUPPORT1_NONE, D3D12_FORMAT_SUPPORT2_NONE};
+        if (FAILED(device_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) ||
+            !(support.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE))
+            throw std::runtime_error("NVN compute image format has no typed UAV store, format " +
+                                     std::to_string(object.d.format));
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+        heap.CreationNodeMask = heap.VisibleNodeMask = 1;
+        ComPtr<ID3D12Resource> created;
+        check(device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                 D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&created)), "Create NVN compute image UAV");
+        storage = created.Get();
+        constexpr uint64_t pool_limit = 64 * 1024 * 1024;
+        constexpr size_t pool_entries = 48;
+        const auto bytes = device_->GetResourceAllocationInfo(0, 1, &desc).SizeInBytes;
+        const auto fits_pool = [&] {
+            return compute_image_pool_.size() < pool_entries && bytes <= pool_limit - compute_image_pool_bytes_;
+        };
+        // A room transition can leave the pool full of the previous room's
+        // dimensions. Only resources from completed segments can be evicted.
+        while (bytes <= pool_limit && !fits_pool()) {
+            const auto oldest = std::ranges::min_element(compute_image_pool_, {}, &ComputeImageStorage::last_used);
+            if (oldest == compute_image_pool_.end() || oldest->last_used == pool_epoch_) break;
+            compute_image_pool_bytes_ -= oldest->bytes;
+            compute_image_pool_.erase(oldest);
+        }
+        if (fits_pool()) {
+            compute_image_pool_.push_back({desc.Format, format, desc.Width, bytes, pool_epoch_, desc.Height,
+                                           std::move(created)});
+            compute_image_pool_bytes_ += bytes;
+        } else temporary_.push_back(std::move(created));
+        if (timing_.active) ++timing_.compute_images_created;
+    }
     D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
     uav.Format = format;
     uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
     const auto descriptor = cpu_views_.allocate(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-    device_->CreateUnorderedAccessView(storage.Get(), nullptr, &uav, descriptor);
-    images.push_back({image, storage.Get(), color, subresource, descriptor});
-    temporary_.push_back(std::move(storage));
+    device_->CreateUnorderedAccessView(storage, nullptr, &uav, descriptor);
+    // Each dispatch copies the full subresource in, writes it back and leaves
+    // staging in UAV state. D3D12 queue order permits reuse by the next dispatch.
+    images.push_back({image, storage, color, subresource, descriptor});
     copy_compute_image(images.back(), false);
     return descriptor;
+}
+
+ID3D12Resource *Replay::Device::prepare_sampled_slice(const D3D12_RESOURCE_DESC &shape)
+{
+    const SampledSliceShape key{shape.Format, shape.Width, shape.Height, shape.MipLevels,
+                                shape.Layout, shape.Alignment};
+    bool retain = false;
+    uint64_t bytes = 0;
+    if (pool_sampled_slices_) {
+        // The epoch advances at submission. Replay opens the next segment
+        // after the fence, so each in-flight copy keeps an independent image.
+        for (auto &entry : sampled_slices_) {
+            if (entry.last_used == pool_epoch_ || entry.shape != key) continue;
+            entry.last_used = pool_epoch_;
+            transition(entry.resource.Get(), D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
+            if (timing_.profile_gpu) ++timing_.sampled_slice_reuses;
+            return entry.resource.Get();
+        }
+        constexpr uint64_t budget = 32u << 20;
+        constexpr size_t max_slices = 24;
+        bytes = device_->GetResourceAllocationInfo(0, 1, &shape).SizeInBytes;
+        if (bytes && bytes <= budget) {
+            while (sampled_slice_bytes_ + bytes > budget || sampled_slices_.size() >= max_slices) {
+                const auto oldest = std::ranges::min_element(sampled_slices_, {}, &SampledSlice::last_used);
+                if (oldest->last_used == pool_epoch_) break;
+                sampled_slice_bytes_ -= oldest->bytes;
+                sampled_slices_.erase(oldest);
+            }
+            retain = sampled_slice_bytes_ + bytes <= budget && sampled_slices_.size() < max_slices;
+        }
+    }
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    heap.CreationNodeMask = heap.VisibleNodeMask = 1;
+    ComPtr<ID3D12Resource> layer;
+    const auto initial = retain ? D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE : D3D12_RESOURCE_STATE_COPY_DEST;
+    check(device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &shape,
+              initial, nullptr, IID_PPV_ARGS(&layer)), "Create NVN 2D view of array slice");
+    auto *resource = layer.Get();
+    if (retain) {
+        // Start and end fully recorded copies in the same persistent state.
+        // A rejected, unsubmitted list leaves the resource in its initial state.
+        sampled_slices_.push_back({key, std::move(layer), bytes, pool_epoch_});
+        sampled_slice_bytes_ += bytes;
+        transition(resource, initial, D3D12_RESOURCE_STATE_COPY_DEST);
+    } else {
+        temporary_.push_back(std::move(layer));
+    }
+    return resource;
 }
 
 void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindings,
                                           const ReplayState &state, int base_instance,
                                           const p_dispatch *dispatch, bool trace_inputs,
-                                          std::vector<ComputeImage> *images)
+                                          std::vector<ComputeImage> *images, DepthTarget *read_only_depth)
 {
     const auto started = timing_.now();
     const bool cache_sampled = reuse_sampled_views_ && !tracing_frame();
@@ -5149,7 +5411,7 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
             if (inserted) entry->second = copy_feedback(source);
             return entry->second;
         }
-        transition(source, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+        transition(source, &source == read_only_depth ? sampled_depth_read : D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
         return source.gpu.Get();
     };
     const auto color_feedback = [&state](uint64_t serial) {
@@ -5277,7 +5539,8 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
                 add_raw_uav(&physical_flags_, 0, sizeof(uint32_t));
             continue;
         }
-        if (resource == BindingType::uav) {
+        const bool raw_srv = entry.read_only_storage;
+        if (resource == BindingType::uav || raw_srv) {
             if (binding.kind == DMSH_VK_KIND_IMG) {
                 if (!images) throw std::runtime_error("NVN writable images require a compute dispatch");
                 view_sources_.push_back(bind_compute_image(state, entry, *images));
@@ -5295,16 +5558,19 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
                 if (offset % D3D12_RAW_UAV_SRV_BYTE_ALIGNMENT)
                     throw std::runtime_error("Unaligned NVN shader storage view");
                 source = &storage;
+                const auto requested = raw_srv ? D3D12_RESOURCE_STATE_GENERIC_READ : D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
                 if (std::find(draw_storage.begin(), draw_storage.end(), storage.gpu.Get()) == draw_storage.end()) {
-                    if (storage.state == D3D12_RESOURCE_STATE_UNORDERED_ACCESS) {
+                    if (!raw_srv && storage.state == D3D12_RESOURCE_STATE_UNORDERED_ACCESS) {
                         D3D12_RESOURCE_BARRIER barrier{};
                         barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
                         barrier.UAV.pResource = storage.gpu.Get();
                         list_->ResourceBarrier(1, &barrier);
                     } else {
-                        transition(storage, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                        transition(storage, requested);
                     }
                     draw_storage.push_back(storage.gpu.Get());
+                } else if (storage.state != requested) {
+                    throw std::runtime_error("One draw uses the same NVN storage as both SRV and UAV");
                 }
                 if ((binding.flags & DMSH_VK_BF_RW) && !storage.shader_modified) {
                     const auto base = reinterpret_cast<uint64_t>(storage.guest.data());
@@ -5322,7 +5588,24 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
                     storage.shader_modified = true;
                 }
             }
-            add_raw_uav(source, offset, range.size);
+            if (raw_srv) {
+                const uintptr_t id = source ? reinterpret_cast<uintptr_t>(source->gpu.Get()) : 0;
+                auto [cached, fresh] = raw_srv_descriptors_.try_emplace(std::tuple{id, offset, range.size});
+                if (fresh) {
+                    cached->second = cpu_views_.allocate(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+                    D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+                    view.Format = DXGI_FORMAT_R32_TYPELESS;
+                    view.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+                    view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                    view.Buffer.FirstElement = offset / 4;
+                    view.Buffer.NumElements = source ? static_cast<UINT>(range.size / 4) : 1;
+                    view.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
+                    device_->CreateShaderResourceView(source ? source->gpu.Get() : nullptr, &view, cached->second);
+                }
+                view_sources_.push_back(cached->second);
+            } else {
+                add_raw_uav(source, offset, range.size);
+            }
             continue;
         }
         const auto uniform_word = [this, &state, &entry](int slot, unsigned offset) -> uint32_t {
@@ -5374,11 +5657,12 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
                 if (remember->epoch == sampled_binding_epoch_ && remember->address == address &&
                     remember->dimension == binding.dim) {
                     const bool feedback = remember->attachment && !dispatch &&
-                        (remember->depth ? remember->attachment == depth_source : color_feedback(remember->serial));
+                        (remember->depth ? remember->attachment == depth_source && depth_source != read_only_depth
+                                         : color_feedback(remember->serial));
                     // An attachment may become a feedback source between draws.
                     if (!feedback) {
                         if (remember->attachment)
-                            transition(*remember->attachment, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+                            sample_attachment(*remember->attachment, false);
                         view_sources_.push_back(remember->descriptor);
                         ++timing_.sampled_descriptor_hits;
                         continue;
@@ -5499,7 +5783,8 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
                 auto &source = attachment->second->second;
                 sampled_attachment = &source;
                 sampled_depth = true;
-                if (&source == depth_source) remember = nullptr;
+                const bool feedback = &source == depth_source && &source != read_only_depth;
+                if (feedback) remember = nullptr;
                 const bool stencil = view.set_dsmode ? view.dsmode == NVN_TEXTURE_DEPTH_STENCIL_MODE_STENCIL : object.stencil;
                 if (stencil && !source.layout.stencil)
                     throw std::runtime_error("NVN shader samples stencil from a depth-only target");
@@ -5508,7 +5793,7 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
                     sampled_format = source.layout.target == DXGI_FORMAT_D24_UNORM_S8_UINT
                         ? DXGI_FORMAT_X24_TYPELESS_G8_UINT : DXGI_FORMAT_X32_TYPELESS_G8X24_UINT;
                 }
-                image = sample_attachment(source, &source == depth_source);
+                image = sample_attachment(source, feedback);
             } else {
                 if (!textures_.contains(object.serial)) {
                     if (texture_usage_) {
@@ -5565,25 +5850,20 @@ void Replay::Device::bind_guest_resources(const std::vector<GuestBinding> &bindi
                     shape.DepthOrArraySize = 1;
                     shape.MipLevels = static_cast<UINT16>(levels);
                     shape.Flags = D3D12_RESOURCE_FLAG_NONE;
-                    D3D12_HEAP_PROPERTIES heap{};
-                    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-                    heap.CreationNodeMask = heap.VisibleNodeMask = 1;
-                    ComPtr<ID3D12Resource> layer;
-                    check(device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &shape,
-                              D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&layer)), "Create NVN 2D view of array slice");
+                    auto *layer = prepare_sampled_slice(shape);
                     transition(image, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE);
                     for (unsigned mip = 0; mip < levels; ++mip) {
                         D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
                         src.pResource = image;
                         src.SubresourceIndex = first_slice * object.d.levels + base_level + mip;
-                        dst.pResource = layer.Get();
+                        dst.pResource = layer;
                         dst.SubresourceIndex = mip;
                         list_->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
                     }
                     transition(image, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
-                    transition(layer.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
-                    image = layer.Get();
-                    temporary_.push_back(std::move(layer));
+                    transition(layer, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+                    image = layer;
+                    if (timing_.profile_gpu) ++timing_.sampled_slice_copies;
                     desc.Texture2D.MostDetailedMip = 0;
                     remember = nullptr;
                 }
@@ -5749,15 +6029,86 @@ void Replay::Device::dispatch_guest(const p_dispatch &command, GuestProgram &pro
     list_->SetPipelineState(program.compute_pipeline.Get());
     std::vector<ComputeImage> images;
     bind_guest_resources(bindings, state, 0, &command, false, &images);
+    const bool timed = gpu_pass_frame_ == presented_frames_ + 1 && gpu_timing_used_ &&
+                       gpu_timing_used_ <= gpu_timing_slots - 2;
+    if (timed) {
+        std::printf("[timing] GPU compute shader %.*s groups %d,%d,%d, %zu image writes",
+                    int(shader.name.size()), shader.name.data(), command.x, command.y, command.z, images.size());
+        for (const auto &image : images) {
+            const auto target = image.image->GetDesc();
+            const auto staging = image.storage->GetDesc();
+            std::printf(" [%ux%u format %u, %u layers, subresource %u]",
+                        unsigned(staging.Width), staging.Height, unsigned(staging.Format),
+                        target.DepthOrArraySize, image.subresource);
+        }
+        std::puts("");
+        gpu_compute_samples_.push_back({gpu_timing_used_, 2u});
+        list_->EndQuery(gpu_timing_queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, gpu_timing_used_++);
+    }
     list_->Dispatch(command.x, command.y, command.z);
-    for (const auto &image : images) copy_compute_image(image, true);
+    if (timed)
+        list_->EndQuery(gpu_timing_queries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, gpu_timing_used_++);
+    writeback_compute_images(images);
 }
 
-void Replay::Device::graphics_root(GuestPipeline &geometry, const GraphicsShader &vertex, const GraphicsShader &fragment)
+bool Replay::Device::can_use_read_only_storage(const GraphicsShader &vertex,
+                                               const GraphicsShader &fragment, const ReplayState &state) const
+{
+    const auto unsupported = [](const auto &binding) {
+        return binding.kind == DMSH_VK_KIND_GMEM_MAP || binding.kind == DMSH_VK_KIND_GMEM_LOG ||
+               binding.kind == DMSH_VK_KIND_IMG;
+    };
+    if (std::ranges::any_of(vertex.bindings, unsupported)) return false;
+    const auto &pixel_storage = state.storage_buffers[NVN_SHADER_STAGE_FRAGMENT];
+    const auto &vertex_storage = state.storage_buffers[NVN_SHADER_STAGE_VERTEX];
+    const auto &vertex_uniforms = state.uniform_buffers[NVN_SHADER_STAGE_VERTEX];
+    struct StorageView {
+        uint64_t address, size;
+        ID3D12Resource *resource;
+    };
+    const auto view = [this](const NVNbufferRange &range) {
+        const auto next = shader_storage_.upper_bound(range.address);
+        if (next != shader_storage_.begin()) {
+            const auto &[base, storage] = *std::prev(next);
+            if (range.address - base < storage.guest.size())
+                return StorageView{base, storage.guest.size(), storage.gpu.Get()};
+        }
+        return StorageView{range.address, range.size, nullptr};
+    };
+    bool found = false;
+    for (const auto &binding : fragment.bindings) {
+        if (unsupported(binding) || binding.kind == DMSH_VK_KIND_UBO_PTR) return false;
+        if (binding.kind != DMSH_VK_KIND_SBUF) continue;
+        if (binding.flags & (DMSH_VK_BF_RW | DMSH_VK_BF_ATOMIC) ||
+            static_cast<size_t>(binding.reg) >= pixel_storage.size())
+            return false;
+        found = true;
+        const auto &pixel = pixel_storage[binding.reg];
+        if (!pixel.address || !pixel.size) continue;
+        const auto a = view(pixel);
+        for (const auto &other : vertex.bindings) {
+            if (other.kind != DMSH_VK_KIND_SBUF && other.kind != DMSH_VK_KIND_UBO_PTR) continue;
+            const std::span<const NVNbufferRange> ranges = other.kind == DMSH_VK_KIND_UBO_PTR
+                ? std::span<const NVNbufferRange>(vertex_uniforms) : std::span<const NVNbufferRange>(vertex_storage);
+            if (static_cast<size_t>(other.reg) >= ranges.size()) return false;
+            const auto &range = ranges[other.reg];
+            if (!range.address || !range.size) continue;
+            const auto b = view(range);
+            // D3D12 state applies to the entire buffer, including subranges.
+            if ((a.resource && a.resource == b.resource) ||
+                (a.address <= b.address ? b.address - a.address < a.size : a.address - b.address < b.size))
+                return false;
+        }
+    }
+    return found;
+}
+
+void Replay::Device::graphics_root(GuestPipeline &geometry, const GraphicsShader &vertex,
+                                  const GraphicsShader &fragment, bool read_only_storage)
 {
     std::vector<GuestBinding> bindings;
     append_bindings(bindings, NVN_SHADER_STAGE_VERTEX, &vertex);
-    append_bindings(bindings, NVN_SHADER_STAGE_FRAGMENT, &fragment);
+    append_bindings(bindings, NVN_SHADER_STAGE_FRAGMENT, &fragment, read_only_storage);
     std::vector<D3D12_DESCRIPTOR_RANGE> ranges;
     auto parameters = binding_parameters(bindings, ranges);
     const auto resource_roots = static_cast<UINT>(parameters.size());
@@ -5786,7 +6137,7 @@ void Replay::Device::graphics_root(GuestPipeline &geometry, const GraphicsShader
 
 D3D12_GRAPHICS_PIPELINE_STATE_DESC Replay::Device::graphics_desc(const GuestPipelineKey &key,
     const GraphicsShader &vertex, const GraphicsShader &fragment, ID3D12RootSignature *root,
-    std::array<D3D12_INPUT_ELEMENT_DESC, 32> &input)
+    std::array<D3D12_INPUT_ELEMENT_DESC, 32> &input, bool read_only_storage)
 {
     const bool point_geometry = key.point_geometry;
     UINT attribute_count = 0;
@@ -5842,7 +6193,8 @@ D3D12_GRAPHICS_PIPELINE_STATE_DESC Replay::Device::graphics_desc(const GuestPipe
         desc.GS = {geometry.data(), geometry.size()};
     }
     const bool alpha = key.color & graphics_alpha_test;
-    auto pixel = linked(fragment.name, vertex.name, alpha ? ".alpha" : "", "ps");
+    auto pixel = read_only_storage ? (alpha ? fragment.read_only_storage_alpha : fragment.read_only_storage) :
+        linked(fragment.name, vertex.name, alpha ? ".alpha" : "", "ps");
     if (pixel.empty() && alpha) {
         pixel = linked(fragment.name, {}, ".alpha", "ps");
         if (pixel.empty())
@@ -5918,10 +6270,10 @@ void Replay::Device::warm_next_recipe()
         const auto fragment = guest_access_.history_shader({names + 16, 16}, "ps");
         if (GraphicsPipelineCache::pair_of(vertex, fragment) != recipe->names) return;
         GuestPipeline geometry;
+        GuestPipeline read_only_geometry;
         pipeline_library_->schedule(*recipe, vertex, fragment,
             [&](GraphicsPipelineCache::Job &job, const GuestPipelineKey &key) {
-                graphics_root(geometry, vertex, fragment);
-                job.desc = graphics_desc(key, vertex, fragment, geometry.root.Get(), job.inputs);
+                prepare_history_graphics(job, geometry, read_only_geometry, vertex, fragment, key);
                 if (timing_.trace_hitches)
                     std::printf("[timing] Frame %llu preparing history pipeline %016llx\n",
                                 static_cast<unsigned long long>(presented_frames_),
@@ -5932,14 +6284,29 @@ void Replay::Device::warm_next_recipe()
     }
 }
 
+void Replay::Device::prepare_history_graphics(GraphicsPipelineCache::Job &job, GuestPipeline &geometry,
+    GuestPipeline &read_only_geometry, const GraphicsShader &vertex, const GraphicsShader &fragment,
+    const GuestPipelineKey &key)
+{
+    if (!geometry.root) graphics_root(geometry, vertex, fragment);
+    job.desc = graphics_desc(key, vertex, fragment, geometry.root.Get(), job.inputs);
+    const bool alpha = key.color & graphics_alpha_test;
+    const auto read_only = alpha ? fragment.read_only_storage_alpha : fragment.read_only_storage;
+    if (job.signature && !key.point_geometry && !read_only.empty() &&
+        GraphicsPipelineCache::signature(key, job.desc, vertex, fragment) != job.signature) {
+        if (!read_only_geometry.root) graphics_root(read_only_geometry, vertex, fragment, true);
+        job.desc = graphics_desc(key, vertex, fragment, read_only_geometry.root.Get(), job.inputs, true);
+    }
+}
+
 void Replay::Device::warm_graphics(uint64_t serial, const GuestProgram &program)
 {
     try {
+        GuestPipeline read_only_geometry;
         pipeline_library_->warm(program.vertex, program.fragment,
             [&](GraphicsPipelineCache::Job &job, const GuestPipelineKey &key) {
-                auto &geometry = guest_pipelines_[{serial, serial}];
-                if (!geometry.root) graphics_root(geometry, program.vertex, program.fragment);
-                job.desc = graphics_desc(key, program.vertex, program.fragment, geometry.root.Get(), job.inputs);
+                auto &geometry = guest_pipelines_[{serial, serial, false}];
+                prepare_history_graphics(job, geometry, read_only_geometry, program.vertex, program.fragment, key);
             });
     } catch (const std::exception &) {
         // The first draw can still build a pipeline from the live guest state.
@@ -5971,7 +6338,6 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
         throw std::runtime_error("Unsupported mixed NVN physical and storage-buffer writes");
     const GraphicsShader no_fragment{};
     const auto &fragment = ps == guest_programs_.end() ? no_fragment : ps->second.fragment;
-    auto &geometry = guest_pipelines_[{vertex_serial, fragment_serial}];
     const bool trace_inputs = !scanning && tracing_frame() && target.width(level) > 1280;
     int primitive, base_vertex, base_instance;
     if (indexed) {
@@ -5988,6 +6354,15 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
     const auto topology = primitive_topology(primitive);
     const bool points = primitive == NVN_DRAW_PRIMITIVE_POINTS;
     const bool point_geometry = points && rasterize && !vertex.point_geometry.empty();
+    const bool alpha_test = rasterize && fragment.alpha_test && state.color.alpha_func &&
+        state.color.alpha_func != NVN_ALPHA_FUNC_ALWAYS;
+    const auto read_only_code = alpha_test ? fragment.read_only_storage_alpha : fragment.read_only_storage;
+    const bool read_only_storage = !scanning && !physical_stores && !point_geometry && !read_only_code.empty() &&
+        !(guest_access_.linked_shader &&
+          !guest_access_.linked_shader(fragment.name, vertex.name, alpha_test ? ".alpha" : "", "ps").empty()) &&
+        can_use_read_only_storage(vertex, fragment, state);
+    if (read_only_storage && timing_.profile_gpu) ++timing_.read_only_storage_draws;
+    auto &geometry = guest_pipelines_[{vertex_serial, fragment_serial, read_only_storage}];
     if (fragment.point_coord && !point_geometry)
         throw std::runtime_error("NVN point draw needs a matching point-sprite shader pipeline");
     if (state.samples.samples > 1 || state.samples.a2c || state.polygon.mode != NVN_POLYGON_MODE_FILL ||
@@ -6023,13 +6398,12 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
                      state.region.viewport.v[0][3]);
 
     auto &bindings = geometry.bindings;
-    if (!geometry.root) graphics_root(geometry, vertex, fragment);
+    if (!geometry.root) graphics_root(geometry, vertex, fragment, read_only_storage);
 
     // Key only the state used by the native pipeline. Guest state objects may
     // carry padding or settings for inactive attachments and vertex streams.
     GuestPipelineKey key{};
-    if (rasterize && fragment.alpha_test && state.color.alpha_func && state.color.alpha_func != NVN_ALPHA_FUNC_ALWAYS)
-        key.color |= graphics_alpha_test;
+    if (alpha_test) key.color |= graphics_alpha_test;
     key.polygon = state.polygon.cull | (state.polygon.front << 2);
     key.depth_clamp = state.depth_clamp;
     key.lower_left = state.region.lower_left;
@@ -6058,6 +6432,7 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
     key.target_count = rasterize ? state.target_count : 0;
     auto *depth = rasterize && state.depth.serial
         ? (preview ? &preview->depth : &depth_target(state.depth.serial)) : nullptr;
+    DepthTarget *read_only_depth = nullptr;
     D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
     UINT stencil_ref = 0;
     if (depth) {
@@ -6098,7 +6473,11 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
                 uint64_t(ds.fail_f) << 15 | uint64_t(ds.zfail_f) << 19 | uint64_t(ds.zpass_f) << 23 |
                 uint64_t(ds.fail_b) << 27 | uint64_t(ds.zfail_b) << 31 | uint64_t(ds.zpass_b) << 35;
         }
-        if (!scanning) dsv = depth->view(0, false, state.depth.level);
+        if (!scanning) {
+            // An unchanged depth/stencil attachment can be tested and sampled in the same draw.
+            if (!ds.dw && (!ds.st || !(key.stencil_masks[1] & 0xff))) read_only_depth = depth;
+            dsv = read_only_depth ? depth->read_only_view(state.depth.level) : depth->view(0, false, state.depth.level);
+        }
     }
     std::array<D3D12_CPU_DESCRIPTOR_HANDLE, 8> rtvs{};
     std::array<ColorTarget *, 8> color_targets{};
@@ -6147,7 +6526,7 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
     if (scanning && pipeline != geometry.pipelines.end()) return;
     if (pipeline == geometry.pipelines.end()) {
         std::array<D3D12_INPUT_ELEMENT_DESC, 32> input{};
-        const auto desc = graphics_desc(key, vertex, fragment, geometry.root.Get(), input);
+        const auto desc = graphics_desc(key, vertex, fragment, geometry.root.Get(), input, read_only_storage);
         ComPtr<ID3D12PipelineState> native;
         const auto started = timing_.now();
         const auto prior_status = device_->GetDeviceRemovedReason();
@@ -6174,10 +6553,13 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
             QueryPerformanceFrequency(&frequency);
             const double ms = 1000.0 / frequency.QuadPart;
             if (!in_library || (lookup_started - started + lookup_ticks) * ms >= 1.0)
-                std::printf("[timing] Frame %llu pipeline %016llx %s, prepare %.2f ms, lookup %.2f ms\n",
+                std::printf("[timing] Frame %llu pipeline %016llx %s, prepare %.2f ms, lookup %.2f ms, %.*s/%.*s%s\n",
                             static_cast<unsigned long long>(presented_frames_ + 1),
                             static_cast<unsigned long long>(signature), in_library ? "hit" : "miss",
-                            (lookup_started - started) * ms, lookup_ticks * ms);
+                            (lookup_started - started) * ms, lookup_ticks * ms,
+                            int(vertex.name.size()), vertex.name.empty() ? "" : vertex.name.data(),
+                            int(fragment.name.size()), fragment.name.empty() ? "" : fragment.name.data(),
+                            read_only_storage ? " (read-only storage)" : "");
         }
         if (!in_library && scan && !scan->attempted) {
             // Reconstruct the submission from the queue's last committed
@@ -6219,7 +6601,7 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
             print_device_removal(device_.Get(), list_.Get(), draw_breadcrumbs_);
             check(status, "Create guest NVN DXIL pipeline");
         }
-        if (pipeline_library_ && vertex_serial == fragment_serial)
+        if (pipeline_library_ && (read_only_storage || vertex_serial == fragment_serial))
             pipeline_library_->remember(signature, key, GraphicsPipelineCache::pair_of(vertex, fragment));
         pipeline = geometry.pipelines.emplace(key, std::move(native)).first;
     }
@@ -6285,7 +6667,7 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
 
     list_->SetPipelineState(pipeline->second.Get());
     if (physical_stores) begin_physical_stores();
-    bind_guest_resources(bindings, state, base_instance, nullptr, trace_inputs);
+    bind_guest_resources(bindings, state, base_instance, nullptr, trace_inputs, nullptr, read_only_depth);
     const auto emit_started = timing_.now();
     for (unsigned i = 0; i < key.target_count; ++i) {
         auto *color = color_targets[i];
@@ -6294,7 +6676,7 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
         const auto &attachment = state.colors[i];
         color->mark_written(attachment.level + attachment.slice * color->mips);
     }
-    if (depth) transition(*depth, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    if (depth) transition(*depth, read_only_depth ? sampled_depth_read : D3D12_RESOURCE_STATE_DEPTH_WRITE);
     set_draw_region(target, state.region, level);
     list_->OMSetRenderTargets(key.target_count, rtvs.data(), FALSE, depth ? &dsv : nullptr);
     list_->OMSetBlendFactor(state.blend_color.rgba);
@@ -6450,6 +6832,10 @@ void Replay::Device::read_timestamps()
         if (!page.used) break;
         std::array<uint64_t, 64> values;
         std::memcpy(values.data(), page.mapped, page.used * sizeof(values[0]));
+        if (timing_.profile_gpu && timestamp_page_ == 0 && page.used == 2 && values[1] >= values[0]) {
+            timing_.guest_timestamp_pair_ms += 1000.0 * (values[1] - values[0]) / timestamp_frequency_;
+            ++timing_.guest_timestamp_pairs;
+        }
         for (UINT i = 0; i < page.used; ++i) {
             if (!guest_access_.writable(page.addresses[i], sizeof(NVNcounterData)))
                 throw std::runtime_error("NVN timestamp report destination was decommitted");
@@ -6875,6 +7261,7 @@ void Replay::Device::replay(std::span<const std::byte> records, ReplayState &sta
 
 void Replay::Device::begin(bool presenting)
 {
+    if (!presenting) drain();
     if (!usable_) throw std::runtime_error("D3D12 queue is unavailable");
     if (!separate_present_ || presenting)
         check(complete_present_copy(), "Complete deferred presentation copy");
@@ -7070,7 +7457,7 @@ void Replay::Device::submit_uploads()
     }
 }
 
-void Replay::Device::execute(bool game_segment, bool defer_present)
+void Replay::Device::execute(bool game_segment, bool defer_present, bool defer_game)
 {
     const bool profile = game_segment && timing_.profile_gpu;
     const auto started = profile ? timing_.now() : 0;
@@ -7101,6 +7488,12 @@ void Replay::Device::execute(bool game_segment, bool defer_present)
         }
     }
     const auto wait_started = profile ? timing_.now() : 0;
+    if (defer_game) {
+        pending_game_fence_ = fence_value_;
+        if (profile) timing_.submit_cpu += signaled_at - started;
+        usable_ = true;
+        return;
+    }
     const auto waited = fence_->SetEventOnCompletion(fence_value_, nullptr);
     if (FAILED(waited)) print_device_removal(device_.Get(), list_.Get(), draw_breadcrumbs_);
     check(waited, "Wait for command fence");
@@ -7149,6 +7542,7 @@ void Replay::Device::start_gpu_timing()
     gpu_split_slots_.fill(0);
     gpu_passes_.clear();
     gpu_draws_.clear();
+    gpu_compute_samples_.clear();
     gpu_pass_open_ = false;
     if (!timing_.profile_gpu) return;
     if (!gpu_timing_queries_) {
@@ -7188,7 +7582,7 @@ void Replay::Device::end_gpu_pass()
     gpu_pass_open_ = false;
 }
 
-void Replay::Device::read_gpu_timing()
+void Replay::Device::read_gpu_timing(uint64_t frame)
 {
     if (!gpu_timing_used_) return;
     const D3D12_RANGE range{0, gpu_timing_used_ * sizeof(UINT64)};
@@ -7202,19 +7596,22 @@ void Replay::Device::read_gpu_timing()
     timing_.gpu_segment_ms += elapsed(0);
     auto pass = gpu_passes_.begin();
     auto draw = gpu_draws_.begin();
+    auto compute = gpu_compute_samples_.begin();
+    std::array<double, 3> compute_ms{};
+    std::array<unsigned, 3> compute_count{};
     for (UINT i = 2; i < gpu_timing_used_; i += 2) {
         const auto split = std::ranges::find(gpu_split_slots_, i);
         if (split != gpu_split_slots_.end()) {
-            if (gpu_pass_frame_ == presented_frames_ + 1) {
+            if (gpu_pass_frame_ == frame) {
                 const size_t index = split - gpu_split_slots_.begin();
                 std::printf("[timing] Frame %llu GPU split %zu after %u draws: %.3f ms gap\n",
-                            static_cast<unsigned long long>(presented_frames_ + 1), index + 1,
+                            static_cast<unsigned long long>(frame), index + 1,
                             gpu_split_draws_[index], elapsed(i));
             }
             timing_.gpu_split_gap_ms += elapsed(i);
         } else if (pass != gpu_passes_.end() && i == pass->slot) {
             std::printf("[timing] Frame %llu GPU pass %zu: %.3f ms, %u draws, attachment #%llu %ux%u format %u\n",
-                        static_cast<unsigned long long>(presented_frames_ + 1), size_t(pass - gpu_passes_.begin()) + 1,
+                        static_cast<unsigned long long>(frame), size_t(pass - gpu_passes_.begin()) + 1,
                         elapsed(i), pass->draws, static_cast<unsigned long long>(pass->serial),
                         pass->width, pass->height, unsigned(pass->format));
             ++pass;
@@ -7222,11 +7619,18 @@ void Replay::Device::read_gpu_timing()
             std::printf("[timing] GPU draw %u: %.4f ms, %s/%s depth %u mask %#x\n", draw->draw,
                         elapsed(i), draw->vertex.c_str(), draw->fragment.c_str(), draw->depth, draw->mask);
             ++draw;
+        } else if (compute != gpu_compute_samples_.end() && i == compute->slot) {
+            compute_ms[compute->kind] += elapsed(i);
+            compute_count[compute->kind] += compute->count;
+            ++compute;
         } else {
             timing_.gpu_feedback_ms += elapsed(i);
             ++timing_.gpu_feedback_timed;
         }
     }
+    if (!gpu_compute_samples_.empty())
+        std::printf("[timing] GPU compute totals: copy in %.3f ms/%u, copy out %.3f ms/%u, dispatch %.3f ms/%u\n",
+                    compute_ms[0], compute_count[0], compute_ms[1], compute_count[1], compute_ms[2], compute_count[2]);
     const D3D12_RANGE no_write{};
     gpu_timing_readback_->Unmap(0, &no_write);
     gpu_timing_used_ = 0;
@@ -7250,6 +7654,7 @@ void Replay::Device::begin_segment()
     srv_descriptors_.clear();
     ++sampled_binding_epoch_;
     uav_descriptors_.clear();
+    raw_srv_descriptors_.clear();
     sampler_descriptors_.clear();
     cpu_views_.used = cpu_samplers_.used = 0;
     vertex_uploads_.clear();
@@ -7271,9 +7676,14 @@ void Replay::Device::begin_segment()
         target.touched = false;
         if (target.clear_on_submit) clear_recycled_color(target);
     }
+    const auto texture_reset_started = timing_.profile_gpu ? timing_.now() : 0;
     for (auto &texture : textures_) {
         texture.second.uploaded = false;
         texture.second.linear_checked = false;
+    }
+    if (timing_.profile_gpu) {
+        timing_.registered_textures += textures_.size();
+        timing_.texture_reset += timing_.now() - texture_reset_started;
     }
     for (auto &buffer : buffers_) {
         buffer.state = D3D12_RESOURCE_STATE_COMMON;
@@ -7287,7 +7697,7 @@ void Replay::Device::begin_segment()
     }
 }
 
-void Replay::Device::finish_segment()
+void Replay::Device::finish_segment(uintptr_t defer_queue)
 {
     if (gpu_pass_open_) end_gpu_pass();
     bool publishes_to_guest = !buffers_.empty() || !pending_timestamp_reports_.empty();
@@ -7349,18 +7759,82 @@ void Replay::Device::finish_segment()
     }
     const auto encoded = timing_.now();
     segment_open_ = false;
-    execute(true);
+    timing_.encode += encoded - segment_started_;
+    const bool defer = async_game_ && swap_ && defer_queue && buffers_.empty() && descriptors_.empty();
+    execute(true, false, defer);
     const auto completed = timing_.now();
+    timing_.submit_wait += completed - encoded;
+    if (defer) {
+        ++timing_.async_game_submits;
+        pending_game_queue_ = defer_queue;
+        pending_game_frame_ = presented_frames_ + 1;
+        return;
+    }
+    publish_segment(completed, presented_frames_ + 1);
+}
+
+Replay::FenceWait Replay::Device::wait_fence(uint64_t fence, uint64_t timeout_ns)
+{
+    if (!fence || fence != pending_game_fence_) return FenceWait::signaled;
+    const auto started = timing_.now();
+    const auto reached = fence_->GetCompletedValue();
+    if (reached == UINT64_MAX) check(device_->GetDeviceRemovedReason(), "Complete NVN submission");
+    const bool was_ready = reached >= fence;
+    if (!was_ready) {
+        if (!timeout_ns) return FenceWait::timeout;
+        if (timeout_ns == UINT64_MAX) {
+            check(fence_->SetEventOnCompletion(fence, nullptr), "Wait for deferred NVN submission");
+        } else {
+            if (!game_fence_event_) {
+                game_fence_event_.reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
+                if (!game_fence_event_) throw std::runtime_error("Cannot create deferred NVN fence event");
+            }
+            if (game_event_value_ != fence) {
+                check(fence_->SetEventOnCompletion(fence, game_fence_event_.get()), "Set deferred NVN fence event");
+                game_event_value_ = fence;
+            }
+            constexpr uint64_t ns_per_ms = 1000000;
+            const auto milliseconds = timeout_ns / ns_per_ms + (timeout_ns % ns_per_ms != 0);
+            const auto deadline = GetTickCount64() + milliseconds;
+            while (fence_->GetCompletedValue() < fence) {
+                const auto now = GetTickCount64();
+                if (now >= deadline) return FenceWait::timeout;
+                const auto result = WaitForSingleObject(game_fence_event_.get(),
+                    static_cast<DWORD>(std::min<uint64_t>(deadline - now, INFINITE - 1)));
+                if (result == WAIT_TIMEOUT && deadline - now < INFINITE) return FenceWait::timeout;
+                if (result != WAIT_OBJECT_0 && result != WAIT_TIMEOUT)
+                    throw std::runtime_error("Cannot wait for deferred NVN fence event");
+            }
+        }
+    }
+    check(device_->GetDeviceRemovedReason(), "Complete deferred NVN submission");
+    const auto completed = timing_.now();
+    if (!was_ready) {
+        timing_.fence_wait += completed - started;
+        timing_.submit_wait += completed - started;
+    }
+    pending_game_fence_ = 0;
+    pending_game_queue_ = 0;
+    publish_segment(completed, pending_game_frame_);
+    if (pending_frame_stamp_) {
+        timing_.frame(pending_game_frame_, pending_frame_stamp_);
+        if (measure_display_) report_display();
+        pending_frame_stamp_ = 0;
+    }
+    return was_ready ? FenceWait::signaled : FenceWait::waited;
+}
+
+void Replay::Device::publish_segment(int64_t completed, uint64_t frame)
+{
     if (!overlap_pool_release_) release_unused_pools();
     finish_attachment_states(true);
     recycled_depth_serials_.clear();
     recycled_color_serials_.clear();
-    timing_.encode += encoded - segment_started_;
-    timing_.submit_wait += completed - encoded;
     const auto release_start = timing_.profile_gpu ? timing_.now() : 0;
     // The final segment fence covers both the private lists and their uploads.
-    // Leave abort handling synchronous and never defer guest readback.
-    if (retire_uploads_ && temporary_.size() >= 16 && prefetch_worker_.joinable()) {
+    // Keep the command allocations and readback storage alive through the fence.
+    if (timing_.profile_gpu) timing_.temporary_count += temporary_.size();
+    if (retire_upload_minimum_ && temporary_.size() >= retire_upload_minimum_ && prefetch_worker_.joinable()) {
         const std::lock_guard lock(prefetch_lock_);
         if (!retiring_) {
             retired_commands_.swap(upload_commands_);
@@ -7377,11 +7851,14 @@ void Replay::Device::finish_segment()
     feedback_by_source_.clear();
     feedback_available_.swap(feedback_in_use_);
     descriptors_.clear();
+    const auto texture_finish_started = timing_.profile_gpu ? timing_.now() : 0;
     for (auto &texture : textures_) texture.second.ready |= texture.second.uploaded;
+    if (timing_.profile_gpu) timing_.texture_finish += timing_.now() - texture_finish_started;
     for (auto &[serial, target] : targets_) {
         target.activation_pending = target.clear_on_submit = false;
         target.ready |= target.touched;
     }
+    const auto publish_started = timing_.profile_gpu ? timing_.now() : 0;
     for (auto &buffer : buffers_) {
         void *mapped;
         D3D12_RANGE read{0, buffer.guest.size()};
@@ -7392,6 +7869,8 @@ void Replay::Device::finish_segment()
     }
     for (auto &[address, storage] : shader_storage_) {
         if (storage.shader_modified) {
+            if (async_game_ && guest_access_.writable && !guest_access_.writable(address, storage.guest.size()))
+                throw std::runtime_error("NVN shader storage destination was decommitted");
             std::memcpy(storage.guest.data(), storage.storage_readback, storage.guest.size());
         }
         const auto size = storage.guest.size();
@@ -7421,23 +7900,33 @@ void Replay::Device::finish_segment()
         target.readback->Unmap(0, &no_write);
     }
     read_timestamps();
-    if (timing_.profile_gpu) timing_.submit_finish += timing_.now() - completed;
-    read_gpu_timing();
+    if (timing_.profile_gpu) {
+        const auto published = timing_.now();
+        timing_.recycle += publish_started - completed;
+        timing_.publish += published - publish_started;
+        timing_.submit_finish += published - completed;
+    }
+    read_gpu_timing(frame);
 }
 
 void Replay::Device::submit(std::span<const std::span<const std::byte>> records, bool lower_left,
                             uintptr_t queue, size_t &list_index, bool near_minus_w)
 {
     if (records.empty()) return;
-    if (timing_.profile_gpu) timing_.guest_lists += static_cast<unsigned>(records.size());
+    drain();
+    if (timing_.profile_gpu) {
+        timing_.guest_lists += static_cast<unsigned>(records.size());
+        if (!timing_.submit_calls++) timing_.submit_entry = timing_.now();
+    }
     ReplayState state = queue ? queues_[queue] : ReplayState{};
     state.region.lower_left = lower_left;
     state.near_minus_w = near_minus_w;
     prefix_limit_ = queue ? early_submission_.count : 0;
     if (early_submission_.adaptive) {
-        // Aim for thirds of the previous submission on this NVN queue.
-        // Bound small batches and never start later than the fixed schedule.
-        const auto third = std::clamp(state.previous_draws / 3, 96u, 200u);
+        // A batch with three groups of at least 48 draws can submit its
+        // prefixes near the actual thirds. Smaller batches keep the larger threshold.
+        const auto min_third = state.previous_draws >= 144 ? 48u : 96u;
+        const auto third = std::clamp(state.previous_draws / 3, min_third, 200u);
         if (prefix_limit_ == 3 && third == 200) {
             // At saturation, let the GPU start an earlier pass while recording the rest.
             prefix_thresholds_ = dense_submit_draws;
@@ -7451,7 +7940,7 @@ void Replay::Device::submit(std::span<const std::span<const std::byte>> records,
         PipelineScan scan{records, queue};
         for (list_index = 0; list_index < records.size(); ++list_index)
             replay(records[list_index], state, scan_pipelines_ && pipeline_library_ ? &scan : nullptr);
-        finish_segment();
+        finish_segment(queue);
     } catch (...) {
         if (prefixes_submitted_ && SUCCEEDED(queue_->Signal(fence_.Get(), ++fence_value_)))
             fence_->SetEventOnCompletion(fence_value_, nullptr);
@@ -7484,6 +7973,7 @@ void Replay::Device::submit(std::span<const std::span<const std::byte>> records,
     }
     state.previous_draws = prefix_draws_;
     if (queue) queues_[queue] = state;
+    if (timing_.profile_gpu) timing_.submit_return = timing_.now();
 }
 
 void Replay::Device::attach_window(HWND hwnd, uint32_t width, uint32_t height)
@@ -7557,7 +8047,9 @@ void Replay::Device::pace_present(unsigned interval)
             if (!SetWaitableTimer(present_timer_.get(), &due, 0, nullptr, nullptr, FALSE) ||
                 WaitForSingleObject(present_timer_.get(), INFINITE) != WAIT_OBJECT_0)
                 throw std::runtime_error("Wait for NVN presentation timer failed");
-            QueryPerformanceCounter(&now);
+            // Keep timer wake-up latency from accumulating across frames.
+            previous_present_ = deadline;
+            return;
         }
     }
     previous_present_ = now.QuadPart;
@@ -7581,6 +8073,10 @@ void Replay::Device::measure_display()
         }
         previous_display_ = stats;
     }
+}
+
+void Replay::Device::report_display()
+{
     if (presented_frames_ % 120) return;
     std::printf("[timing] DXGI display at host frame %llu: %u observed frame changes over %u refreshes, "
                 "%u extra refreshes between consecutive present IDs, %u unobserved present IDs, %u failed polls\n",
@@ -7592,13 +8088,24 @@ void Replay::Device::measure_display()
 
 void Replay::Device::present(uint64_t serial, unsigned interval, bool lower_left, PresentCrop crop)
 {
+    if (pending_frame_stamp_ || tracing_frame()) drain();
     const auto started = timing_.now();
     if (timing_.profile_gpu && interval <= 1) ++timing_.single_vsync_presents;
+    if (timing_.profile_gpu) {
+        if (timing_.submit_calls == 1 && last_present_end_ &&
+            timing_.submit_entry >= last_present_end_ && timing_.submit_return <= started) {
+            timing_.before_submit += timing_.submit_entry - last_present_end_;
+            timing_.after_submit += started - timing_.submit_return;
+            ++timing_.submit_phase_samples;
+        }
+        timing_.submit_calls = 0;
+    }
     if (!swap_) throw std::runtime_error("No D3D12 presentation window");
     auto &target = targets_.at(serial);
     DXGI_SWAP_CHAIN_DESC1 desc{};
     check(swap_->GetDesc1(&desc), "Get DXGI swap chain size");
-    if (!target.ready || desc.Width != target.footprint.Footprint.Width ||
+    if ((!target.ready && !(pending_game_fence_ && target.touched)) ||
+        desc.Width != target.footprint.Footprint.Width ||
         desc.Height != target.footprint.Footprint.Height)
         throw std::runtime_error("Incompatible NVN presentation target");
     const NVNcopyRegion region{0, 0, 0, static_cast<int>(desc.Width), static_cast<int>(desc.Height), 1};
@@ -7717,12 +8224,21 @@ void Replay::Device::present(uint64_t serial, unsigned interval, bool lower_left
     timing_.present_wait += graphics_end - started;
     timing_.pace += present_start - graphics_end;
     timing_.dxgi += timing_.now() - present_start;
-    timing_.frame(presented_frames_);
     if (measure_display_) measure_display();
+    if (timing_.active || timing_.interval_only || measure_display_) {
+        const auto stamp = FrameTiming::frame_stamp();
+        if (pending_game_fence_) pending_frame_stamp_ = stamp;
+        else {
+            timing_.frame(presented_frames_, stamp);
+            if (measure_display_) report_display();
+        }
+    }
+    if (timing_.profile_gpu) last_present_end_ = timing_.now();
 }
 
 std::vector<std::byte> Replay::Device::read_color_target(uint64_t serial)
 {
+    drain();
     auto &target = targets_.at(serial);
     const auto &image = target.footprint.Footprint;
     if (!target.ready) throw std::runtime_error("Cannot read an uninitialized NVN color target");
@@ -7749,7 +8265,11 @@ std::vector<std::byte> Replay::Device::read_color_target(uint64_t serial)
 Replay::Replay() : device_(std::make_unique<Device>()) {}
 Replay::~Replay() = default;
 
-void Replay::remove_color_target(uint64_t serial) { device_->remove_color_target(serial); }
+void Replay::remove_color_target(uint64_t serial)
+{
+    device_->drain();
+    device_->remove_color_target(serial);
+}
 bool Replay::has_color_target(uint64_t serial) const { return device_->has_color_target(serial); }
 void Replay::add_buffer(std::span<std::byte> memory) { device_->add_buffer(memory); }
 void Replay::add_compute_program(const void *program, std::span<const std::byte> dxil)
@@ -7759,6 +8279,7 @@ void Replay::add_compute_program(const void *program, std::span<const std::byte>
 void Replay::add_color_target(uint64_t serial, uint32_t width, uint32_t height,
                               std::span<std::byte> rgba)
 {
+    device_->drain();
     device_->add_color_target(serial, width, height, rgba);
 }
 void Replay::prefetch_texture(const void *texture)
@@ -7793,10 +8314,21 @@ void Replay::set_guest_access(GuestAccess access) { device_->set_guest_access(ac
 
 void Replay::add_guest_graphics(uint64_t serial, GraphicsShader vertex, GraphicsShader fragment, GraphicsShader compute)
 {
+    device_->drain();
     device_->add_guest_graphics(serial, vertex, fragment, compute);
 }
 
-void Replay::remove_guest_graphics(uint64_t serial) { device_->remove_guest_graphics(serial); }
+void Replay::remove_guest_graphics(uint64_t serial)
+{
+    device_->drain();
+    device_->remove_guest_graphics(serial);
+}
+uint64_t Replay::pending_fence(uintptr_t queue) const { return device_->pending_fence(queue); }
+Replay::FenceWait Replay::wait_fence(uint64_t fence, uint64_t timeout_ns)
+{
+    return device_->wait_fence(fence, timeout_ns);
+}
+void Replay::drain() { device_->drain(); }
 void Replay::attach_window(void *hwnd, uint32_t width, uint32_t height)
 {
     device_->attach_window(static_cast<HWND>(hwnd), width, height);

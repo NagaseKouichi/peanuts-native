@@ -215,6 +215,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** `host_path_ex` now does the same (`norm_rest` in `hle_fs.c`).
 - **Found on:** [Metroid Dread](../../dm/games/010093801237C000/README.md) (`main+0x1225a8c`).
 
+### Large RomFS reads stall the Windows loader
+
+- **Symptom:** a game's presenting thread waits for its load worker while that worker chain reads several megabytes through `IStorage::Read`.
+- **Cause:** the Windows service copies the view of the entire mapped RomFS image into the guest buffer. Bulk reads through that path take longer than a buffered file read into the same buffer on the tested ARM64 host.
+- **Fix:** retain the image's buffered file handle and seek then read directly into the validated guest buffer for requests from 256 KiB through `MAXDWORD`. IPC serialization keeps the seek and read together. Smaller requests use the existing map, which also supplies the complete range after a short read or a file API failure. [Win32 file reads](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-readfile)
+- **Check:** the ARM64 service self-test checks a 256 KiB unaligned read, a smaller read at a different offset, and an out-of-range request through the normal `IStorage` IPC path.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#windows-arm64-performance).
+
 ### RomFS lookups on large directories
 
 - **Symptom:** a long black screen at boot with nothing in the log (Engage: about 17 s on the Mac, 32 s on an iPhone); sampling the process (`sample <pid> 3`) shows `getxattr` under `path_component` at the top of stack.

@@ -57,6 +57,14 @@ Guest threads, their synchronization and how the host schedules them. Each entry
 - **Check:** the Windows NSO fixture verifies mutex release, condition signalling and delivery of the lock to the waiting thread. It also checks polling and updating an address through the arbiter used by the game's job queues.
 - **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
 
+### Short guest mutex handoffs on Windows
+
+- **Symptom:** the guest main thread repeatedly blocks in SVC `0x1a` during stable gameplay, even when some mutex owners can release the lock within a few microseconds.
+- **Cause:** the native condition wait can deschedule the waiter just before an owner running on a different processor transfers the guest mutex.
+- **Fix:** `DM_HORIZON_MUTEX_SPIN_US` allows a waiter to poll its existing notification for up to 32 microseconds before parking. Use it only when the owner and waiter have disjoint guest core masks, the process can schedule at least three processors, and spare-processor scheduling is off. Poll outside the arbiter lock, preserving the normal queue, ownership transfer, and condition wait. The Windows launcher can set the duration for a measured game version. Set it to zero to disable it.
+- **Check:** `DM_HORIZON_TIMING=1` reports the number of eligible and notified waiters, lock acquisition time in the arbiter, and validation time before waiting. Compare matched internal render sizes and check the guest clock, frame intervals, and CPU and GPU timings.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#windows-arm64-performance).
+
 ### Publishing a new thread's scheduler fields
 
 - **Symptom:** TSan reports `thread_main` writing `host_work` while `thr_runnable` reads it during a same-core yield (`t_notify_sched`, issue #411).

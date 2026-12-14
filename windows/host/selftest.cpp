@@ -26,6 +26,7 @@ extern "C" {
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <fstream>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -63,22 +64,39 @@ void test_service_ipc()
     std::filesystem::create_directories(root.path / "device.nx-new" / "interrupted");
     std::filesystem::create_directories(root.path / "device.nx-work" / "uncommitted");
     std::filesystem::create_directory(root.path / "device"); // An older launcher may recreate it before recovery.
-    wchar_t previous[MAX_PATH]{};
-    if (GetEnvironmentVariableW(L"DM_HORIZON_SAVE", previous, MAX_PATH) >= MAX_PATH)
-        throw std::runtime_error("Cannot preserve the save environment for self-test");
-    struct SaveEnvironment {
-        const wchar_t *previous;
-        ~SaveEnvironment() { SetEnvironmentVariableW(L"DM_HORIZON_SAVE", *previous ? previous : nullptr); }
-    } environment{previous};
+    const auto romfs_path = root.path / L"romfs.bin";
+    constexpr uint32_t bulk_size = 256 * 1024;
+    std::vector<uint8_t> romfs_bytes(bulk_size + 128);
+    for (size_t i = 0; i < romfs_bytes.size(); ++i) romfs_bytes[i] = uint8_t(i ^ (i >> 10));
+    {
+        std::ofstream image(romfs_path, std::ios::binary);
+        image.write(reinterpret_cast<const char *>(romfs_bytes.data()), romfs_bytes.size());
+        image.close();
+        if (!image) throw std::runtime_error("Cannot write the RomFS IPC fixture");
+    }
+    struct TestEnvironment {
+        const wchar_t *name;
+        wchar_t previous[MAX_PATH]{};
+        explicit TestEnvironment(const wchar_t *key) : name(key)
+        {
+            if (GetEnvironmentVariableW(name, previous, MAX_PATH) >= MAX_PATH)
+                throw std::runtime_error("Cannot preserve the IPC environment for self-test");
+        }
+        ~TestEnvironment() { SetEnvironmentVariableW(name, *previous ? previous : nullptr); }
+    } environment(L"DM_HORIZON_SAVE"), romfs_environment(L"DM_HORIZON_ROMFS");
     if (!SetEnvironmentVariableW(L"DM_HORIZON_SAVE", name))
         throw std::runtime_error("Cannot set the save environment for self-test");
+    if (!SetEnvironmentVariableW(L"DM_HORIZON_ROMFS", romfs_path.c_str()))
+        throw std::runtime_error("Cannot set the RomFS environment for self-test");
 
     HorizonIpc ipc;
     struct Buffers {
         char first[0x301]{};
         char second[0x301]{};
-        std::array<uint8_t, 0x310> entry{};
-    } buffers;
+        std::array<uint8_t, bulk_size> entry{};
+    };
+    const auto owned_buffers = std::make_unique<Buffers>();
+    auto &buffers = *owned_buffers;
     const auto accessible = +[](const void *context, uint64_t address, uint64_t size) noexcept {
         const auto begin = reinterpret_cast<uint64_t>(context);
         return address >= begin && address - begin <= sizeof(Buffers) && size <= sizeof(Buffers) - (address - begin);
@@ -91,7 +109,7 @@ void test_service_ipc()
     };
     const auto call = [&](uint32_t handle, uint32_t command, std::initializer_list<uint32_t> args = {},
                           const char *path = nullptr, const char *destination = nullptr,
-                          bool read = false, bool pid = false, bool control = false) {
+                          bool read = false, bool pid = false, bool control = false, uint32_t output_size = 0x310) {
         message.fill(0);
         message[0] = control ? 5 : 4;
         size_t data = 2;
@@ -111,7 +129,7 @@ void test_service_ipc()
         if (read) {
             const auto output = reinterpret_cast<uint64_t>(buffers.entry.data());
             message[0] |= 0x100u << 16;
-            message[data++] = static_cast<uint32_t>(buffers.entry.size());
+            message[data++] = output_size;
             message[data++] = static_cast<uint32_t>(output);
             message[data++] = ((output >> 32) & 15) << 28 | (output >> 36) << 2;
         }
@@ -152,6 +170,19 @@ void test_service_ipc()
     expect(call(sm, 1, {0x2d707366, 0x00767273}) == 0, "open fsp-srv");
     const auto fsp = message[3];
     expect(call(fsp, 1, {0, 0}, nullptr, nullptr, false, true) == 0, "initialize fsp-srv");
+    expect(call(fsp, 200) == 0, "open RomFS storage");
+    const auto romfs = message[3];
+    constexpr uint32_t bulk_offset = 23;
+    expect(call(romfs, 0, {bulk_offset, 0, bulk_size, 0}, nullptr, nullptr, true, false, false, bulk_size) == 0 &&
+           std::equal(buffers.entry.begin(), buffers.entry.end(), romfs_bytes.begin() + bulk_offset),
+           "read unaligned bulk RomFS range");
+    expect(call(romfs, 0, {7, 0, 13, 0}, nullptr, nullptr, true) == 0 &&
+           std::equal(buffers.entry.begin(), buffers.entry.begin() + 13, romfs_bytes.begin() + 7),
+           "read a small RomFS range at its own offset");
+    expect(call(romfs, 0, {bulk_size + 120, 0, 13, 0}, nullptr, nullptr, true) == 0xca01,
+           "reject a read beyond the RomFS image");
+    expect(ipc.close(romfs) == 0, "close RomFS storage");
+    std::puts("Windows RomFS bulk reads, unaligned offsets and range validation passed");
     const std::initializer_list<uint32_t> device_save{1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3};
     expect(call(fsp, 51, device_save) == 0, "open writable device save");
     const auto save = message[3];
@@ -710,6 +741,45 @@ void test_nvn_replay()
         replay.present(texture_serial, 0, true);
         replay.detach_window();
         std::puts("DXGI copy, cropped blit, consecutive flips, game readback and detach passed");
+
+        if (std::getenv("DM_D3D12_ASYNC_GAME")) {
+            constexpr uintptr_t queue = 0x402;
+            nvn_d3d12::Replay deferred;
+            access.writable = [](uint64_t address, uint64_t size) { return address && size; };
+            deferred.set_guest_access(access);
+            deferred.add_color_target(texture_serial, width, height);
+            deferred.add_graphics_program(&program, std::as_bytes(std::span(selftest_vertex_dxil)),
+                                          std::as_bytes(std::span(selftest_fragment_dxil)));
+            deferred.attach_window(window.handle, width, height);
+            NVNcounterData report{UINT64_MAX, 0};
+            const struct {
+                op_hdr header;
+                std::array<uint64_t, 2> payload;
+                op_hdr end;
+            } timestamp{{OP_REPORT_COUNTER, 24},
+                        {NVN_COUNTER_TYPE_TIMESTAMP_TOP, reinterpret_cast<uint64_t>(&report)}, {OP_END, 8}};
+            const std::array lists{std::as_bytes(std::span(&timestamp, 1)).subspan(0),
+                                   std::as_bytes(std::span(&frame, 1)).subspan(0)};
+            size_t index = 0;
+            deferred.submit_batch(lists, true, queue, index);
+            const uint64_t fence = deferred.pending_fence(queue);
+            if (!fence || deferred.pending_fence(queue + 1) || report.counter != UINT64_MAX)
+                throw std::runtime_error("Deferred D3D12 submission did not keep its timestamp pending");
+            deferred.present(texture_serial, 0, true);
+            if (report.counter != UINT64_MAX)
+                throw std::runtime_error("DXGI presentation unexpectedly published the deferred timestamp");
+            deferred.wait_fence(fence, UINT64_MAX);
+            const auto color = deferred.read_color_target(texture_serial);
+            if (report.counter || !report.timestamp || deferred.pending_fence(queue) ||
+                color[(8 * width + 8) * 4] != std::byte{255})
+                throw std::runtime_error("Deferred D3D12 fence lost the timestamp or rendered pixel");
+            report = {UINT64_MAX, 0};
+            deferred.submit_batch(lists, true, queue, index);
+            deferred.detach_window();
+            if (report.counter || !report.timestamp)
+                throw std::runtime_error("DXGI destruction left an unpublished timestamp");
+            std::puts("Deferred NVN render, DXGI blit, fence readback and detach passed");
+        }
     }
 
     // Cross both early-submit thresholds at target changes. Only the first
@@ -1105,11 +1175,14 @@ void test_nvn_replay()
             ImageBinding image;
             op_hdr dispatch;
             p_dispatch groups;
+            op_hdr repeat_dispatch;
+            p_dispatch repeat_groups;
             op_hdr end;
         } image_test{
             {OP_BIND_PROGRAM, 24}, {&image_program, NVN_SHADER_STAGE_COMPUTE_BIT},
             {OP_SET_TEX_POOL, 16}, {&texture_pool},
             {OP_BIND_IMG, sizeof(op_hdr) + sizeof(ImageBinding)}, {NVN_SHADER_STAGE_COMPUTE, 0, 1, 0, 0, 0},
+            {OP_DISPATCH, 40}, {1, 1, 1, 0, 0},
             {OP_DISPATCH, 40}, {1, 1, 1, 0, 0},
             {OP_END, 8},
         };
@@ -1290,6 +1363,47 @@ void test_nvn_replay()
             throw std::runtime_error("Stale D3D12 feedback after skipped submission");
         std::puts("NVN feedback resets after a skipped submission");
         first.clear_payload = {0, 15, {0, 0, 1, 1}};
+        {
+            auto depth_frame = first;
+            depth_frame.attachments.color[0] = &depth_frame.snapshots[0];
+            auto &depth_attachment = depth_frame.snapshots[1];
+            depth_frame.attachments.depth = &depth_attachment;
+            depth_attachment = depth_frame.snapshots[0];
+            depth_attachment.d.target = NVN_TEXTURE_TARGET_2D;
+            depth_attachment.d.depth = depth_attachment.d.levels = 1;
+            depth_attachment.d.format = NVN_FORMAT_DEPTH24_STENCIL8;
+            depth_attachment.serial = 0xf202;
+            nvn_tex_layout(&depth_attachment.d, &depth_attachment.L);
+            const auto color_descriptor = descriptor;
+            descriptor.texture = depth_attachment;
+            const struct {
+                op_hdr clear;
+                p_clear_ds value;
+                op_hdr end;
+            } clear{{OP_CLEAR_DS, sizeof(op_hdr) + sizeof(p_clear_ds)}, {0.5f, 1, 0, 0}, {OP_END, 8}};
+            ds_st depth_test{};
+            depth_test.dt = 1;
+            depth_test.df = NVN_DEPTH_FUNC_LESS;
+            const struct {
+                op_hdr set_state;
+                int32_t kind;
+                std::array<uint32_t, 2> data;
+                uint32_t padding;
+                op_hdr end;
+            } read_only{{OP_BIND_STATE, 24}, 5, std::bit_cast<std::array<uint32_t, 2>>(depth_test), 0, {OP_END, 8}};
+            const auto frame_bytes = std::as_bytes(std::span(&depth_frame, 1));
+            const auto draw = frame_bytes.subspan(offsetof(decltype(depth_frame), draw));
+            const std::array depth_lists{lists[0], frame_bytes, std::as_bytes(std::span(&clear, 1)),
+                                         std::as_bytes(std::span(&read_only, 1)), draw, draw};
+            replay.submit_batch(depth_lists, false, 0, index);
+            const auto sampled = pixel(8, 8);
+            if (sampled[0] != 0 || sampled[1] < 127 || sampled[1] > 128 || sampled[2] != 0 || sampled[3] != 255 ||
+                pixel(0, 0) != std::array<uint8_t, 4>{0, 0, 255, 255})
+                throw std::runtime_error("D3D12 read-only depth test and sampling produced incorrect pixels");
+            descriptor = color_descriptor;
+            replay.remove_color_target(depth_attachment.serial);
+            std::puts("NVN simultaneous depth test and read-only depth sampling passed");
+        }
         // Sample slice 5 twice. The first draw changes blue to red there,
         // and the second must see red when writing green to slice 0.
         const auto saved_descriptor = descriptor;

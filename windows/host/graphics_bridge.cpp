@@ -104,6 +104,17 @@ public:
     }
 };
 GraphicsMutex graphics_lock;
+void drain_graphics() noexcept
+{
+    if (!renderer) return;
+    try {
+        renderer->drain();
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "[RED] Cannot complete NVN submission: %s\n", error.what());
+        std::_Exit(42);
+    }
+}
+
 struct GraphicsGuard {
     explicit GraphicsGuard(const char *site) noexcept { graphics_lock.lock(site); }
     GraphicsGuard(const GraphicsGuard &) = delete;
@@ -357,7 +368,8 @@ nvn_d3d12::GraphicsShader translated_shader(const GuestDxil &shader, bool nvn2)
 {
     return {shader.code, shader.bindings, shader.constants, shader.vertex_inputs, shader.lower_left_code,
             shader.key, shader.point_code, shader.point_lower_left_code, shader.point_geometry,
-            shader.point_coord, shader.vertex_types, nvn2, shader.alpha_test};
+            shader.point_coord, shader.vertex_types, nvn2, shader.alpha_test,
+            shader.read_only_storage, shader.read_only_storage_alpha};
 }
 
 void initialize_graphics(void *, uint64_t size) noexcept
@@ -403,6 +415,7 @@ void initialize_graphics(void *, uint64_t size) noexcept
 void finalize_graphics() noexcept
 {
     const GraphicsGuard lock(__func__);
+    drain_graphics();
     {
         const std::lock_guard records(recordings_lock);
         recordings.clear();
@@ -550,6 +563,7 @@ NVNboolean pool_initialize(NVNmemoryPool *pool, const NVNmemoryPoolBuilder *buil
 void pool_finalize(NVNmemoryPool *pool)
 {
     const GraphicsGuard lock(__func__);
+    drain_graphics();
     auto &state = *reinterpret_cast<pool_t *>(pool);
     if (state.flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL) {
         state = {};
@@ -581,6 +595,7 @@ NVNboolean pool_map_virtual(NVNmemoryPool *pool, int count, const NVNmappingRequ
     if (state.magic != MAGIC('P', 'O', 'O', 'L') || !(state.flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL))
         return 0;
     if (!count) return 1;
+    drain_graphics();
     if (count != 1 || !windows_guest_readable(reinterpret_cast<uint64_t>(requests), sizeof(PoolMapping)))
         unsupported_nvn("nvnMemoryPoolMapVirtual requires a single contiguous mapping");
     PoolMapping mapping;
@@ -1133,6 +1148,7 @@ void write_texels_from_memory(const NVNtexture *texture, const NVNtextureView *v
         unsupported_nvn("nvnTextureWriteTexels inaccessible storage");
 
     const GraphicsGuard lock(__func__);
+    drain_graphics();
     if (renderer && renderer->has_color_target(image.serial))
         unsupported_nvn("nvnTextureWriteTexels for a D3D12 attachment");
     const bool linear = image.d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET);
@@ -1339,6 +1355,7 @@ void window_finalize(NVNwindow *window)
 {
     auto &state = nvn_window(window);
     const GraphicsGuard lock(__func__);
+    drain_graphics();
     const std::lock_guard parameters(window_parameters_lock);
     if (renderer && state.magic == MAGIC('W', 'I', 'N', 0)) renderer->detach_window();
     state = {};
@@ -1545,6 +1562,7 @@ NVNboolean queue_initialize(NVNqueue *queue, const NVNqueueBuilder *builder)
 void queue_finalize(NVNqueue *queue)
 {
     const GraphicsGuard lock(__func__);
+    drain_graphics();
     if (renderer) renderer->forget_queue(reinterpret_cast<uintptr_t>(queue));
     *reinterpret_cast<queue_t *>(queue) = {};
 }
@@ -1558,9 +1576,12 @@ NVNqueueGetErrorResult queue_error(NVNqueue *, NVNqueueErrorInfo *info)
 
 void queue_finish(NVNqueue *)
 {
-    // All submissions hold this lock until the D3D12 fence has signalled.
     const GraphicsGuard lock(__func__);
+    drain_graphics();
 }
+
+// At this point the D3D12 command lists have already been submitted.
+void queue_flush(NVNqueue *) {}
 
 constexpr uint32_t sync_magic = MAGIC('S', 'Y', 'N', 'C');
 
@@ -1573,24 +1594,37 @@ NVNboolean sync_initialize(NVNsync *sync, NVNdevice *device)
 
 void sync_finalize(NVNsync *sync) { *reinterpret_cast<sync_t *>(sync) = {}; }
 
-void queue_fence_sync(NVNqueue *, NVNsync *sync, NVNsyncCondition, int)
+void queue_fence_sync(NVNqueue *queue, NVNsync *sync, NVNsyncCondition, int)
 {
     const GraphicsGuard lock(__func__);
     auto &state = *reinterpret_cast<sync_t *>(sync);
     if (state.magic != sync_magic) unsupported_nvn("nvnQueueFenceSync with invalid sync");
-    // The synchronous Replay has already waited for the last D3D12 fence.
+    state.fence = renderer ? renderer->pending_fence(reinterpret_cast<uintptr_t>(queue)) : 0;
     state.fenced = 1;
 }
 
-NVNsyncWaitResult sync_wait(const NVNsync *sync, uint64_t)
+NVNsyncWaitResult sync_wait(const NVNsync *sync, uint64_t timeout)
 {
+    const GraphicsGuard lock(__func__);
     const auto &state = *reinterpret_cast<const sync_t *>(sync);
-    return state.magic == sync_magic ? NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED : NVN_SYNC_WAIT_RESULT_FAILED;
+    if (state.magic != sync_magic) return NVN_SYNC_WAIT_RESULT_FAILED;
+    if (!renderer || !state.fence) return NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED;
+    try {
+        switch (renderer->wait_fence(state.fence, timeout)) {
+        case nvn_d3d12::Replay::FenceWait::signaled: return NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED;
+        case nvn_d3d12::Replay::FenceWait::waited: return NVN_SYNC_WAIT_RESULT_CONDITION_SATISFIED;
+        case nvn_d3d12::Replay::FenceWait::timeout: return NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED;
+        }
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "[RED] Cannot wait for NVN sync: %s\n", error.what());
+        std::_Exit(42);
+    }
+    return NVN_SYNC_WAIT_RESULT_FAILED;
 }
 
 NVNboolean queue_wait_sync(NVNqueue *, const NVNsync *sync)
 {
-    return sync_wait(sync, 0) != NVN_SYNC_WAIT_RESULT_FAILED;
+    return sync_wait(sync, UINT64_MAX) != NVN_SYNC_WAIT_RESULT_FAILED;
 }
 
 NVNwindowAcquireTextureResult window_acquire_texture(NVNwindow *window, NVNsync *sync, int *index)
@@ -2584,7 +2618,7 @@ PFNNVNGENERICFUNCPTRPROC lookup_nvn(const NVNdevice *, const char *name) noexcep
         HostImport{"nvnQueueFinalize", reinterpret_cast<uint64_t>(queue_finalize)},
         HostImport{"nvnQueueGetError", reinterpret_cast<uint64_t>(queue_error)},
         HostImport{"nvnQueueFinish", reinterpret_cast<uint64_t>(queue_finish)},
-        HostImport{"nvnQueueFlush", reinterpret_cast<uint64_t>(queue_finish)},
+        HostImport{"nvnQueueFlush", reinterpret_cast<uint64_t>(queue_flush)},
         HostImport{"nvnQueueSubmitCommands", reinterpret_cast<uint64_t>(queue_submit)},
         HostImport{"nvnQueueFenceSync", reinterpret_cast<uint64_t>(queue_fence_sync)},
         HostImport{"nvnQueueWaitSync", reinterpret_cast<uint64_t>(queue_wait_sync)},
@@ -2735,6 +2769,7 @@ extern "C" int nvn_host_signal_sync(void *sync)
     const GraphicsGuard lock(__func__);
     auto &state = *static_cast<sync_t *>(sync);
     if (state.magic != sync_magic) return -1;
+    state.fence = 0;
     state.fenced = 1;
     return 0;
 }

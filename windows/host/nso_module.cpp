@@ -229,6 +229,11 @@ struct NsoModule::FrameClock {
 
 void NsoModule::record_presented_frame() noexcept
 {
+    for (auto *field : frame_limits_) {
+        const std::atomic_ref value(*field);
+        if (value.load(std::memory_order_relaxed) != frame_limit_value_)
+            value.store(frame_limit_value_, std::memory_order_relaxed);
+    }
     if (!frame_clock_) return;
     auto &clock = *frame_clock_;
     const auto now = std::chrono::steady_clock::now();
@@ -299,7 +304,16 @@ NsoModule::NsoModule(const std::filesystem::path &prefix, uint64_t teb_tls_offse
     const uint64_t front_len = front_patches ? size - initialized - tail : 0;
     const uint64_t first_part = front_patches ? initialized : size;
     std::unique_ptr<fpw_plan> frame_plan;
+    fpl_rows frame_limits{};
     if (prefix.filename() == L"main") {
+        if (const auto *target = std::getenv("DM_FPS_TARGET"); target &&
+            (!std::strcmp(target, "60") || !std::strcmp(target, "30"))) {
+            const auto build = layout.find("BUILD_ID");
+            if (build != layout.end() &&
+                fpl_parse(std::getenv("DM_FPS_LOCK_ROWS"), build->second.c_str(), &frame_limits) < 0)
+                throw std::runtime_error("Malformed engine frame-limit rows for the Windows NSO");
+            frame_limit_value_ = *target == '3' ? 0x0101 : 0;
+        }
         if (const auto *spec = std::getenv("DM_HORIZON_FPS_PLAN"); spec && *spec) {
             const auto build = layout.find("BUILD_ID");
             frame_plan = std::make_unique<fpw_plan>();
@@ -354,6 +368,18 @@ NsoModule::NsoModule(const std::filesystem::path &prefix, uint64_t teb_tls_offse
             copy(allocation_, front_len);
             if (tail) copy(base_ + back, tail);
         }
+        // A direct extra-vsyncs row belongs to the game's controller, which
+        // still chooses its own update and present interval on the next frame.
+        for (const auto &row : std::span(frame_limits.row).first(frame_limits.n)) {
+            if (row.kind != FPL_EXTRA_VSYNCS_U8 || row.ptr_off || row.copies != 1) continue;
+            if (row.field % std::atomic_ref<uint16_t>::required_alignment ||
+                row.field < data || !fits(row.field, sizeof(uint16_t), key))
+                throw std::runtime_error("Engine frame-limit row requires an aligned pair in writable Windows NSO data");
+            frame_limits_.push_back(reinterpret_cast<uint16_t *>(base_ + row.field));
+        }
+        if (!frame_limits_.empty())
+            std::printf("[timing] Enabled %zu build-matched engine frame-limit rows at %d FPS\n",
+                        frame_limits_.size(), frame_limit_value_ ? 30 : 60);
         if (frame_plan) {
             const auto data_offset = mapped_size - front;
             frame_clock_->pair = std::construct_at(reinterpret_cast<uint64_t *>(base_ + data_offset), 0);

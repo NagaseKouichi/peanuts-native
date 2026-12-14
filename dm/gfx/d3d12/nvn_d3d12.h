@@ -26,6 +26,7 @@ struct GraphicsShader {
     uint64_t vertex_types = 0;
     bool nvn2 = false;
     bool alpha_test = false;
+    std::span<const std::byte> read_only_storage{}, read_only_storage_alpha{};
 };
 
 struct GuestAccess {
@@ -47,6 +48,7 @@ struct GuestAccess {
 // with guest memory at submission boundaries.
 class Replay {
 public:
+    enum class FenceWait { signaled, waited, timeout };
     Replay();
     ~Replay();
     Replay(const Replay &) = delete;
@@ -72,6 +74,9 @@ public:
     void submit(std::span<const std::byte> records, bool lower_left = false, uintptr_t queue = 0);
     void submit_batch(std::span<const std::span<const std::byte>> records, bool lower_left,
                       uintptr_t queue, size_t &list_index, bool near_minus_w = false);
+    uint64_t pending_fence(uintptr_t queue) const;
+    FenceWait wait_fence(uint64_t fence, uint64_t timeout_ns);
+    void drain();
     void forget_queue(uintptr_t queue);
     void attach_window(void *hwnd, uint32_t width, uint32_t height);
     void detach_window();

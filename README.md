@@ -52,18 +52,33 @@ its license alongside the executable. [Arm astc-encoder 5.3.0](https://github.co
 
 Run `scripts\bananative.bat library` for the Windows game library, or run
 `python scripts/windows_launcher.py --host <built-host.exe>` with Python and Tk installed.
-Add a self-dumped game folder or `.nup`, select a version, and choose **Prepare**. The launcher
-rewrites ExeFS modules for Windows and prepares RomFS images for the selected game and add-ons.
-With the shader tools on PATH it can build a DXIL library from the game. A folder containing
-`dxil.tsv` or loose SPIR-V can be selected to use existing shader work. Preparing again creates
-a new build and keeps the previous one available on disk. Saves use a separate folder.
+Use a Windows host built from the same checkout as the launcher and shader tools.
+**Add game files** accepts `.xci`, `.nsp`, `.nsz`, `.xcz` and `.nup`. For Switch archives, select
+one base game together with any update and add-on archives for it. Set **Console keys file** in
+**Settings** first, using your own console's keys. The launcher uses the same Peanuts importer as
+Android. Build the `nximport_cli` target from `dm/peanuts/import` with MinGW-w64, CMake and static
+zlib. Put `nximport_cli.exe` beside the Windows host, select it in **Settings**, or provide
+`--importer <nximport_cli.exe>` on the launcher command line. **Add dump folder** still accepts
+an exported dump folder.
+
+Choose **Prepare** to build the game data, or choose **Play** to prepare automatically the first
+time the selected inputs need a build. The launcher imports archives to a local `.nup` in the
+game's data folder, rewrites ExeFS modules, builds the selected RomFS and add-on images, and
+compiles DXIL before starting the host. The standard shader build needs the packer's .NET runtime
+and `spirv-val`, plus `spirv-cross` and `dxc` on PATH. A folder containing `dxil.tsv` or loose
+SPIR-V can be selected to use existing shader work. **Play** reuses the prepared data and DXIL on
+subsequent starts. D3D12 pipeline states that depend on the game's live render state can still be
+created during play. Saves use a separate folder.
 
 Super Mario Bros. Wonder 1.2.1 uses the ASTC-enabled build. The Windows ARM64 validation
 covered the opening sequence, world map and first course. [Super Mario Bros. Wonder](dm/games/010015100B514000/README.md#windows-arm64-bring-up)
 
 The Game tab includes per-game language, Handheld/Docked mode, an optional directory of exported
-DLC title folders, and an optional folder of shared `.ttf` fonts. A font folder can include
-`nintendo_ext.ttf` for controller glyphs. The launcher remembers the game's paths and options.
+DLC title folders, and an optional override folder of shared `.ttf` fonts. In **Settings**, select a
+**Switch firmware ZIP** or use **Select firmware folder** for a folder of firmware NCAs. With the
+matching console keys, the importer prepares shared fonts, including `nintendo_ext.ttf` for
+controller glyphs. The launcher remembers input paths locally and leaves the keys and firmware
+files where they are.
 Use the D-pad to move focus, A to select, B to return to the library, and L/R to change tabs.
 
 For native module bring-up, rewrite each NSO with

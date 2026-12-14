@@ -110,7 +110,8 @@ public:
     };
 
     uint64_t dispatch(uint32_t number, const uint64_t *r, uint32_t priority,
-                      AddressWaitSample *sample = nullptr, const SignalSite *signal = nullptr) noexcept
+                      AddressWaitSample *sample = nullptr, const SignalSite *signal = nullptr,
+                      unsigned spin_us = 0, bool *spin_acquired = nullptr) noexcept
     {
         struct Guard {
             SRWLOCK &lock;
@@ -121,7 +122,7 @@ public:
         switch (number) {
         case 0x1a:
             if (word(r[1]).load() == (static_cast<uint32_t>(r[0]) | waiters_bit))
-                return wait({Kind::mutex, r[1], 0, static_cast<uint32_t>(r[2]), priority}, -1);
+                return wait({Kind::mutex, r[1], 0, static_cast<uint32_t>(r[2]), priority}, -1, spin_us, spin_acquired);
             return 0;
         case 0x1b:
             handoff(r[0]);
@@ -177,7 +178,7 @@ public:
                 if (mode == 2) {
                     int waiting = 0;
                     for (auto *node = waiters_; node; node = node->next)
-                        if (!node->signalled && node->kind == Kind::address && node->address == r[0]) ++waiting;
+                        if (!notified(*node) && node->kind == Kind::address && node->address == r[0]) ++waiting;
                     if (waiting) replacement = count <= 0 ? expected - 2 : waiting <= count ? expected - 1 : expected;
                 }
                 if (!word(r[0]).compare_exchange_strong(expected, replacement)) return result_invalid_state;
@@ -217,11 +218,16 @@ private:
         return std::atomic_ref(*reinterpret_cast<uint32_t *>(address));
     }
 
+    static bool notified(Waiter &node) noexcept
+    {
+        return std::atomic_ref(node.signalled).load(std::memory_order_acquire);
+    }
+
     Waiter *pick(Kind kind, uint64_t address, const Waiter *skip = nullptr) const noexcept
     {
         Waiter *best = nullptr;
         for (auto *node = waiters_; node; node = node->next) {
-            if (node == skip || node->signalled || node->kind != kind ||
+            if (node == skip || notified(*node) || node->kind != kind ||
                 (kind == Kind::condition ? node->key : node->address) != address)
                 continue;
             if (!best || node->priority < best->priority ||
@@ -233,7 +239,7 @@ private:
 
     static void wake(Waiter &node) noexcept
     {
-        node.signalled = true;
+        std::atomic_ref(node.signalled).store(true, std::memory_order_release);
         if (node.sample) QueryPerformanceCounter(&node.sample->signalled);
         if (node.sample && node.sample->capture_affinity) {
             node.sample->signal_thread = GetCurrentThreadId();
@@ -270,7 +276,7 @@ private:
         }
     }
 
-    uint64_t wait(Waiter node, int64_t ns) noexcept
+    uint64_t wait(Waiter node, int64_t ns, unsigned spin_us = 0, bool *spin_acquired = nullptr) noexcept
     {
         if (!ns) return result_timed_out;
         node.order = next_order_++;
@@ -281,9 +287,27 @@ private:
                 QueryThreadCycleTime(node.sample->prior_signaler, &node.sample->producer_cycles_begin);
             QueryPerformanceCounter(&node.sample->queued);
         }
+        if (spin_us) {
+            static const int64_t frequency = [] {
+                LARGE_INTEGER value;
+                QueryPerformanceFrequency(&value);
+                return value.QuadPart;
+            }();
+            LARGE_INTEGER now;
+            QueryPerformanceCounter(&now);
+            const auto deadline = now.QuadPart + (frequency * spin_us + 999999) / 1000000;
+            // The waiter keeps its place and the normal handoff owns the lock word.
+            ReleaseSRWLockExclusive(&lock_);
+            while (!notified(node) && now.QuadPart < deadline) {
+                YieldProcessor();
+                QueryPerformanceCounter(&now);
+            }
+            *spin_acquired = notified(node);
+            AcquireSRWLockExclusive(&lock_);
+        }
         const uint64_t start = GetTickCount64();
         const uint64_t duration = ns < 0 ? 0 : ns / 1000000 + (ns % 1000000 != 0);
-        while (!node.signalled) {
+        while (!notified(node)) {
             const auto elapsed = GetTickCount64() - start;
             if (ns >= 0 && elapsed >= duration) break;
             const auto ms = ns < 0 ? INFINITE : static_cast<DWORD>(std::min<uint64_t>(duration - elapsed, INFINITE - 1));
@@ -294,7 +318,7 @@ private:
         while (*link != &node) link = &(*link)->next;
         *link = node.next;
         if (node.sample) QueryPerformanceCounter(&node.sample->returned);
-        return node.signalled ? 0 : result_timed_out;
+        return notified(node) ? 0 : result_timed_out;
     }
 };
 
@@ -935,12 +959,14 @@ struct GuestTiming {
     uint32_t previous_svc = 0;
     bool presenting = false;
     unsigned frames = 0;
+    unsigned mutex_spins = 0, mutex_spin_hits = 0;
     uint64_t presentation = 0;
     uint64_t cpu = 0;
     uint64_t counter_gates = 0;
     std::array<uint32_t, 64> calls{};
     std::array<int64_t, 64> time{};
     int64_t arb_service_lock = 0, arb_validation = 0;
+    int64_t mutex_service_lock = 0, mutex_validation = 0;
     DWORD signal_thread = 0;
     std::unique_ptr<void, decltype(&CloseHandle)> signal_handle{nullptr, CloseHandle};
 };
@@ -2178,7 +2204,8 @@ void Invocation::svc(uint32_t number, uint64_t *r, uint64_t caller) noexcept
         }
     }
     SvcTiming timing(number);
-    const bool time_arbitration = guest_timing.presenting && timing.start.QuadPart && (number == 0x34 || number == 0x35);
+    const bool time_arbitration = guest_timing.presenting && timing.start.QuadPart &&
+                                  (number == 0x1a || number == 0x34 || number == 0x35);
     std::unique_lock lock(svc_lock_, std::defer_lock);
     if (number != 0x0b && number != 0x18) lock.lock();
     if (guest_timing.wait_chain && timing.start.QuadPart) {
@@ -2294,19 +2321,48 @@ void Invocation::svc(uint32_t number, uint64_t *r, uint64_t caller) noexcept
         }
         uint64_t priority = main_thread_priority;
         get_thread_info(current_thread_handle, 0, priority);
+        static const unsigned max_spin_us = [] {
+            const char *value = std::getenv("DM_HORIZON_MUTEX_SPIN_US");
+            if (!value || *value < '0' || *value > '9') return 0u;
+            char *end;
+            const auto requested = std::strtoul(value, &end, 10);
+            if (*end || !requested) return 0u;
+            for (const char *name : {"DM_HORIZON_WORKER_SPARE", "DM_HORIZON_MAIN_SPARE"}) {
+                const char *spare = std::getenv(name);
+                if (spare && std::string_view(spare) == "1") return 0u;
+            }
+            DWORD_PTR available, system;
+            if (!GetProcessAffinityMask(GetCurrentProcess(), &available, &system) || std::popcount(available) < 3)
+                return 0u;
+            return static_cast<unsigned>(std::min(32ul, requested));
+        }();
+        unsigned spin_us = 0;
+        if (number == 0x1a && max_spin_us) {
+            uint64_t owner_mask = 0, waiter_mask = 0;
+            get_thread_info(static_cast<uint32_t>(r[0]), 3, owner_mask);
+            get_thread_info(current_thread_handle, 3, waiter_mask);
+            if (owner_mask && waiter_mask && !(owner_mask & waiter_mask)) spin_us = max_spin_us;
+        }
         if (time_arbitration) {
             QueryPerformanceCounter(&validated);
-            guest_timing.arb_service_lock += locked.QuadPart - timing.start.QuadPart;
-            guest_timing.arb_validation += validated.QuadPart - locked.QuadPart;
+            auto &service = number == 0x1a ? guest_timing.mutex_service_lock : guest_timing.arb_service_lock;
+            auto &validation = number == 0x1a ? guest_timing.mutex_validation : guest_timing.arb_validation;
+            service += locked.QuadPart - timing.start.QuadPart;
+            validation += validated.QuadPart - locked.QuadPart;
         }
         lock.unlock();
         const bool sample_wait = number == 0x34 && guest_timing.address_waits &&
             guest_timing.presenting && guest_timing.presentation % 16 == 0 && gate_module;
         const bool trace_wait = number == 0x34 && guest_timing.wait_chain;
         if (!sample_wait && !trace_wait) {
+            bool spin_acquired = false;
             const Arbitration::SignalSite signal{current_guest_handle, static_cast<uint32_t>(priority), caller};
             r[0] = arbitration_.dispatch(number, r, static_cast<uint32_t>(priority), nullptr,
-                                        number == 0x35 ? &signal : nullptr);
+                                        number == 0x35 ? &signal : nullptr, spin_us, &spin_acquired);
+            if (spin_us && guest_timing.presenting) {
+                ++guest_timing.mutex_spins;
+                guest_timing.mutex_spin_hits += spin_acquired;
+            }
             break;
         }
         Arbitration::AddressWaitSample sample;
@@ -2703,16 +2759,26 @@ void windows_guest_frame_timing() noexcept
             std::printf(" | Address arbitration service lock %.2f ms, validation %.2f ms",
                         guest_timing.arb_service_lock * to_ms, guest_timing.arb_validation * to_ms);
         }
+        if (guest_timing.calls[0x1a]) {
+            const double to_ms = 1000.0 / frequency.QuadPart / 120;
+            std::printf(" | Mutex arbitration service lock %.2f ms, validation %.2f ms",
+                        guest_timing.mutex_service_lock * to_ms, guest_timing.mutex_validation * to_ms);
+        }
         std::printf(" | %.1f counter gates/frame", guest_timing.counter_gates / 120.0);
+        if (guest_timing.mutex_spins)
+            std::printf(" | %u/%u eligible mutex acquisitions completed during short spin",
+                        guest_timing.mutex_spin_hits, guest_timing.mutex_spins);
         std::puts("");
         std::fflush(stdout);
     }
     guest_timing.frames = 0;
     guest_timing.counter_gates = 0;
+    guest_timing.mutex_spins = guest_timing.mutex_spin_hits = 0;
     guest_timing.calls.fill(0);
     guest_timing.time.fill(0);
     guest_timing.last_wait = guest_timing.last_other = 0;
     guest_timing.arb_service_lock = guest_timing.arb_validation = 0;
+    guest_timing.mutex_service_lock = guest_timing.mutex_validation = 0;
 }
 
 bool windows_guest_writable(uint64_t address, uint64_t size) noexcept

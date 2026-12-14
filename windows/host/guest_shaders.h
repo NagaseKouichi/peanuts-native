@@ -2,6 +2,7 @@
 
 #include "dmsh_abi_vk.h"
 #include <nvn.h>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <map>
@@ -23,6 +24,7 @@ struct GuestDxil {
     uint64_t vertex_types = 0;
     std::vector<dmsh_vk_bind> bindings;
     std::vector<std::byte> constants;
+    std::vector<std::byte> read_only_storage, read_only_storage_alpha;
 };
 
 class ShaderBindingTable;
@@ -40,6 +42,11 @@ public:
 
 private:
     struct ManifestEntry { std::string stage, hash; };
+    struct ShaderIdentity {
+        std::vector<std::byte> bytes;
+        size_t control_size = 0;
+        const GuestDxil *shader = nullptr;
+    };
     void load_manifest();
     void read_dxil(const std::string &name, const ManifestEntry &entry, std::vector<std::byte> &code) const;
     std::filesystem::path root_;
@@ -47,4 +54,5 @@ private:
     std::map<std::string, ManifestEntry> manifest_;
     std::map<std::string, GuestDxil> shaders_;
     std::map<std::string, std::vector<std::byte>> linked_shaders_;
+    std::array<ShaderIdentity, 128> shader_identities_;
 };

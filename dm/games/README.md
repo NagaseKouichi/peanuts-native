@@ -326,6 +326,9 @@ One row per profile; the notes are each profile's `README.md`.
 | Key | Meaning |
 |---|---|
 | `title_id`, `program_id` | Identity. `program_id` is what `svcGetInfo(ProgramId)` reports. The game's name is not stored: the NSP script reads it from the NSP's control data (NACP) |
+| `windows_d3d12_preset <version> pipelined` | Windows launcher defaults verified for one registered version. This preset enables D3D12 submission and upload pooling, presentation copy scheduling and pipeline history without changing the game clock. Explicit environment settings take precedence. |
+| `windows_d3d12_preset <version> async_game` | With the `pipelined` preset, submit rendering and presentation on the same D3D12 queue and publish guest readbacks at the matching fence. Set `DM_D3D12_ASYNC_GAME=0` for synchronous replay. |
+| `windows_mutex_spin_us <version> <microseconds>` | Windows guest mutex polling for a measured game version. The host caps the duration at 32 microseconds and checks whether the owner can run on a different processor. Explicit `DM_HORIZON_MUTEX_SPIN_US` settings take precedence. |
 | `baseline` | Optional, 0 without it: the default-gate epoch the game was checked at ([docs/development.md](../../docs/development.md#default-gates)). For each default gate in `docs/env_switches.tsv` whose epoch is above it, the game keeps that switch's old default, logged as a `[gate]` line; at or above the epoch it takes the new one |
 | `name` | The game's name, only a label for `game.py list`, error messages and the Mac window title. The iOS app's name is the game name in the base NSP's control data and its bundle ID is `org.nxnative.<title ID in lowercase>`; the NSP script's `APP_NAME` / `BUNDLE_ID` and `build_ipa.sh`'s `DM_DISPLAY_NAME` / `DM_BUNDLE_ID` override them |
 | `ipa`, `app_category` | iOS app: the default IPA file name and the App Store category |

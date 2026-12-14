@@ -1,5 +1,6 @@
 // nximport_cli — a test driver for libnximport (not shipped in the APK).
 //   nximport_cli [--keys prod.keys] probe <nsp|xci|nsz|xcz>...
+//   nximport_cli [--keys prod.keys] probe-tsv <nsp|xci|nsz|xcz>...
 //   nximport_cli [--keys prod.keys] icon <nsp|xci|nsz|xcz> <title id|-> <out.png>
 //   nximport_cli [--keys prod.keys] nup [--keep-base] <out.nup> <base title id> <nsp|xci|nsz|xcz>...   (Ctrl-C stops it: no .nup, nothing left behind;
 //     --keep-base also writes the base package when an update carries the whole game)
@@ -148,13 +149,37 @@ int main(int argc, char **argv) {
         snprintf(defkeys, sizeof defkeys, "%s/.switch/prod.keys", h ? h : ""); keys = defkeys; }
     int a = 1;
     if (a + 1 < argc && !strcmp(argv[a], "--keys")) { keys = argv[a + 1]; a += 2; }
-    if (a >= argc) { fprintf(stderr, "usage: nximport_cli [--keys prod.keys] probe|icon|nup|check|fonts|verify|cat ...\n"); return 2; }
+    if (a >= argc) { fprintf(stderr, "usage: nximport_cli [--keys prod.keys] probe|probe-tsv|icon|nup|check|fonts|verify|cat ...\n"); return 2; }
     const char *cmd = argv[a++];
     if (strcmp(cmd, "verify") && strcmp(cmd, "cat") && nximport_keys(keys)) return die("keys");
-    if (!strcmp(cmd, "probe")) {
+    if (!strcmp(cmd, "probe") || !strcmp(cmd, "probe-tsv")) {
+        int machine = !strcmp(cmd, "probe-tsv");
+        if (machine && a == argc) return 2;
         for (; a < argc; a++) {
             NxImportInfo info[32]; int n = 0; double t = now();
-            if (nximport_probe(argv[a], info, 32, &n)) { fprintf(stderr, "%s: %s\n", argv[a], nximport_last_error()); continue; }
+            if (nximport_probe(argv[a], info, 32, &n)) {
+                fprintf(stderr, "%s: %s\n", argv[a], nximport_last_error());
+                if (machine) return 1;
+                continue;
+            }
+            if (machine) {
+                // A fixed schema for callers. NACP names and paths are not fields.
+                NxImportInfo *rows = info;
+                if (n > 32) {
+                    int capacity = n;
+                    rows = calloc((size_t)capacity, sizeof *rows);
+                    if (!rows) { fprintf(stderr, "out of memory reading title metadata\n"); return 1; }
+                    if (nximport_probe(argv[a], rows, capacity, &n) || n > capacity) {
+                        fprintf(stderr, "%s: cannot reread title metadata\n", argv[a]);
+                        free(rows);
+                        return 1;
+                    }
+                }
+                for (int i = 0; i < n; i++)
+                    printf("%s\t%s\t%d\t%u\n", rows[i].title_id, rows[i].app_id, rows[i].kind, rows[i].version);
+                if (rows != info) free(rows);
+                continue;
+            }
             printf("%s  (%d title%s, %.2fs)\n", argv[a], n, n == 1 ? "" : "s", now() - t);
             for (int i = 0; i < n && i < 32; i++) printf("  title %s  app %s  kind %s  version %u  name \"%s\"  publisher \"%s\"\n", info[i].title_id, info[i].app_id, info[i].kind == 0 ? "base" : info[i].kind == 1 ? "update" : "dlc", info[i].version, info[i].name, info[i].publisher);
             for (int i = 0; i < n && i < 32; i++) printf("  size %s  %llu  unpack %llu  check %llu\n", info[i].title_id, info[i].size, info[i].unpack, info[i].check);

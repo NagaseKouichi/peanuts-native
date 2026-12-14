@@ -61,6 +61,8 @@ private:
     uint64_t front_ = 0, front_length_ = 0, back_ = 0, back_length_ = 0;
     std::unique_ptr<Dynamic> dynamic_;
     std::unique_ptr<FrameClock> frame_clock_;
+    std::vector<uint16_t *> frame_limits_;
+    uint16_t frame_limit_value_ = 0;
     std::array<GuestRegion, 3> regions_{};
     std::vector<GuestGate> gates_;
 };

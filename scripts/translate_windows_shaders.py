@@ -326,8 +326,25 @@ def alpha_test_hlsl(source):
             source[support.end():]).replace(declaration, '', 1)
 
 
+def read_only_storage_hlsl(source):
+    declaration = re.compile(
+        r'^([ \t]*)RWByteAddressBuffer\s+(fp_s\d+)\s*:\s*register\(u(\d+),\s*space0\);',
+        re.MULTILINE,
+    )
+    buffers = list(declaration.finditer(source))
+    if not buffers or len(buffers) != len(re.findall(r'\bRWByteAddressBuffer\b', source)):
+        return None
+    occupied = set(re.findall(r'\bregister\(\s*t(\d+)\s*,\s*space0\s*\)', source))
+    body = declaration.sub('', source)
+    for _, name, register in (match.groups() for match in buffers):
+        if register in occupied or re.search(
+                rf'\b{name}\b(?!\s*\.\s*(?:Load[234]?|GetDimensions)\s*\()', body):
+            return None
+    return declaration.sub(r'\1ByteAddressBuffer \2 : register(t\3, space0);', source)
+
+
 def compile_shader(source, work, staged, cross, dxc, model, triangle_pipelines, keep_hlsl=False,
-                   nvn_abi=False):
+                   nvn_abi=False, read_only_storage_variants=False):
     shader_rows = []
     try:
         if not re.fullmatch(r'[a-zA-Z0-9_-]+', source.stem):
@@ -391,6 +408,15 @@ def compile_shader(source, work, staged, cross, dxc, model, triangle_pipelines, 
                     alpha_source.write_text(alpha, encoding='utf-8')
                     compile_dxil(staged / f'{target.stem}.alpha.dxil', alpha_source, 'ps', 'ps')
                     alpha_source.unlink()
+                read_only = read_only_storage_hlsl(translated) if read_only_storage_variants and not point_spirv else None
+                if read_only is not None:
+                    for suffix, pixel in (('.readonly', read_only), ('.readonly.alpha', alpha_test_hlsl(read_only))):
+                        if pixel is None:
+                            continue
+                        pixel_source = work / f'{target.stem}{suffix}.hlsl'
+                        pixel_source.write_text(pixel, encoding='utf-8')
+                        compile_dxil(staged / f'{target.stem}{suffix}.dxil', pixel_source, 'ps', 'ps')
+                        pixel_source.unlink()
             if stage == 'vert' and nvn_abi:
                 point = point_vertex_hlsl(hlsl.read_text(encoding='utf-8'))
                 if point:
@@ -510,7 +536,8 @@ def compile_linked_shaders(shader_pairs, work, staged, dxc, model):
         return [row for group in pool.map(compile_pair, sorted(pairs)) for row in group]
 
 
-def translate(inputs, output, cross, dxc, model, triangle_pipelines, nvn_base_modules=False, shader_pairs=None):
+def translate(inputs, output, cross, dxc, model, triangle_pipelines, nvn_base_modules=False, shader_pairs=None,
+              read_only_storage_variants=False):
     inputs = inputs.resolve()
     output = output.resolve()
     shaders = sorted(path for path in inputs.glob('*.spv')
@@ -527,7 +554,7 @@ def translate(inputs, output, cross, dxc, model, triangle_pipelines, nvn_base_mo
         staged.mkdir()
         def compile_one(source):
             return compile_shader(source, work, staged, cross, dxc, model, triangle_pipelines,
-                                  bool(shader_pairs), nvn_base_modules)
+                                  bool(shader_pairs), nvn_base_modules, read_only_storage_variants)
 
         with ThreadPoolExecutor(min(8, len(shaders), os.cpu_count() or 1)) as pool:
             for count, shader_rows in enumerate(pool.map(compile_one, shaders), 1):
@@ -550,10 +577,13 @@ def main():
     parser.add_argument('--triangle-pipelines', action='store_true', help='allow HLSL lowering of PointSize for triangle pipelines')
     parser.add_argument('--nvn-base-modules', action='store_true', help='translate the base modules of a loose NVN shader library')
     parser.add_argument('--shader-pairs', type=Path, help='profile TSV with observed vertex and pixel shader pairs')
+    parser.add_argument('--read-only-storage-variants', action='store_true',
+                        help='emit optional pixel shaders that bind load-only NVN storage as SRVs')
     args = parser.parse_args()
     try:
         count = translate(args.spirv_dir, args.output_dir, args.spirv_cross, args.dxc,
-                          args.shader_model, args.triangle_pipelines, args.nvn_base_modules, args.shader_pairs)
+                          args.shader_model, args.triangle_pipelines, args.nvn_base_modules, args.shader_pairs,
+                          args.read_only_storage_variants)
     except (ValueError, OSError) as error:
         sys.exit(f'[RED] {error}')
     print(f'Translated {count} SPIR-V modules to DXIL in {args.output_dir}')

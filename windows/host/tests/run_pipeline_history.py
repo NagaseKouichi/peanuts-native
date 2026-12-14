@@ -27,6 +27,9 @@ def run():
             env = dict(os.environ, DM_D3D12_PIPELINE_CACHE_FILE=str(library),
                        DM_D3D12_PIPELINE_WARMUP='1', DM_D3D12_POOL_TEXTURE_UPLOADS='1' if textures else '0',
                        DM_D3D12_POOL_STORAGE='1' if storage else '0')
+            # The deferred presentation self-test opens a second replay. Keep
+            # each history scenario on a single replay and native cache.
+            env.pop('DM_D3D12_ASYNC_GAME', None)
             if predict:
                 env.update(DM_D3D12_PREDICT_GRAPHICS='1', DM_HORIZON_TIMING='1', DM_D3D12_HITCH_TIMING='1')
             else:

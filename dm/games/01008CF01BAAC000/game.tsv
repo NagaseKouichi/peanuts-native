@@ -42,6 +42,9 @@ sys_resource	0x0
 fps_target	60
 # fps_lock <main build> <kind> <place> <copies> <scale> <name>: an engine frame limit the host sets to the frame rate cap (hle_fpslock.c; README.md, Engine frame-limit row)
 fps_lock	9f221e1afa65ba5443e955158ab97da8	extra_vsyncs_u8	@0x34bd894	1	0	Grezzo frame governor enable
+windows_d3d12_preset	v196608	pipelined
+windows_d3d12_preset	v196608	async_game
+windows_mutex_spin_us	v196608	32
 
 # ---- Shader split ----
 # The game selects near=0 with nvnDeviceSetDepthMode; offline pipeline bases must use main0_z too.

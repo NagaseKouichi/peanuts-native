@@ -18,11 +18,17 @@ std::string shader_digest(std::span<const std::byte> bytes)
 {
     struct Algorithm {
         BCRYPT_ALG_HANDLE handle = nullptr;
-        ~Algorithm() { if (handle) BCryptCloseAlgorithmProvider(handle, 0); }
-    } algorithm;
+        Algorithm()
+        {
+            if (BCryptOpenAlgorithmProvider(&handle, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0)
+                throw std::runtime_error("Cannot open SHA-256 provider");
+        }
+        ~Algorithm() { BCryptCloseAlgorithmProvider(handle, 0); }
+    };
+    static const Algorithm algorithm;
     std::array<UCHAR, 32> digest{};
-    if (BCryptOpenAlgorithmProvider(&algorithm.handle, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0 ||
-        BCryptHash(algorithm.handle, nullptr, 0, reinterpret_cast<PUCHAR>(const_cast<std::byte *>(bytes.data())),
+    if (BCryptHash(algorithm.handle, nullptr, 0,
+                   reinterpret_cast<PUCHAR>(const_cast<std::byte *>(bytes.data())),
                    static_cast<ULONG>(bytes.size()), digest.data(), static_cast<ULONG>(digest.size())) < 0)
         throw std::runtime_error("Cannot calculate shader SHA-256");
     constexpr char hex[] = "0123456789abcdef";
@@ -34,7 +40,32 @@ std::string shader_digest(std::span<const std::byte> bytes)
     return text;
 }
 
-std::string shader_key(const NVNshaderData &shader)
+struct ShaderInput {
+    std::span<const std::byte> control, code;
+    bool nvn2;
+
+    std::vector<std::byte> canonical_bytes() const
+    {
+        std::vector<std::byte> bytes(control.size() + code.size());
+        std::memcpy(bytes.data(), control.data(), control.size());
+        if (nvn2) std::memset(bytes.data() + 0x30, 0, 4);
+        std::memcpy(bytes.data() + control.size(), code.data(), code.size());
+        return bytes;
+    }
+
+    bool matches(std::span<const std::byte> bytes, size_t control_size) const
+    {
+        if (control_size != control.size() || bytes.size() != control.size() + code.size())
+            return false;
+        const bool same_control = nvn2 ?
+            std::memcmp(bytes.data(), control.data(), 0x30) == 0 &&
+                std::memcmp(bytes.data() + 0x34, control.data() + 0x34, control.size() - 0x34) == 0 :
+            std::memcmp(bytes.data(), control.data(), control.size()) == 0;
+        return same_control && std::memcmp(bytes.data() + control.size(), code.data(), code.size()) == 0;
+    }
+};
+
+ShaderInput shader_input(const NVNshaderData &shader)
 {
     const auto address = reinterpret_cast<uint64_t>(shader.control);
     if (!windows_guest_readable(address, 8)) throw std::runtime_error("Unreadable NVN shader control header");
@@ -47,11 +78,13 @@ std::string shader_key(const NVNshaderData &shader)
     if (!code_bytes || code_bytes >= (1u << 24) || !windows_guest_readable(shader.data, code_bytes) ||
         !windows_guest_readable(address, control_bytes))
         throw std::runtime_error("Unreadable NVN shader code or control data");
-    std::vector<std::byte> bytes(control_bytes + code_bytes);
-    std::memcpy(bytes.data(), control, control_bytes);
-    if (nvn2) std::memset(bytes.data() + 0x30, 0, 4);
-    std::memcpy(bytes.data() + control_bytes, reinterpret_cast<const void *>(shader.data), code_bytes);
-    return shader_digest(bytes).substr(0, 16);
+    return {{reinterpret_cast<const std::byte *>(control), control_bytes},
+            {reinterpret_cast<const std::byte *>(shader.data), code_bytes}, nvn2};
+}
+
+std::string shader_key(const NVNshaderData &shader)
+{
+    return shader_digest(shader_input(shader).canonical_bytes()).substr(0, 16);
 }
 
 void read_at(std::ifstream &file, uint64_t size, uint64_t offset, std::span<std::byte> bytes)
@@ -136,6 +169,7 @@ GuestShaders::~GuestShaders() = default;
 
 void GuestShaders::clear()
 {
+    shader_identities_ = {};
     shaders_.clear();
     linked_shaders_.clear();
     manifest_.clear();
@@ -168,10 +202,11 @@ void GuestShaders::load_manifest()
 void GuestShaders::read_dxil(const std::string &name, const ManifestEntry &entry, std::vector<std::byte> &code) const
 {
     const auto path = root_ / name;
-    const auto size = std::filesystem::file_size(path);
-    if (size < 4 || size > 16u * 1024 * 1024) throw std::runtime_error("Invalid DXIL size for " + name);
+    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    const auto size = static_cast<std::streamoff>(input.tellg());
+    if (size < 4 || size > 16 * 1024 * 1024) throw std::runtime_error("Invalid DXIL size for " + name);
     code.resize(size);
-    std::ifstream input(path, std::ios::binary);
+    input.seekg(0);
     if (!input.read(reinterpret_cast<char *>(code.data()), code.size()) ||
         std::memcmp(code.data(), "DXBC", 4) || shader_digest(code) != entry.hash)
         throw std::runtime_error("DXIL library integrity check failed for " + name);
@@ -196,7 +231,19 @@ std::span<const std::byte> GuestShaders::linked_shader(std::string_view key, std
 
 const GuestDxil &GuestShaders::load(const NVNshaderData &shader)
 {
-    return load_key(identify(shader));
+    const auto input = shader_input(shader);
+    if (input.control.size() + input.code.size() > 32 * 1024)
+        return load_key(shader_digest(input.canonical_bytes()).substr(0, 16));
+    const auto tag = (shader.data >> 4) ^ (reinterpret_cast<uintptr_t>(shader.control) >> 4);
+    const auto slot = ((tag * 0x9e3779b97f4a7c15ull) >> 32) % shader_identities_.size();
+    auto &cached = shader_identities_[slot];
+    // The addresses only select a slot. Guest code and control blocks can be
+    // replaced in place, so reuse the identity after comparing their contents.
+    if (cached.shader && input.matches(cached.bytes, cached.control_size)) return *cached.shader;
+    auto bytes = input.canonical_bytes();
+    const auto &resolved = load_key(shader_digest(bytes).substr(0, 16));
+    cached = {std::move(bytes), input.control.size(), &resolved};
+    return resolved;
 }
 
 const GuestDxil &GuestShaders::load_key(const std::string &key)
@@ -225,6 +272,10 @@ const GuestDxil &GuestShaders::load_key(const std::string &key)
         read_variant(".point.dxil", "vs", result.point_code);
         read_variant(".lower-left.point.dxil", "vs", result.point_lower_left_code);
         read_variant(".point-geometry.dxil", "gs", result.point_geometry);
+    } else if (result.stage == "ps" && !result.point_coord) {
+        read_variant(".readonly.dxil", "ps", result.read_only_storage);
+        if (!result.read_only_storage.empty())
+            read_variant(".readonly.alpha.dxil", "ps", result.read_only_storage_alpha);
     }
     if (!binding_table_) {
         if (const auto *metadata = _wgetenv(L"DM_HORIZON_SHADER_INFO"); metadata && *metadata)

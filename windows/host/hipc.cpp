@@ -469,22 +469,43 @@ HorizonIpc::HorizonIpc() : language_(system_language())
 
 void HorizonIpc::Storage::open(const wchar_t *path)
 {
-    const HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-                                    FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) throw std::runtime_error("Cannot open a Horizon RomFS image");
+    FileHandle file{CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                FILE_ATTRIBUTE_NORMAL, nullptr)};
+    if (file.value == INVALID_HANDLE_VALUE) throw std::runtime_error("Cannot open a Horizon RomFS image");
     LARGE_INTEGER bytes{};
     HANDLE mapping = nullptr;
-    if (GetFileSizeEx(file, &bytes) && bytes.QuadPart >= 0x50)
-        mapping = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
-    CloseHandle(file);
+    if (GetFileSizeEx(file.value, &bytes) && bytes.QuadPart >= 0x50)
+        mapping = CreateFileMappingW(file.value, nullptr, PAGE_READONLY, 0, 0, nullptr);
     if (!mapping) throw std::runtime_error("Cannot map a Horizon RomFS image");
     view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
     CloseHandle(mapping);
     if (!view) throw std::runtime_error("Cannot read a mapped Horizon RomFS image");
     size = static_cast<uint64_t>(bytes.QuadPart);
+    file_reader = file.value;
+    file.value = INVALID_HANDLE_VALUE;
 }
 
-HorizonIpc::Storage::~Storage() { if (view) UnmapViewOfFile(view); }
+HorizonIpc::Storage::~Storage()
+{
+    if (view) UnmapViewOfFile(view);
+    if (file_reader) CloseHandle(file_reader);
+}
+
+void HorizonIpc::Storage::read(uint64_t offset, std::span<std::byte> output) const noexcept
+{
+    constexpr size_t bulk_read_minimum = 256 * 1024;
+    if (output.size() >= bulk_read_minimum && output.size() <= MAXDWORD) {
+        // The service lock serializes seek and read on this storage handle.
+        LARGE_INTEGER position;
+        position.QuadPart = static_cast<int64_t>(offset);
+        const auto requested = static_cast<DWORD>(output.size());
+        DWORD transferred = 0;
+        if (SetFilePointerEx(file_reader, position, nullptr, FILE_BEGIN) &&
+            ReadFile(file_reader, output.data(), requested, &transferred, nullptr) && transferred == requested)
+            return;
+    }
+    std::memcpy(output.data(), static_cast<const std::byte *>(view) + offset, output.size());
+}
 
 HorizonIpc::~HorizonIpc()
 {
@@ -1343,7 +1364,7 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
         if (offset > storage->size || size > storage->size - offset || size > buffer_size) result = 0xca01;
         else if (size && !memory.writable(memory.context, buffer_address, size)) result = 0xcc01;
         else {
-            if (size) std::memcpy(reinterpret_cast<void *>(buffer_address), static_cast<const std::byte *>(storage->view) + offset, size);
+            if (size) storage->read(offset, {reinterpret_cast<std::byte *>(buffer_address), static_cast<size_t>(size)});
             result = 0;
         }
     } else if (service == Service::applet_manager && !tipc && command == 0 && current_process && args + 2 <= end) {

@@ -1,4 +1,4 @@
-"""Prepare and start a Windows game from a self-dumped folder or NUP."""
+"""Prepare and start a Windows game from local dumps, archives or NUP packages."""
 
 import argparse
 import json
@@ -14,6 +14,7 @@ import uuid
 
 import horizon_romfs
 import romfs
+import windows_import
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'scripts'))
@@ -58,7 +59,10 @@ def inspect(source):
     if source.is_dir() and (source / 'nsp-direct.tsv').exists():
         raise ValueError('This source requires direct container access. Select a dump with a RomFS folder or a .nup package.')
     app, updates, addons = pack_dump.scan(source)
-    title = f'{app:016X}'
+    return profile_info(f'{app:016X}', updates, len(addons))
+
+
+def profile_info(title, updates, addon_count):
     profile = REPO / 'dm/games' / title / 'game.tsv'
     if not profile.is_file():
         raise ValueError(f'{title} has no Peanuts game profile')
@@ -66,9 +70,13 @@ def inspect(source):
     values = {row[0]: row[1:] for row in rows}
     return {
         'id': title, 'name': values.get('name', [title])[0], 'versions': [0, *sorted(updates)],
-        'modules': ' '.join(values.get('modules', ['main', 'sdk'])).split(), 'dlc_count': len(addons),
+        'modules': ' '.join(values.get('modules', ['main', 'sdk'])).split(), 'dlc_count': addon_count,
         'mode': 'docked' if values.get('op_mode', ['handheld'])[0] in ('console', 'docked') else 'handheld',
     }
+
+
+def inspect_archives(paths, console, host=None):
+    return profile_info(*windows_import.archive_info(paths, console, host))
 
 
 def default_work(source, title):
@@ -105,7 +113,10 @@ def extra_addons(source, app):
 
 
 def build_key(settings):
-    return {name: settings.get(name, '') for name in ('source', 'version', 'dlc', 'shaders')}
+    key = {name: settings.get(name, '') for name in ('source', 'version', 'dlc', 'shaders')}
+    if settings.get('archives'):
+        key['archives'] = [windows_import.file_identity(Path(path)) for path in settings['archives']]
+    return key
 
 
 def build_shaders(staging, source, updates, version, main_fs, exefs, addons, env, shaders):
@@ -148,12 +159,23 @@ def build_shaders(staging, source, updates, version, main_fs, exefs, addons, env
     elif not any(shaders.glob('*.spv')):
         raise ValueError('The shader folder has neither dxil.tsv nor loose SPIR-V files')
     print('Translating SPIR-V to DXIL', flush=True)
-    subprocess.run([sys.executable, str(REPO / 'scripts/translate_windows_shaders.py'),
+    subprocess.run([sys.executable, '-X', 'utf8', str(REPO / 'scripts/translate_windows_shaders.py'),
                     str(shaders), str(staging / 'dxil'), '--triangle-pipelines', *selection], env=env, check=True)
 
 
-def prepare(settings, work):
+def prepare(settings, work, console=None, host=None):
+    key = build_key(settings)
     source = Path(settings['source'])
+    if settings.get('archives'):
+        title = settings['id']
+
+        def validate(package):
+            info = inspect(package)
+            if info['id'] != title or int(settings['version']) not in info['versions']:
+                raise ValueError('The imported package does not contain the selected game and version.')
+
+        source = windows_import.package_archives(
+            [Path(p) for p in settings['archives']], key['archives'], title, work, console or {}, host, validate)
     info = inspect(source)
     app, updates, addons = pack_dump.scan(source)
     version = int(settings['version'])
@@ -165,9 +187,14 @@ def prepare(settings, work):
     shaders = Path(settings['shaders']) if settings.get('shaders') else None
     if shaders and not shaders.is_dir():
         raise ValueError('The configured shader folder does not exist')
+    if not shaders or not (shaders / 'dxil.tsv').is_file():
+        needed = [name for name in ('spirv-cross', 'dxc') if not shutil.which(name)]
+        if not shaders and not (os.environ.get('SPIRV_VAL') or shutil.which('spirv-val')):
+            needed.append('spirv-val')
+        if needed:
+            raise ValueError(f'Add the required shader tools to PATH before preparing this game: {", ".join(needed)}')
 
     work.mkdir(parents=True, exist_ok=True)
-    key = build_key(settings)
     npdm = exefs / 'main.npdm'
     if not npdm.is_file() and version:
         npdm = pack_dump.version_part(source, updates, 0, 'exefs') / 'main.npdm'
@@ -197,7 +224,7 @@ def prepare(settings, work):
             raw = staging / name
             with (exefs / name).open('rb') as original, raw.open('wb') as copy:
                 shutil.copyfileobj(original, copy)
-            subprocess.run([sys.executable, str(REPO / 'dm/tools/patch_nso.py'), str(raw), str(modules),
+            subprocess.run([sys.executable, '-X', 'utf8', str(REPO / 'dm/tools/patch_nso.py'), str(raw), str(modules),
                             name, '--target', 'windows'], env=env, check=True)
             raw.unlink()
         image(main_fs, staging / 'romfs.bin')
@@ -206,11 +233,47 @@ def prepare(settings, work):
             for title, root in sorted(addons.items()):
                 image(root, staging / 'dlc' / f'{title:016X}.bin')
         build_shaders(staging, source, updates, version, main_fs, exefs, addons, env, shaders)
+        if build_key(settings) != key:
+            raise ValueError('The game inputs changed during preparation.')
         staging.rename(result)
     save_json(work / 'windows-build.json', {'key': key, 'directory': build_id, 'modules': names,
                                             'id': info['id'], 'dlc_count': len(addons),
                                             'system_resource': system_resource, 'main_stack': main_stack})
     print(f'Prepared {info["name"]} with {len(addons)} add-ons', flush=True)
+
+
+def prepared(settings, work):
+    manifest = work / 'windows-build.json'
+    if not manifest.is_file():
+        return False
+    try:
+        build = json.loads(manifest.read_text(encoding='utf-8'))
+        if build['key'] != build_key(settings):
+            return False
+        root = work / 'windows-builds' / build['directory']
+        dxil = root / 'dxil' if (root / 'dxil').is_dir() else Path(settings.get('shaders') or '.')
+        return ((root / 'romfs.bin').is_file() and (dxil / 'dxil.tsv').is_file()
+                and all((root / 'nso' / f'{name}.patched.bin').is_file() and
+                        (root / 'nso' / f'{name}.fixups.tsv').is_file() for name in build['modules']))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def launch(settings, work, host, console=None):
+    if not host.is_file():
+        raise ValueError('Select a built Windows ARM64 host in Settings.')
+    if not prepared(settings, work):
+        prepare(settings, work, console, host)
+        if not prepared(settings, work):
+            raise ValueError('Preparation did not produce the required Windows data and DXIL shaders.')
+    if not settings.get('fonts'):
+        fonts = windows_import.firmware_fonts(console or {}, work, host)
+        if fonts:
+            settings = dict(settings, fonts=str(fonts))
+    command, env = launch_spec(settings, work, host)
+    env.pop('NX_KEYS', None)
+    print('Starting game', flush=True)
+    return subprocess.run(command, env=env).returncode
 
 
 def supports_realtime(profile, version):
@@ -258,6 +321,22 @@ REALTIME_DEFAULTS = {
     'DM_D3D12_RETAIN_PACKED': '1',
 }
 
+# This preset keeps the guest's own clock and uses the existing D3D12 work queues.
+D3D12_PIPELINED_KEYS = (
+    'DM_D3D12_REUSE_SAMPLED_VIEWS', 'DM_D3D12_RETAIN_PACKED', 'DM_D3D12_POOL_TEXTURE_UPLOADS',
+    'DM_D3D12_DEFER_PRESENT_COPY', 'DM_D3D12_SEPARATE_PRESENT', 'DM_D3D12_EARLY_SUBMIT',
+    'DM_D3D12_BURST_SUBMIT', 'DM_D3D12_OVERLAP_POOL_RELEASE',
+    'DM_D3D12_POOL_STORAGE', 'DM_D3D12_PLACE_TARGETS', 'DM_D3D12_PIPELINE_CACHE',
+    'DM_D3D12_PIPELINE_WARMUP', 'DM_D3D12_STARTUP_PIPELINES', 'DM_D3D12_HISTORY_HELPERS',
+    'DM_D3D12_PREDICT_GRAPHICS', 'DM_D3D12_SCAN_PIPELINES', 'DM_D3D12_PREFETCH_COMPUTE',
+    'DM_D3D12_PIPELINE_LOOKAHEAD',
+)
+D3D12_PIPELINED_DEFAULTS = {
+    **{name: REALTIME_DEFAULTS[name] for name in D3D12_PIPELINED_KEYS},
+    'DM_D3D12_POOL_SAMPLED_SLICES': '1',
+    'DM_D3D12_RETIRE_UPLOADS': '2',
+}
+
 
 def launch_spec(settings, work, host):
     manifest = work / 'windows-build.json'
@@ -287,8 +366,29 @@ def launch_spec(settings, work, host):
             env[variable] = str(value)
         else:
             env.pop(variable, None)
-    env['DM_HORIZON_DXIL'] = str(root / 'dxil' if (root / 'dxil').is_dir() else Path(settings['shaders']))
+    if settings.get('dxil_override'):
+        dxil = Path(settings['dxil_override'])
+        if not (dxil / 'dxil.tsv').is_file():
+            raise ValueError('The DXIL override must contain dxil.tsv')
+    else:
+        dxil = root / 'dxil' if (root / 'dxil').is_dir() else Path(settings['shaders'])
+    env['DM_HORIZON_DXIL'] = str(dxil)
     profile = game.load(build['id'])
+    engine_limits = [row for row in profile.values('fps_lock')
+                     if len(row) == 6 and row[1] == 'extra_vsyncs_u8' and row[2].startswith('@')]
+    if engine_limits:
+        env['DM_FPS_LOCK_ROWS'] = ';'.join(','.join(row) for row in engine_limits)
+        env.setdefault('DM_FPS_TARGET', profile.get('fps_target', '0'))
+    version = f"v{settings['version']}"
+    presets = profile.values('windows_d3d12_preset')
+    if [version, 'pipelined'] in presets:
+        for name, value in D3D12_PIPELINED_DEFAULTS.items():
+            env.setdefault(name, value)
+        if [version, 'async_game'] in presets:
+            env.setdefault('DM_D3D12_ASYNC_GAME', '1')
+    for version, microseconds in profile.values('windows_mutex_spin_us'):
+        if version == f"v{settings['version']}":
+            env.setdefault('DM_HORIZON_MUTEX_SPIN_US', microseconds)
     if settings.get('realtime') and supports_realtime(profile, settings['version']):
         for name, value in REALTIME_DEFAULTS.items():
             env.setdefault(name, value)
@@ -323,19 +423,22 @@ def launch_spec(settings, work, host):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=('prepare', 'launch'))
-    parser.add_argument('settings', type=Path)
+    parser.add_argument('settings', help='settings file, or - for a launcher request on stdin')
     parser.add_argument('work', type=Path)
     parser.add_argument('--host', type=Path)
     args = parser.parse_args()
     try:
-        settings = json.loads(args.settings.read_text(encoding='utf-8'))
+        request = json.load(sys.stdin) if args.settings == '-' else json.loads(Path(args.settings).read_text(encoding='utf-8'))
+        settings = request.get('game', request)
+        console = request.get('console', {})
         if args.command == 'prepare':
-            prepare(settings, args.work)
+            prepare(settings, args.work, console, args.host)
+            if not settings.get('fonts'):
+                windows_import.firmware_fonts(console, args.work, args.host)
         else:
             if not args.host:
                 raise ValueError('--host is required when launching')
-            command, env = launch_spec(settings, args.work, args.host)
-            return subprocess.run(command, env=env).returncode
+            return launch(settings, args.work, args.host, console)
     except (OSError, ValueError, pack_dump.Error, subprocess.CalledProcessError) as error:
         parser.exit(1, f'[RED] {error}\n')
     return 0

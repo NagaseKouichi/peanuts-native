@@ -47,9 +47,11 @@ private:
     struct SaveDirectory;
     struct Storage {
         const void *view = nullptr;
+        HANDLE file_reader = nullptr;
         uint64_t size = 0;
         ~Storage();
         void open(const wchar_t *path);
+        void read(uint64_t offset, std::span<std::byte> output) const noexcept;
     };
     struct Domain {
         unsigned references = 0;

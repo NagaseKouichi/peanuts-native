@@ -95,6 +95,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Check:** `t_nvn` verifies literal 33,333,333 / 16,666,666 ns periods for 30 / 60, display-link targets, disabled frame-step logic for native engines, target zero and movie/state-page precedence. All 134 NVN checks pass with Metal validation.
 - **Found on:** [NieR:Automata iPhone controls](../../dm/games/010056B015FE8000/README.md#iphone-resolution-and-frame-rate-controls).
 
+### A Windows engine governor stays at two refreshes
+
+- **Symptom:** the title presents close to 60 FPS, and a sustained gameplay scene stays at two refreshes per frame after a slow frame.
+- **Cause:** the game measures frame time at its current interval. Once the governor switches to two refreshes, its own wait consumes the time that would allow it to switch back.
+- **Fix:** the Windows launcher forwards direct `extra_vsyncs_u8` rows from the Android profile. The Windows host matches the main build ID and checks the writable module range before applying the two-byte interval control. The host writes the engine setting at the present boundary, and the game continues to measure its own update time. `DM_FPS_TARGET=0` leaves the control to the game.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#windows-arm64-performance).
+
 ### Resolution policy is independent of the frame-rate cap
 
 - **Symptom:** the game always renders at full resolution, or turning off dynamic resolution still allows the native controller to lower it.

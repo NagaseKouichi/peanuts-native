@@ -28,10 +28,15 @@ FIELDS = (
     ('shader_info', 'Shader metadata library', 'file'),
     ('save', 'Save folder', 'folder'),
 )
+CONSOLE_FIELDS = (
+    ('keys', 'Console keys file', (('Keys file', '*.keys'), ('All files', '*.*'))),
+    ('firmware', 'Switch firmware ZIP', (('Firmware ZIP', '*.zip'),)),
+    ('importer', 'Peanuts importer', (('Executable', '*.exe'),)),
+)
 
 
 class Launcher:
-    def __init__(self, root, state_file, host):
+    def __init__(self, root, state_file, host, importer=None):
         self.root, self.state_file = root, state_file
         self.state = json.loads(state_file.read_text(encoding='utf-8')) if state_file.is_file() else {'games': []}
         self.host = tk.StringVar(value=str(host or self.state.get('host') or DEFAULT_HOST))
@@ -41,8 +46,13 @@ class Launcher:
         self.bridge_generation = 0
         self.previous_pad = 0
         self.process = None
+        self.reading = False
         self.inbox = queue.Queue()
         self.fields = {key: tk.StringVar() for key, _, _ in FIELDS}
+        self.console = {key: tk.StringVar(value=self.state.get('console', {}).get(key, ''))
+                        for key, _, _ in CONSOLE_FIELDS}
+        if importer:
+            self.console['importer'].set(str(importer.resolve()))
         self.language = tk.StringVar(value=LANGUAGES[0])
         self.mode = tk.StringVar(value='handheld')
         self.version = tk.StringVar(value='0')
@@ -50,7 +60,7 @@ class Launcher:
         self.realtime_versions = set()
         self.title = tk.StringVar(value='Game library')
         self.source = tk.StringVar()
-        self.status = tk.StringVar(value='Add a game dump folder or NUP package.')
+        self.status = tk.StringVar(value='Add a game file or dump folder.')
         self.create_window()
         self.refresh_library(0 if self.games else None)
         self.start_bridge()
@@ -83,7 +93,7 @@ class Launcher:
         header.pack(fill='x', pady=(0, 12))
         ttk.Label(header, text='Peanuts Native', style='Title.TLabel').pack(side='left')
         ttk.Button(header, text='Add dump folder', command=lambda: self.add(True)).pack(side='right', padx=(8, 0))
-        ttk.Button(header, text='Add NUP', command=lambda: self.add(False)).pack(side='right')
+        ttk.Button(header, text='Add game files', command=lambda: self.add(False)).pack(side='right')
         ttk.Label(shell, textvariable=self.status, wraplength=950).pack(side='bottom', anchor='w', pady=(10, 0))
 
         content = ttk.Frame(shell)
@@ -126,8 +136,12 @@ class Launcher:
         for row, (key, label, kind) in enumerate(FIELDS, start=3):
             self.path_row(game, row, label, self.fields[key], kind)
         self.path_row(preferences, 0, 'Windows ARM64 host', self.host, 'file', self.start_bridge)
+        for row, (key, label, filetypes) in enumerate(CONSOLE_FIELDS, 1):
+            self.path_row(preferences, row, label, self.console[key], 'file', filetypes=filetypes)
+        ttk.Button(preferences, text='Select firmware folder', command=self.pick_firmware_folder).grid(
+            row=4, column=1, sticky='w', pady=5)
         ttk.Label(preferences, text='Direction pad to navigate, A to select, B to return, L / R to switch tabs.',
-                  wraplength=360).grid(row=1, column=0, columnspan=3, sticky='w', pady=16)
+                  wraplength=360).grid(row=5, column=0, columnspan=3, sticky='w', pady=16)
         self.log = tk.Text(output, bg='#152128', fg='#edf6ee', insertbackground='white',
                            font=('Consolas', 10), state='disabled', wrap='word', height=10, takefocus=False)
         self.log.pack(fill='both', expand=True)
@@ -141,14 +155,15 @@ class Launcher:
         selector.grid(row=row, column=1, columnspan=2, sticky='ew', pady=5)
         return selector
 
-    def path_row(self, frame, row, label, variable, kind, changed=None):
+    def path_row(self, frame, row, label, variable, kind, changed=None, filetypes=None):
         ttk.Label(frame, text=label).grid(row=row, column=0, sticky='w', padx=(0, 12), pady=5)
         entry = ttk.Entry(frame, textvariable=variable)
         entry.grid(row=row, column=1, sticky='ew', pady=5)
 
         def browse():
             pick = filedialog.askdirectory if kind == 'folder' else filedialog.askopenfilename
-            selected = pick(parent=self.root, title=label)
+            options = {'filetypes': filetypes} if filetypes else {}
+            selected = pick(parent=self.root, title=label, **options)
             if selected:
                 variable.set(selected)
                 if changed:
@@ -156,33 +171,66 @@ class Launcher:
 
         ttk.Button(frame, text='Browse', command=browse).grid(row=row, column=2, padx=(8, 0))
 
+    def pick_firmware_folder(self):
+        folder = filedialog.askdirectory(parent=self.root, title='Select a firmware folder')
+        if folder:
+            self.console['firmware'].set(folder)
+
+    def console_settings(self):
+        return {key: value.get().strip() for key, value in self.console.items()}
+
     def add(self, folder):
+        if self.reading or self.process is not None:
+            return
         if folder:
             selected = filedialog.askdirectory(parent=self.root, title='Select a game dump folder')
+            paths = [Path(selected).resolve()] if selected else []
         else:
-            selected = filedialog.askopenfilename(parent=self.root, title='Select a NUP package',
-                                                  filetypes=(('NUP package', '*.nup'),))
-        if not selected:
+            selected = filedialog.askopenfilenames(
+                parent=self.root, title='Select a game and any update or add-on files',
+                filetypes=(('Game files', ('*.xci', '*.nsp', '*.nsz', '*.xcz', '*.nup')),
+                           ('Switch archives', ('*.xci', '*.nsp', '*.nsz', '*.xcz')), ('NUP package', '*.nup')))
+            paths = list(dict.fromkeys(Path(path).resolve() for path in selected))
+        if not paths:
             return
-        path = Path(selected).resolve()
+        archives = not folder and not any(path.suffix.lower() == '.nup' for path in paths)
+        if not archives and len(paths) != 1:
+            self.fail('Select one NUP package, or select the Switch archives for one game.')
+            return
+        console, host = self.console_settings(), self.host.get().strip()
+        if archives and not console['keys']:
+            self.tabs.select(1)
+            self.fail('Select your console keys file in Settings, then add the game files.')
+            return
+        self.reading = True
+        self.buttons()
         self.status.set('Reading game metadata…')
 
         def read():
             try:
-                self.inbox.put(('add', path, library.inspect(path)))
+                info = library.inspect_archives(paths, console, host) if archives else library.inspect(paths[0])
+                self.inbox.put(('add', paths[0], info, paths if archives else ()))
             except (ValueError, OSError, library.pack_dump.Error) as error:
-                self.inbox.put(('error', str(error)))
+                self.inbox.put(('add-error', str(error)))
 
         threading.Thread(target=read, daemon=True).start()
 
-    def add_game(self, path, info):
+    def add_game(self, path, info, archives=()):
         self.capture()
+        selected = [str(archive) for archive in archives]
         for index, game in enumerate(self.games):
-            if Path(game['source']) == path:
+            if (selected and set(game.get('archives', ())) == set(selected)
+                    or not selected and Path(game['source']) == path):
+                version, mode = game.get('version', 0), game.get('mode', info['mode'])
+                game.update(info, version=version if version in info['versions'] else max(info['versions']), mode=mode)
                 self.refresh_library(index)
+                self.persist()
                 return
         work = library.default_work(path, info['id'])
-        self.games.append({**info, 'source': str(path), 'work': str(work), 'version': max(info['versions'])})
+        entry = {**info, 'source': str(path), 'work': str(work), 'version': max(info['versions'])}
+        if selected:
+            entry['archives'] = selected
+        self.games.append(entry)
         self.refresh_library(len(self.games) - 1)
         self.status.set(f'{info["name"]} · {info["dlc_count"]} included add-ons')
         self.persist()
@@ -239,11 +287,12 @@ class Launcher:
     def persist(self):
         self.capture()
         self.state['host'] = self.host.get().strip()
+        self.state['console'] = self.console_settings()
         library.save_json(self.state_file, self.state)
 
     def buttons(self):
         for button in (self.prepare, self.play):
-            button.configure(state='normal' if self.index is not None and self.process is None else 'disabled')
+            button.configure(state='normal' if self.index is not None and self.process is None and not self.reading else 'disabled')
 
     def write_log(self, line):
         self.log.configure(state='normal')
@@ -252,7 +301,7 @@ class Launcher:
         self.log.configure(state='disabled')
 
     def action(self, command):
-        if self.index is None or self.process is not None:
+        if self.index is None or self.process is not None or self.reading:
             return
         self.capture()
         game = dict(self.games[self.index])
@@ -260,25 +309,26 @@ class Launcher:
         host = Path(self.host.get()).resolve()
         try:
             self.persist()
-            if command == 'launch':
-                args, env = library.launch_spec(game, work, host)
-            else:
-                request = work / 'launcher-settings.json'
-                library.save_json(request, game)
-                args = [sys.executable, '-X', 'utf8', '-u', str(REPO / 'dm/tools/windows_library.py'), 'prepare', str(request), str(work)]
-                env = dict(os.environ, DM_GAME=game['id'])
-            self.process = subprocess.Popen(args, cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            request = json.dumps({'game': game, 'console': self.console_settings()})
+            args = [sys.executable, '-X', 'utf8', '-u', str(REPO / 'dm/tools/windows_library.py'),
+                    command, '-', str(work), '--host', str(host)]
+            self.process = subprocess.Popen(args, cwd=REPO, stdin=subprocess.PIPE,
+                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                             text=True, encoding='utf-8', errors='replace',
-                                            creationflags=subprocess.CREATE_NO_WINDOW if command == 'prepare' else 0)
+                                            creationflags=subprocess.CREATE_NO_WINDOW)
         except (OSError, ValueError, KeyError) as error:
             self.fail(str(error))
             return
         self.buttons()
-        self.status.set(f'{"Preparing" if command == "prepare" else "Playing"} {game["name"]}…')
-        if command == 'prepare':
-            self.tabs.select(2)
+        self.status.set(f'{"Preparing" if command == "prepare" else "Checking game data and shaders for"} {game["name"]}…')
+        self.tabs.select(2)
 
         def read(process):
+            try:
+                with process.stdin:
+                    process.stdin.write(request)
+            except BrokenPipeError:
+                pass
             for line in process.stdout:
                 self.inbox.put(('log', line))
             process.stdout.close()
@@ -369,11 +419,16 @@ class Launcher:
             except queue.Empty:
                 break
             if kind == 'add':
+                self.reading = False
                 self.add_game(*data)
-            elif kind == 'error':
+            elif kind == 'add-error':
+                self.reading = False
                 self.fail(data[0])
+                self.buttons()
             elif kind == 'log':
                 self.write_log(data[0])
+                if data[0].strip() == 'Starting game':
+                    self.status.set('Playing game…')
             elif kind == 'pad' and data[0] == self.bridge_generation:
                 self.navigate(data[1])
             elif kind == 'done':
@@ -387,7 +442,7 @@ class Launcher:
         self.root.after(25, self.events)
 
     def close(self):
-        if self.process is not None:
+        if self.process is not None or self.reading:
             self.status.set('Wait for preparation or close the game before closing the library.')
             return
         self.persist()
@@ -400,12 +455,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--library', type=Path, default=Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'PeanutsNative/library.json')
     parser.add_argument('--host', type=Path)
+    parser.add_argument('--importer', type=Path)
     args = parser.parse_args()
     if os.name != 'nt':
         parser.exit(1, 'The Windows launcher runs on Windows.\n')
     root = tk.Tk()
     try:
-        Launcher(root, args.library, args.host)
+        Launcher(root, args.library, args.host, args.importer)
     except (ValueError, OSError) as error:
         messagebox.showerror('Peanuts Native', str(error), parent=root)
         root.destroy()
