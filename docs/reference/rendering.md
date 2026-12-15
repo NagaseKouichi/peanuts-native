@@ -373,6 +373,13 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each ent
 - **Fix:** keep the decoded NVN state per queue and configure the D3D12 draw from it, including the DXIL program, vertex streams, uniforms, and texture and sampler bindings. `--self-test` checks rendered pixels when setup and draw use separate command lists. The translated path currently supports a single RGBA8 color attachment and triangle draws.
 - **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md).
 
+### Windows gameplay pauses while D3D12 creates pipelines
+
+- **Symptom:** the game can hold its last image while a new graphics or compute pipeline is being created.
+- **Cause:** the offline DXIL library supplies shader bytecode. The D3D12 driver still creates a pipeline for the game's state, and a draw or dispatch can wait for that call to finish.
+- **Fix:** the Windows replay reports actual guest pipeline creation on both the replay and prewarm threads. The game window draws an input-transparent notice in an owned window, so it updates even if the game does not present. The window hides the notice shortly after the last pipeline finishes. In-memory reuse and native pipeline library loads leave it hidden.
+- **Found on:** [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md#found-on-this-game).
+
 ### An NVN image copy scales into the Windows swap chain
 
 - **Symptom:** `nvnCommandBufferCopyTextureToTexture` copies between rectangles of different sizes or between packed-float and sRGB formats. It can also request mirrored axes.

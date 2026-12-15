@@ -58,6 +58,19 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
+using PipelineNotice = decltype(GuestAccess::pipeline_creation);
+
+template<class Create>
+HRESULT create_notified_pipeline(PipelineNotice notice, Create create)
+{
+    struct Activity {
+        PipelineNotice notify;
+        ~Activity() { if (notify) notify(false); }
+    } activity{notice};
+    if (notice) notice(true);
+    return create();
+}
+
 struct DrawBreadcrumb {
     std::string_view vertex, fragment;
     int primitive, count, index_type;
@@ -807,6 +820,8 @@ public:
 
     explicit operator bool() const { return bool(library_); }
 
+    void set_pipeline_notice(PipelineNotice notice) { notice_ = notice; }
+
     ~GraphicsPipelineCache()
     {
         if (worker_.joinable()) {
@@ -969,6 +984,7 @@ public:
         ComPtr<ID3D12PipelineState> pipeline;
         std::vector<std::byte> code;
         std::once_flag once;
+        PipelineNotice notice = nullptr;
         bool background = false;
         bool rebuilt = false, consumed = false;
 
@@ -996,9 +1012,13 @@ public:
                 // ahead of demand. A draw claiming the job uses the normal miss path.
                 if (compute.pRootSignature) {
                     if (FAILED(library->LoadComputePipeline(name, &compute, IID_PPV_ARGS(&pipeline))) && worker_device)
-                        rebuilt = SUCCEEDED(worker_device->CreateComputePipelineState(&compute, IID_PPV_ARGS(&pipeline)));
+                        rebuilt = SUCCEEDED(create_notified_pipeline(notice, [&] {
+                            return worker_device->CreateComputePipelineState(&compute, IID_PPV_ARGS(&pipeline));
+                        }));
                 } else if (FAILED(library->LoadGraphicsPipeline(name, &desc, IID_PPV_ARGS(&pipeline))) && worker_device) {
-                    rebuilt = SUCCEEDED(worker_device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pipeline)));
+                    rebuilt = SUCCEEDED(create_notified_pipeline(notice, [&] {
+                        return worker_device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pipeline));
+                    }));
                 }
                 background = worker_device && pipeline;
                 std::vector<std::byte>().swap(code);
@@ -1091,6 +1111,7 @@ public:
 
     void enqueue(const std::shared_ptr<Job> &job)
     {
+        job->notice = notice_;
         if (!worker_.joinable()) worker_ = std::thread([this] { run(); });
         jobs_.emplace(job->signature, job);
         bool backlog = false;
@@ -1265,6 +1286,8 @@ public:
     }
 
 private:
+    PipelineNotice notice_ = nullptr;
+
     bool save(unsigned hits, unsigned misses, unsigned stores) noexcept
     {
         try {
@@ -1794,6 +1817,7 @@ public:
     void set_guest_access(GuestAccess access)
     {
         guest_access_ = access;
+        if (pipeline_library_) pipeline_library_->set_pipeline_notice(access.pipeline_creation);
         // A title can register hundreds of programs before the first present.
         // Give the first draws a head start before speculative work fills the
         // queue. Keep the regular one-recipe cadence after this initial batch.
@@ -5998,7 +6022,9 @@ void Replay::Device::dispatch_guest(const p_dispatch &command, GuestProgram &pro
         const auto names = GraphicsPipelineCache::compute_name(shader);
         const bool hit = pipeline_library_ &&
             pipeline_library_->load(signature, {}, names, desc, program.compute_pipeline);
-        const auto status = hit ? S_OK : device_->CreateComputePipelineState(&desc, IID_PPV_ARGS(&program.compute_pipeline));
+        const auto status = hit ? S_OK : create_notified_pipeline(guest_access_.pipeline_creation, [&] {
+            return device_->CreateComputePipelineState(&desc, IID_PPV_ARGS(&program.compute_pipeline));
+        });
         if (SUCCEEDED(status) && pipeline_library_) {
             if (!hit) pipeline_library_->store(signature, program.compute_pipeline.Get());
             pipeline_library_->remember(signature, {}, names);
@@ -6580,7 +6606,9 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
                 std::printf("[timing] Frame %llu queued %u upcoming pipelines\n",
                             static_cast<unsigned long long>(presented_frames_ + 1), scan->queued);
         }
-        const auto status = in_library ? S_OK : device_->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&native));
+        const auto status = in_library ? S_OK : create_notified_pipeline(guest_access_.pipeline_creation, [&] {
+            return device_->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&native));
+        });
         if (!in_library && SUCCEEDED(status) && pipeline_library_) pipeline_library_->store(signature, native.Get());
         const auto elapsed = timing_.now() - started;
         if (in_library) {

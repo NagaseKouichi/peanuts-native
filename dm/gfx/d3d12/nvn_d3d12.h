@@ -41,6 +41,8 @@ struct GuestAccess {
     // A zero ticket establishes a baseline and can never report a clean range.
     bool (*linear_unchanged)(uint64_t address, uint64_t size, uint64_t &ticket) = nullptr;
     GraphicsShader (*history_shader)(std::string_view key, std::string_view stage) = nullptr;
+    // Called around a native pipeline build, including on prewarm threads.
+    void (*pipeline_creation)(bool active) noexcept = nullptr;
 };
 
 // Synchronous replay of one bounded, linear NVN command stream. During this

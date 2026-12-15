@@ -31,7 +31,6 @@ extern "C" {
 
 namespace {
 
-std::unique_ptr<nvn_d3d12::Replay> renderer;
 // Resource registration can repeatedly reacquire an SRW lock ahead of a
 // waiting submitter. Hand off directly to the oldest waiter on contention.
 class GraphicsMutex {
@@ -104,17 +103,6 @@ public:
     }
 };
 GraphicsMutex graphics_lock;
-void drain_graphics() noexcept
-{
-    if (!renderer) return;
-    try {
-        renderer->drain();
-    } catch (const std::exception &error) {
-        std::fprintf(stderr, "[RED] Cannot complete NVN submission: %s\n", error.what());
-        std::_Exit(42);
-    }
-}
-
 struct GraphicsGuard {
     explicit GraphicsGuard(const char *site) noexcept { graphics_lock.lock(site); }
     GraphicsGuard(const GraphicsGuard &) = delete;
@@ -176,6 +164,21 @@ public:
 
     HWND handle() const noexcept { return window_.load(); }
 
+    void pipeline_creation(bool active) noexcept
+    {
+        if (active) {
+            pipelines_.fetch_add(1);
+        } else {
+            notice_until_.store(GetTickCount64() + 600);
+            pipelines_.fetch_sub(1);
+        }
+        // The render thread can be inside a driver call without presenting.
+        // Coalesce wakeups and let the window thread own all overlay work.
+        const auto window = handle();
+        if (window && !notice_posted_.exchange(true) && !PostMessageW(window, pipeline_message, 0, 0))
+            notice_posted_.store(false);
+    }
+
     HWND open(int width, int height)
     {
         if (worker_) return window_.load();
@@ -199,6 +202,69 @@ public:
 
 private:
     struct Startup { GameWindow *owner; int width, height; HANDLE ready; };
+    static constexpr UINT pipeline_message = WM_APP + 1;
+    static constexpr UINT_PTR pipeline_timer = 1;
+    static constexpr auto notice_class = L"PeanutsNativePipelineNotice";
+    static constexpr auto notice_text = L"Creating graphics pipelines\u2026";
+
+    static LRESULT CALLBACK paint_notice(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
+    {
+        if (message == WM_NCHITTEST) return HTTRANSPARENT;
+        if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+        if (message != WM_PAINT) return DefWindowProcW(window, message, wparam, lparam);
+        PAINTSTRUCT paint{};
+        const auto dc = BeginPaint(window, &paint);
+        RECT bounds{};
+        GetClientRect(window, &bounds);
+        FillRect(dc, &bounds, reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(255, 255, 255));
+        const auto font = CreateFontW(-MulDiv(14, GetDpiForWindow(window), 96), 0, 0, 0, FW_NORMAL,
+                                      FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                      CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        const auto previous = font ? SelectObject(dc, font) : nullptr;
+        DrawTextW(dc, notice_text, -1, &bounds, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        if (previous) SelectObject(dc, previous);
+        if (font) DeleteObject(font);
+        EndPaint(window, &paint);
+        return 0;
+    }
+
+    void update_notice(HWND owner)
+    {
+        const bool pending = pipelines_.load() || GetTickCount64() < notice_until_.load();
+        if (pending) SetTimer(owner, pipeline_timer, 80, nullptr);
+        else KillTimer(owner, pipeline_timer);
+
+        RECT client{};
+        if (!pending || GetForegroundWindow() != owner || IsIconic(owner) ||
+            !GetClientRect(owner, &client) || client.right <= 0 || client.bottom <= 0) {
+            if (notice_ && IsWindowVisible(notice_)) ShowWindow(notice_, SW_HIDE);
+            return;
+        }
+        const auto instance = GetModuleHandleW(nullptr);
+        if (!notice_) {
+            WNDCLASSW descriptor{};
+            descriptor.lpfnWndProc = paint_notice;
+            descriptor.hInstance = instance;
+            descriptor.lpszClassName = notice_class;
+            if (!RegisterClassW(&descriptor) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return;
+            notice_ = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT,
+                                     notice_class, notice_text, WS_POPUP, 0, 0, 0, 0,
+                                     owner, nullptr, instance, nullptr);
+            if (!notice_) return;
+            SetLayeredWindowAttributes(notice_, 0, 235, LWA_ALPHA);
+        }
+        const auto dpi = GetDpiForWindow(owner);
+        const auto margin = MulDiv(16, dpi, 96);
+        const auto width = std::min(MulDiv(242, dpi, 96), int(client.right));
+        const auto height = MulDiv(32, dpi, 96);
+        POINT position{(client.right - width) / 2, margin};
+        ClientToScreen(owner, &position);
+        const DWORD flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
+        SetWindowPos(notice_, HWND_TOP, position.x, position.y, width, height,
+                     flags | (IsWindowVisible(notice_) ? SWP_NOZORDER : 0));
+    }
 
     static DWORD WINAPI run(void *context)
     {
@@ -217,13 +283,14 @@ private:
         if (registered && AdjustWindowRect(&bounds, style, FALSE)) {
             handle = CreateWindowExW(0, class_name, L"Peanuts Native", style, CW_USEDEFAULT,
                                      CW_USEDEFAULT, bounds.right - bounds.left, bounds.bottom - bounds.top,
-                                     nullptr, nullptr, instance, nullptr);
+                                     nullptr, nullptr, instance, owner);
         }
         owner->window_.store(handle);
         SetEvent(ready);
         if (!handle) return 0;
         windows_raw_gamepads_register(handle);
         ShowWindow(handle, SW_SHOWNORMAL);
+        owner->update_notice(handle);
         MSG message{};
         while (GetMessageW(&message, nullptr, 0, 0) > 0) {
             TranslateMessage(&message);
@@ -231,11 +298,28 @@ private:
         }
         if (IsWindow(handle)) DestroyWindow(handle);
         owner->window_.store(nullptr);
+        owner->notice_posted_.store(false);
         return 0;
     }
 
     static LRESULT CALLBACK dispatch(HWND handle, UINT message, WPARAM wparam, LPARAM lparam)
     {
+        if (message == WM_NCCREATE) {
+            const auto *create = reinterpret_cast<const CREATESTRUCTW *>(lparam);
+            SetWindowLongPtrW(handle, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(create->lpCreateParams));
+        }
+        const auto owner = reinterpret_cast<GameWindow *>(GetWindowLongPtrW(handle, GWLP_USERDATA));
+        if (owner && message == pipeline_message) {
+            owner->notice_posted_.store(false);
+            owner->update_notice(handle);
+            return 0;
+        }
+        if (owner && message == WM_TIMER && wparam == pipeline_timer) {
+            owner->update_notice(handle);
+            return 0;
+        }
+        if (owner && (message == WM_WINDOWPOSCHANGED || message == WM_ACTIVATE || message == WM_DPICHANGED))
+            owner->update_notice(handle);
         if (message == WM_KEYDOWN || message == WM_KEYUP)
             windows_hid_key(static_cast<unsigned>(wparam), message == WM_KEYDOWN);
         if (message == WM_INPUT) windows_raw_gamepads_input(reinterpret_cast<HRAWINPUT>(lparam));
@@ -251,6 +335,7 @@ private:
             return 0;
         }
         if (message == WM_DESTROY) {
+            if (owner) owner->notice_ = nullptr; // Win32 destroys the owned popup with this window.
             windows_raw_gamepads_register(nullptr);
             PostQuitMessage(0);
             return 0;
@@ -259,6 +344,10 @@ private:
     }
 
     std::atomic<HWND> window_ = nullptr;
+    std::atomic<unsigned> pipelines_ = 0;
+    std::atomic<uint64_t> notice_until_ = 0;
+    std::atomic<bool> notice_posted_ = false;
+    HWND notice_ = nullptr;
     HANDLE worker_ = nullptr;
 };
 
@@ -268,6 +357,20 @@ struct DisplayLayer {
     nvn_d3d12::PresentCrop crop{};
     GameWindow window;
 } display_layer;
+// The renderer joins its pipeline workers before the window's state is destroyed.
+std::unique_ptr<nvn_d3d12::Replay> renderer;
+
+void drain_graphics() noexcept
+{
+    if (!renderer) return;
+    try {
+        renderer->drain();
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "[RED] Cannot complete NVN submission: %s\n", error.what());
+        std::_Exit(42);
+    }
+}
+
 constexpr uint32_t invalid_display = (1u << 9) | 114u;
 
 void initialize_display() {}
@@ -402,7 +505,7 @@ void initialize_graphics(void *, uint64_t size) noexcept
                 const auto &shader = shader_cache.load_key(std::string(key));
                 if (shader.stage != stage) throw std::runtime_error("Unexpected pipeline history shader stage");
                 return translated_shader(shader, false);
-            }});
+            }, [](bool active) noexcept { display_layer.window.pipeline_creation(active); }});
         std::printf("[nvn] Windows D3D12 device ready for guest graphics (%llu-byte guest pool)\n",
                     static_cast<unsigned long long>(size));
         std::fflush(stdout);

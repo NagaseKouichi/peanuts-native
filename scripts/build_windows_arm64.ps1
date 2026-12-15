@@ -124,7 +124,7 @@ $movieCompiled = $movieSources | ForEach-Object {
 Copy-Item -LiteralPath (Join-Path $vpx 'LICENSE') -Destination (Join-Path $output 'libvpx-LICENSE.txt')
 Copy-Item -LiteralPath (Join-Path $vpx 'PATENTS') -Destination (Join-Path $output 'libvpx-PATENTS.txt')
 Copy-Item -LiteralPath (Join-Path $repo 'dm/third_party/stb_vorbis/LICENSE') -Destination (Join-Path $output 'stb_vorbis-LICENSE.txt')
-& $compilerCommand.Source @flags @sources $layoutObject $swizzleObject @movieCompiled '-Wl,--disable-high-entropy-va' -ld3d12 -ldxgi -luser32 -lbcrypt -lwinpthread -lwinmm -o $exe
+& $compilerCommand.Source @flags @sources $layoutObject $swizzleObject @movieCompiled '-Wl,--disable-high-entropy-va' -ld3d12 -ldxgi -luser32 -lgdi32 -lbcrypt -lwinpthread -lwinmm -o $exe
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 Write-Output $exe
 if ($Run) {
