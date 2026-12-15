@@ -1,0 +1,9 @@
+# Fresh save through the title and the file select into the first course.
+save	new
+keys	f780:A,f840:A,f900:A,f960:A,f1020:A,f1140:A,f1900:LUp~f300
+secs	45
+reach	1600@40
+window	30	15
+shots	20,32,40
+android_save	new
+android_reach	1600@40
