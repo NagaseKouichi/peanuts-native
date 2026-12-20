@@ -105,6 +105,131 @@ def point_pixel_hlsl(source):
     return source[:match.start(1)] + '\n' + '\n'.join([declared, *other]) + '\n' + after
 
 
+def unit_point_size(source):
+    return re.findall(r'\bgl_PointSize\s*=\s*([^;]*);', source) == ['1.0f']
+
+
+def small_constant_bindings(source):
+    """Yield guest CBVs whose reads fit in one 256-byte D3D12 view."""
+    # Match the entire generated block. An additional member, whole-array
+    # use, dynamic subscript or unknown syntax must retain the full range.
+    block = re.compile(
+        r'^cbuffer ([vf]p_c(?:[3-9]|1[0-6])) : register\(b([1-9]\d*), space0\)\s*'
+        r'\{\s*float4 (\1_\d+_m0)\[4096\] : packoffset\(c0\);\s*\};', re.M)
+    for match in block.finditer(source):
+        name = match[3]
+        uses = list(re.finditer(r'\b' + name + r'\b', source))
+        if len(uses) < 2 or not match.start() <= uses[0].start() < match.end():
+            continue
+        if all(re.match(r'\[(?:[0-9]|1[0-5])u?\]', source[u.end():u.end() + 5]) for u in uses[1:]):
+            yield int(match[2])
+
+
+def small_constant_binding(source):
+    return next(small_constant_bindings(source), None)
+
+
+def projected_position_hlsl(source):
+    """Recognize a position-only SPIRV-Cross model, view and projection chain.
+
+    Return the first projection row in the second uniform buffer. Match
+    the actual scalar expressions, including the order of the MADs. Any
+    unrecognized statement, stage input or output disables the shortcut.
+    """
+    if 'precise float4 gl_Position : SV_Position;' not in source:
+        return None
+    allowed = {'#ifndef SPIRV_CROSS_CONSTANT_ID_0', '#define SPIRV_CROSS_CONSTANT_ID_0 false',
+               '#endif', '#define dm_gl_depth (peanutsClipDepth != 0)'}
+    if any('#' in line and line not in allowed for line in source.splitlines()):
+        return None
+    header, sep, body = source.partition('static float4 gl_Position;')
+    if not sep or '/*' in header or '\\' in header:
+        return None
+    buffers = re.findall(r'cbuffer \w+ : register\(b([12]), space0\)\s*\{\s*'
+                         r'float4 (\w+)\[4096\] : packoffset\(c0\);\s*\};', header)
+    if len(buffers) != 2 or set(dict(buffers)) != {'1', '2'}:
+        return None
+    model, view = (dict(buffers)[slot] for slot in ('1', '2'))
+    shape = re.fullmatch(
+        r'\s*static float gl_PointSize;\s*static float4 (_\d+);\s*'
+        r'struct SPIRV_Cross_Input\s*\{\s*float4 \1 : TEXCOORD0;\s*\};\s*'
+        r'struct SPIRV_Cross_Output\s*\{\s*precise float4 gl_Position : SV_Position;\s*\};\s*'
+        r'void vert_main\(\)\s*\{\s*gl_PointSize = 1\.0f;\s*'
+        r'gl_Position\.x = 0\.0f;\s*gl_Position\.y = 0\.0f;\s*'
+        r'gl_Position\.z = 0\.0f;\s*gl_Position\.w = 1\.0f;\s*([^{}]+?)\s*'
+        r'float4 (_\d+) = gl_Position;\s*'
+        r'\3\.z = dm_gl_depth \? mad\(\3\.z, 0\.5f, \3\.w \* 0\.5f\) : \3\.z;\s*'
+        r'gl_Position = \3;\s*\}\s*'
+        r'SPIRV_Cross_Output main\(SPIRV_Cross_Input stage_input\)\s*\{\s*'
+        r'\1 = stage_input\.\1;\s*vert_main\(\);\s*SPIRV_Cross_Output stage_output;\s*'
+        r'stage_output\.gl_Position = gl_Position;\s*return stage_output;\s*\}\s*', body)
+    if not shape:
+        return None
+
+    # Expand the expected expression tree. The generated code can compute
+    # independent rows in any order and inline the first multiplication.
+    names = {}
+    def row(buffer, index, xyz):
+        base = f'{buffer}[{index}]'
+        value = f'{xyz[0]} * {base}.x'
+        for term, axis in zip(xyz[1:], 'yz'):
+            value = f'mad({term}, {base}.{axis}, {value})'
+        return f'{value} + {base}.w'
+
+    inputs = [f'{shape[1]}.{axis}' for axis in 'xyz']
+    world = [row(model, i, inputs) for i in range(3)]
+    eye = [row(view, i, world) for i in range(3)]
+    scalar = rf'(?:{shape[1]}\.[xyz]|_\d+)'
+    uniform = rf'(?:{model}|{view})\[\d{{1,4}}\]'
+    product = rf'{scalar} \* {uniform}\.x'
+    operation = re.compile(rf'(?:_\d+|{product}|_\d+ \+ {uniform}\.w|'
+                           rf'mad\({scalar}, {uniform}\.[yz], (?:_\d+|{product})\))')
+    for line in shape[2].splitlines():
+        assignment = re.fullmatch(r'(?:float (_\d+)|(gl_Position\.[xyzw])) = (.+);', line.strip())
+        if not assignment or not operation.fullmatch(assignment[3]):
+            return None
+        key = assignment[1] or assignment[2]
+        if key in names or key == shape[1]:
+            return None
+        values = re.findall(r'\b_\d+\b', assignment[3])
+        if sum(len(names.get(v, v)) for v in values) + len(assignment[3]) > 8192:
+            return None
+        names[key] = re.sub(r'\b_\d+\b', lambda m: names.get(m[0], m[0]), assignment[3])
+    last = re.search(r'\[(\d{1,4})\]\.w$', names.get('gl_Position.x', ''))
+    if not last or not 3 <= int(last[1]) <= 4092:
+        return None
+    start = int(last[1])
+    if all(names.get(f'gl_Position.{axis}') == row(view, start + i, eye)
+           for i, axis in enumerate('xyzw')):
+        return start
+    return None
+
+
+def dimensions_only_hlsl(source):
+    """Prove all texture references in SPIRV-Cross output only query dimensions."""
+    helper = """uint2 spvTextureSize(Texture2D<float4> Tex, uint Level, out uint Param)
+{
+    uint2 ret;
+    Tex.GetDimensions(Level, ret.x, ret.y, Param);
+    return ret;
+}"""
+    directives = {'#ifndef SPIRV_CROSS_CONSTANT_ID_0', '#define SPIRV_CROSS_CONSTANT_ID_0 false',
+                  '#endif', '#define dm_gl_depth (peanutsClipDepth != 0)'}
+    if source.count(helper) != 1 or any('#' in line and line not in directives for line in source.splitlines()):
+        return False
+    body = source.replace(helper, '')
+    declaration = re.compile(r'^Texture2D<float4> (\w+) : register\(t\d+, space0\);$', re.M)
+    names = declaration.findall(body)
+    body = declaration.sub('', body)
+    if not names or 'Texture' in body.replace('spvTextureSize', ''):
+        return False
+    for name in names:
+        uses = len(re.findall(r'\b' + name + r'\b', body))
+        if not uses or uses != len(re.findall(r'\bspvTextureSize\(' + name + ',', body)):
+            return False
+    return True
+
+
 def point_vertex_hlsl(source):
     match, fields = signature(source, 'Output')
     if not match or not re.search(r'\bgl_PointSize\s*=', source):
@@ -153,6 +278,21 @@ def runtime_depth_hlsl(source):
 
 
 def integer_mask_hlsl(source):
+    # DXC lowers a signed boolean mask to sitofp i1, which can lose the
+    # sign on D3D12. Convert the predicate to 0/1 and negate explicitly,
+    # including when the shader stores the mask in a temporary.
+    face_mask = 'float(asint(asfloat(gl_FrontFacing ? (-1) : 0)))'
+    # The sign test maps true to +1 and false to -1 before comparison.
+    source = source.replace(f'asint(mad({face_mask}, -2.0f, -1.0f)) > 0', 'gl_FrontFacing')
+    source = re.sub(r'\bfloat\(asint\(asfloat\((\w+) \? \(-1\) : 0\)\)\)',
+                    r'(-float(\1))', source)
+    # SPIRV-Cross can share a bitcast mask between a numeric conversion
+    # and integer bit operations. Only substitute single-definition locals
+    # and leave all uses of the original bits intact.
+    if 'asfloat(gl_FrontFacing ? (-1) : 0)' in source:
+        for name in re.findall(r'\bfloat (_\d+) = asfloat\(gl_FrontFacing \? \(-1\) : 0\);', source):
+            if len(re.findall(rf'\b{name}\s*[-+*/%&|^]?=(?!=)', source)) == 1:
+                source = re.sub(rf'\bfloat\(asint\({name}\)\)', '(-float(gl_FrontFacing))', source)
     # SPIRV-Cross emits the signed 32-bit mask of a comparison as -1 or 0.
     # DXC can evaluate this literal ternary as int64 inside abs and promote
     # the surrounding arithmetic, requiring native int64 on the adapter.
@@ -313,6 +453,138 @@ def compile_program(dxc, profile, model, target, code):
         early.unlink()
 
 
+def gather_extents_hlsl(source, extents):
+    """Fold mip-zero Texture2D size queries for a guarded DXIL variant."""
+    sizes = {}
+    for item in extents.split(','):
+        if not re.fullmatch(r'[0-9]{1,5}x[1-9][0-9]{0,4}x[1-9][0-9]{0,4}', item):
+            raise ValueError('invalid gather extent')
+        slot, width, height = map(int, item.split('x'))
+        if slot in sizes or max(width, height) > 16384:
+            raise ValueError('invalid gather extent or duplicate register')
+        sizes[slot] = (width, height)
+    textures = {name: int(reg) for name, reg in re.findall(
+        r'^Texture2D<float4> (\w+) : register\(t(\d+), space0\);$', source, re.M)}
+    used = set()
+
+    def dimension(match):
+        slot = textures.get(match[1])
+        if slot not in sizes:
+            return match[0]
+        used.add(slot)
+        return f"{sizes[slot][match[2] == 'y']}.0f"
+
+    folded = re.sub(r'float\(int2\(spvTextureSize\((\w+), uint\(0\), _\d+_dummy_parameter\)\)\.([xy])\)',
+                    dimension, source)
+    return folded if used == sizes.keys() else None
+
+
+def affine_instances_hlsl(source, digest):
+    """Pack the certified first three b1 rows of each object in instance order."""
+    if hashlib.sha256(source.encode('utf-8')).hexdigest() != digest:
+        return None
+    signature = 'main(SPIRV_Cross_Input stage_input)'
+    if (source.count(signature) != 1 or source.count('void vert_main()') != 1
+            or source.count('    vert_main();') != 1 or 'SV_InstanceID' in source
+            or 'cbuffer vp_c7 : register(b1, space0)' not in source
+            or 'float4 vp_c7_1_m0[4096] : packoffset(c0);' not in source):
+        return None
+    indices = re.findall(r'vp_c7_1_m0\[([012])\]', source)
+    if set(indices) != set('012') or source.count('vp_c7_1_m0') != len(indices) + 1:
+        return None
+    source = source.replace('void vert_main()', 'void vert_main(uint inst)')
+    source = source.replace(signature, 'main(SPIRV_Cross_Input stage_input, uint inst : SV_InstanceID)')
+    source = source.replace('    vert_main();', '    vert_main(inst);')
+    return re.sub(r'vp_c7_1_m0\[([012])\]', r'vp_c7_1_m0[inst*3+\1]', source)
+
+
+def integer_filter_hlsl(source, spec):
+    """Specialize a verified twelve-tap filter at exact texel coordinates."""
+    digest, coords, horizontal, vertical, zero = spec
+    if hashlib.sha256(source.encode('utf-8')).hexdigest() != digest:
+        return source
+    if not all(re.fullmatch(r'\d+,\d+', item) for item in (coords, horizontal, vertical)):
+        return source
+    if not re.fullmatch(r'\d+(,\d+)*', zero):
+        return source
+    loads = list(re.finditer(r'^    float3 (_\d+) = \w+\.Load\(.+\.xyz;$', source, re.M))
+    end = re.search(r'^    _\d+\.w = 1\.0f;', source, re.M)
+    if len(loads) != 12 or not end or end.start() < loads[-1].end():
+        return source
+    start, stop = loads[0].start(), end.start()
+    original = source[start:stop]
+    fast = original
+    # The first five loads form a cross. At integer coordinates the other
+    # three neighborhoods have zero weight for finite input colors.
+    for load in loads[5:]:
+        fast = fast.replace(load[0], f'    float3 {load[1]} = 0.0f.xxx;')
+    values = {var: '0.0f' for var in zero.split(',')}
+    # Keep the two fractional offsets as separate zero terms. Folding them
+    # both to literal zero lets DXC reassociate the normalization sum.
+    for pair in (horizontal, vertical):
+        dst, src = pair.split(',')
+        if f'    float _{src} = ' not in original:
+            return source
+        values[dst] = '_' + src
+    for var, value in values.items():
+        fast, count = re.subn(rf'^    float _{var} = .+?;$', f'    float _{var} = {value};', fast, flags=re.M)
+        if count != 1:
+            return source
+    x, y = coords.split(',')
+    branch = f'    [branch] if(_{x}==floor(_{x}) && _{y}==floor(_{y})){{\n'
+    return source[:start] + branch + fast + '    } else {\n' + original + '    }\n' + source[stop:]
+
+
+def integer_layers_hlsl(source):
+    """Simplify SPIRV-Cross array coordinates without changing the UV checks."""
+    # An unsigned field of up to 16 bits is exact in float and already
+    # inside the clamp. Exclude dynamic widths and out-of-range shifts.
+    field = (r'clamp\(uint\(max\(round\(float\((spvBitfieldUExtract\(asuint\(_\d+\.[xyzw]\), '
+             r'(\d{1,2})u, (\d{1,2})u\))\)\), 0\.0f\)\), 0u, 65535u\)')
+
+    def bounded(match):
+        offset, width = int(match[2]), int(match[3])
+        return match[1] if 1 <= width <= 16 and offset + width <= 32 else match[0]
+
+    source = re.sub(field, bounded, source)
+    # Converting an int to float cannot produce NaN. Require consecutive
+    # statements so the checked coordinate cannot change before sampling.
+    layer = (r'(float3 (_\d+) = float3\(_\d+\.x, _\d+\.y, float\(int\(_\d+\)\)\);\s+'
+             r'bool3 (_\d+) = isnan\(\2\);\s+'
+             r'float[1-4]? _\d+ = \w+\.Sample\(\w+, float3\('
+             r'\3\.x \? 0\.0f\.xxx\.x : \2\.x, \3\.y \? 0\.0f\.xxx\.y : \2\.y, )'
+             r'\3\.z \? 0\.0f\.xxx\.z : (\2\.z)(?=\)\))')
+    return re.sub(layer, r'\1\4', source)
+
+
+def feedback_tiles_hlsl(source, *, mark=True):
+    """Build matching early-depth MRT shaders with and without tile flags."""
+    entry = 'SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)'
+    if (source.count(entry) != 1 or source.count('    return stage_output;') != 1
+            or len(re.findall(r':\s*SV_Target\d+\b', source)) < 2
+            or re.search(r'\b(discard|clip|RW\w+|Interlocked\w+|earlydepthstencil)\b|'
+                         r'SV_(?!Target\d+\b)', source, re.I)):
+        return None
+    source = integer_layers_hlsl(source)
+    if not mark:
+        return source.replace(entry, '[earlydepthstencil]\n' + entry)
+    # Only lanes passing depth and stencil may update the flags. One wave
+    # can straddle tile edges. Emit every bit, once per wave, into the low
+    # half of a 64-bit D3D12 predicate. The host checks the target extent.
+    source = source.replace(entry, '''RWByteAddressBuffer damage : register(u0, space2);
+[earlydepthstencil]
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input, float4 pixel : SV_Position)''')
+    return source.replace('    return stage_output;', '''    uint2 tile = min(uint2(pixel.xy) / uint2(480, 270), 3u);
+    uint touched = WaveActiveBitOr(1u << (tile.y * 4u + tile.x));
+    if (WaveIsFirstLane()) {
+        while (touched) {
+            damage.InterlockedOr(firstbitlow(touched) * 8, 1u);
+            touched &= touched - 1;
+        }
+    }
+    return stage_output;''')
+
+
 def alpha_test_hlsl(source):
     declaration = 'static const uint dm_alpha_func = SPIRV_CROSS_CONSTANT_ID_1;'
     if declaration not in source:
@@ -324,6 +596,97 @@ def alpha_test_hlsl(source):
     # reads it from the padding after the reference in the same support buffer.
     return (source[:support.end()] + '\n    uint dm_alpha_func : packoffset(c0.y);' +
             source[support.end():]).replace(declaration, '', 1)
+
+
+def wave_counters_hlsl(source):
+    """Combine unobserved uint additions to uniform counters in wave shaders."""
+    if 'WaveActiveBallot(' not in source or '.InterlockedAdd(' not in source:
+        return source
+    # Only accept one UAV, used exclusively for additions. Even an unused
+    # return is insufficient if another instruction observes intermediate sums.
+    buffers = re.findall(r'^RWByteAddressBuffer (fp_s\d+) : register\(u\d+, space0\);$', source, re.M)
+    if len(buffers) != 1 or source.count('register(u') != 1:
+        return source
+    buf = buffers[0]
+    calls = list(re.finditer(
+        rf'^([ ]*)uint (_\d+);\n\1{buf}\.InterlockedAdd\(([^,\n]+), ([^,\n]+), \2\);$',
+        source, re.M))
+    if len(calls) + 1 != len(re.findall(rf'\b{buf}\b', source)):
+        return source
+    if any(len(re.findall(rf'\b{call[2]}\b', source)) != 2 for call in calls):
+        return source
+
+    # SPIRV-Cross computes these addresses from a constant-buffer field
+    # and literal byte offsets. Reject temporaries with any other uses.
+    bases = set()
+    for base, field in re.findall(
+            r'^\s*int (_\d+) = asint\((fp_c\d+_\d+_m\d+)\[\d+\]\.[xyzw]\) \+ \d+;$', source, re.M):
+        if not re.search(rf'\bfloat4 {field}\[\d+\] : packoffset\(', source):
+            continue
+        uses = rf'\b{base}\b'
+        if len(re.findall(uses, source)) == 1 + sum(len(re.findall(uses, c[3])) for c in calls):
+            bases.add(base)
+    for call in reversed(calls):
+        indent, result, address, value = call.groups()
+        if not re.fullmatch(r'_\d+', value) or not re.search(rf'\buint {value} = ', source):
+            continue
+        # Match the aligned byte address emitted for a reflected storage view.
+        offset = re.fullmatch(
+            r'int\(uint\(int\(uint\(\((_\d+) \+ \d+\) - \(asint\((fp_c\d+_\d+_m\d+)\[\d+\]\.[xyzw]\)'
+            r' & \(-\d+\)\)\) >> uint\(2\)\)\)\) \* 4 \+ 0', address)
+        if not offset or offset[1] not in bases or not re.search(
+                rf'\bfloat4 {offset[2]}\[\d+\] : packoffset\(', source):
+            continue
+        # Active lanes have already taken the same conditional branch.
+        # Unsigned addition wraps identically under either grouping.
+        replacement = (f'{indent}uint {result};\n{indent}uint sum{result} = WaveActiveSum({value});\n'
+                       f'{indent}if (WaveIsFirstLane()) {buf}.InterlockedAdd({address}, sum{result}, {result});')
+        source = source[:call.start()] + replacement + source[call.end():]
+    return source
+
+
+def wave_depth_max_hlsl(source):
+    """Reduce unsigned depth maxima for a four-word pixel tile."""
+    if '.InterlockedMax(' not in source or 'SV_Depth' not in source:
+        return source
+    # Only a single unobserved maximum may access the UAV. Never change a
+    # shader that can read back an intermediate value or use a second UAV.
+    buf = re.search(r'^RWByteAddressBuffer (fp_s\d+) : register\(u\d+, space0\);$', source, re.M)
+    if not buf or source.count('register(u') != 1 or len(re.findall(rf'\b{buf[1]}\b', source)) != 2:
+        return source
+    call = re.search(
+        rf'^    uint (_\d+);\n    {buf[1]}\.InterlockedMax\((int\([^\n;]+ \* 4 \+ 0), '
+        r'(uint\(max\(trunc\(_\d+ \* 16777215\.0f\), 0\.0f\)\)), \1\);$', source, re.M)
+    if not call or len(re.findall(rf'\b{call[1]}\b', source)) != 2:
+        return source
+    result, address, value = call.groups()
+    if 'spvBitfieldInsert(' not in address or 'gl_FragCoord.y' not in address:
+        return source
+    if re.search(r'\bdm_tile_\w+', source):
+        return source
+    # Reduce the first active lane's 16-byte block in one vector operation.
+    # Other blocks keep the original atomic. Zero is the unsigned maximum's
+    # identity, so missing components never touch a neighbouring word.
+    code = f"""    uint {result};
+    uint dm_tile_addr = {address};
+    uint dm_tile_value = {value};
+    uint dm_tile_base = WaveReadLaneFirst(dm_tile_addr & ~15u);
+    [branch] if ((dm_tile_addr & ~15u) == dm_tile_base) {{
+        uint dm_tile_word = (dm_tile_addr >> 2u) & 3u;
+        uint4 dm_tile_max = WaveActiveMax(uint4(
+            dm_tile_word == 0u ? dm_tile_value : 0u,
+            dm_tile_word == 1u ? dm_tile_value : 0u,
+            dm_tile_word == 2u ? dm_tile_value : 0u,
+            dm_tile_word == 3u ? dm_tile_value : 0u));
+        [branch] if (WaveIsFirstLane()) {{
+            [unroll] for (uint dm_tile_i = 0; dm_tile_i < 4; ++dm_tile_i)
+                if (dm_tile_max[dm_tile_i] != 0u)
+                    {buf[1]}.InterlockedMax((dm_tile_addr & ~12u) + dm_tile_i * 4u, dm_tile_max[dm_tile_i], {result});
+        }}
+    }} else {{
+        {buf[1]}.InterlockedMax(dm_tile_addr, dm_tile_value, {result});
+    }}"""
+    return source[:call.start()] + code + source[call.end():]
 
 
 def read_only_storage_hlsl(source):
@@ -344,7 +707,8 @@ def read_only_storage_hlsl(source):
 
 
 def compile_shader(source, work, staged, cross, dxc, model, triangle_pipelines, keep_hlsl=False,
-                   nvn_abi=False, read_only_storage_variants=False):
+                   nvn_abi=False, read_only_storage_variants=False, feedback_tiles=False, integer_filter=None,
+                   gather_extents=None, affine=None):
     shader_rows = []
     try:
         if not re.fullmatch(r'[a-zA-Z0-9_-]+', source.stem):
@@ -399,9 +763,57 @@ def compile_shader(source, work, staged, cross, dxc, model, triangle_pipelines, 
                     translated = physical_store_hlsl(translated)
                 if stage == 'vert':
                     translated = runtime_depth_hlsl(translated)
+                if stage == 'frag':
+                    translated = wave_counters_hlsl(translated)
+                    translated = wave_depth_max_hlsl(translated)
                 hlsl.write_text(translated, encoding='utf-8')
-            compile_dxil(target, hlsl, profile, 'ps-point' if point_spirv else profile)
+            manifest_stage = 'ps-point' if point_spirv else profile
+            if stage == 'vert' and nvn_abi and i == 0 and unit_point_size(translated):
+                manifest_stage = 'vs-unit'
+            base = hlsl
+            if stage == 'frag' and nvn_abi and integer_filter and not point_spirv:
+                filtered = integer_filter_hlsl(translated, integer_filter)
+                if filtered != translated:
+                    # Other variants and linked programs keep the original source.
+                    base = work / f'{target.stem}.integer-filter.hlsl'
+                    base.write_text(filtered, encoding='utf-8')
+            compile_dxil(target, base, profile, manifest_stage)
+            if base != hlsl:
+                base.unlink()
+            if stage == 'vert' and nvn_abi and i == 0 and dimensions_only_hlsl(translated):
+                shader_rows[-1] += '\tdimensions-only'
+            elif stage == 'vert' and nvn_abi and i == 0:
+                projection = projected_position_hlsl(translated)
+                if projection is not None:
+                    shader_rows[-1] += f'\tprojection-row={projection}'
+            if (manifest_stage == 'vs-unit' and translated.count('cbuffer vp_c') == 2
+                    and set(small_constant_bindings(translated)) == {1, 2}
+                    and not shader_rows[-1].endswith('\tdimensions-only')):
+                shader_rows[-1] += '\tcb-pair=1,2'
+            elif nvn_abi and i == 0 and stage in ('vert', 'frag') and shader_rows[-1].count('\t') == 3:
+                small = small_constant_binding(translated)
+                if small is not None:
+                    shader_rows[-1] += f'\tcb-page={small}'
             if stage == 'frag' and nvn_abi:
+                if gather_extents and not point_spirv:
+                    folded = gather_extents_hlsl(translated, gather_extents)
+                    if folded is not None:
+                        variant = work / f'{target.stem}.gather.hlsl'
+                        variant.write_text(folded, encoding='utf-8')
+                        compile_dxil(staged / f'{target.stem}.gather.dxil', variant, 'ps', 'ps')
+                        shader_rows[-1] += f'\tgather={gather_extents}'
+                        variant.unlink()
+                if feedback_tiles and not point_spirv:
+                    tiles = feedback_tiles_hlsl(translated)
+                    if tiles is not None:
+                        tile_source = work / f'{target.stem}.tiles.hlsl'
+                        tile_source.write_text(tiles, encoding='utf-8')
+                        compile_dxil(staged / f'{target.stem}.tiles.dxil', tile_source, 'ps', 'ps')
+                        tile_source.unlink()
+                        plain = work / f'{target.stem}.unmarked.hlsl'
+                        plain.write_text(feedback_tiles_hlsl(translated, mark=False), encoding='utf-8')
+                        compile_dxil(staged / f'{target.stem}.unmarked.dxil', plain, 'ps', 'ps')
+                        plain.unlink()
                 alpha = alpha_test_hlsl(translated)
                 if alpha is not None:
                     alpha_source = work / f'{target.stem}.alpha.hlsl'
@@ -418,6 +830,14 @@ def compile_shader(source, work, staged, cross, dxc, model, triangle_pipelines, 
                         compile_dxil(staged / f'{target.stem}{suffix}.dxil', pixel_source, 'ps', 'ps')
                         pixel_source.unlink()
             if stage == 'vert' and nvn_abi:
+                if affine:
+                    partner, *digests = affine
+                    instanced = affine_instances_hlsl(translated, digests[i])
+                    if instanced is not None and re.fullmatch('[0-9a-f]{16}', partner):
+                        variant = work / f'{target.stem}.affine.linked-{partner}.hlsl'
+                        variant.write_text(instanced, encoding='utf-8')
+                        compile_dxil(staged / f'{variant.stem}.dxil', variant, 'vs', 'vs')
+                        variant.unlink()
                 point = point_vertex_hlsl(hlsl.read_text(encoding='utf-8'))
                 if point:
                     vertex, geometry = point
@@ -537,7 +957,8 @@ def compile_linked_shaders(shader_pairs, work, staged, dxc, model):
 
 
 def translate(inputs, output, cross, dxc, model, triangle_pipelines, nvn_base_modules=False, shader_pairs=None,
-              read_only_storage_variants=False):
+              read_only_storage_variants=False, feedback_tiles=(), integer_filters=(), gather_extents=(),
+              affine_instances=()):
     inputs = inputs.resolve()
     output = output.resolve()
     shaders = sorted(path for path in inputs.glob('*.spv')
@@ -547,14 +968,19 @@ def translate(inputs, output, cross, dxc, model, triangle_pipelines, nvn_base_mo
     if output.exists():
         raise ValueError(f'the output directory already exists: {output}')
     output.parent.mkdir(parents=True, exist_ok=True)
-    rows = ['# file\tstage\tsource_sha256\tdxil_sha256']
+    rows = ['# file\tstage\tsource_sha256\tdxil_sha256\t[texture_usage]']
     with tempfile.TemporaryDirectory(prefix='.dxil-', dir=output.parent) as temp:
         work = Path(temp)
         staged = work / 'library'
         staged.mkdir()
+        filters = {key: spec for key, *spec in integer_filters}
+        gathers = dict(gather_extents)
+        affine = {key: spec for key, *spec in affine_instances}
         def compile_one(source):
             return compile_shader(source, work, staged, cross, dxc, model, triangle_pipelines,
-                                  bool(shader_pairs), nvn_base_modules, read_only_storage_variants)
+                                  bool(shader_pairs), nvn_base_modules, read_only_storage_variants,
+                                  source.stem in feedback_tiles, filters.get(source.stem), gathers.get(source.stem),
+                                  affine.get(source.stem))
 
         with ThreadPoolExecutor(min(8, len(shaders), os.cpu_count() or 1)) as pool:
             for count, shader_rows in enumerate(pool.map(compile_one, shaders), 1):
@@ -577,13 +1003,24 @@ def main():
     parser.add_argument('--triangle-pipelines', action='store_true', help='allow HLSL lowering of PointSize for triangle pipelines')
     parser.add_argument('--nvn-base-modules', action='store_true', help='translate the base modules of a loose NVN shader library')
     parser.add_argument('--shader-pairs', type=Path, help='profile TSV with observed vertex and pixel shader pairs')
+    parser.add_argument('--feedback-tiles', action='append', default=[], metavar='KEY',
+                        help='emit an optional pixel shader for 1920x1080 feedback tiles')
+    parser.add_argument('--gather-extents', action='append', nargs=2, default=[], metavar=('KEY', 'EXTENTS'),
+                        help='emit a guarded variant for a comma-separated list of register x width x height')
+    parser.add_argument('--affine-instances', action='append', nargs=4, default=[],
+                        metavar=('VS', 'PS', 'SHA256', 'LOWER_LEFT_SHA256'),
+                        help='emit optional instanced depth shaders for a certified pair')
+    parser.add_argument('--integer-filter', action='append', nargs=6, default=[],
+                        metavar=('KEY', 'SHA256', 'XY', 'HORIZONTAL', 'VERTICAL', 'ZERO'),
+                        help='specialize a verified twelve-tap filter at integer coordinates')
     parser.add_argument('--read-only-storage-variants', action='store_true',
                         help='emit optional pixel shaders that bind load-only NVN storage as SRVs')
     args = parser.parse_args()
     try:
         count = translate(args.spirv_dir, args.output_dir, args.spirv_cross, args.dxc,
                           args.shader_model, args.triangle_pipelines, args.nvn_base_modules, args.shader_pairs,
-                          args.read_only_storage_variants)
+                          args.read_only_storage_variants, args.feedback_tiles, args.integer_filter, args.gather_extents,
+                          args.affine_instances)
     except (ValueError, OSError) as error:
         sys.exit(f'[RED] {error}')
     print(f'Translated {count} SPIR-V modules to DXIL in {args.output_dir}')

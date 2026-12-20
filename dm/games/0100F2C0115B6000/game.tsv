@@ -45,6 +45,24 @@ fps_target	60
 fps_limit	60
 fps_limit_max	120
 fps_step_elapsed	1
+windows_d3d12_preset	v720896	pipelined
+windows_d3d12_preset	v720896	dense
+windows_d3d12_preset	v720896	native_view
+windows_resolution	v720896	docked	1080p	native
+windows_resolution	v720896	docked	720p	fixed:0.66666667
+windows_gather_extents	v720896	2337417158a6a0bb	258x1920x1080,259x960x540,260x960x540
+windows_affine_instances	v720896	7134697f0716c7e6	607bd409ec4ee6e4	6479a4a3f29faa08ed266cdbed79c838d31cb36e492fcfa1abc7e36a90b88cb7	6082fe5f580c52347c2f32ca6947dc0fcda44728310f8a14fa9bd060ed573b88
+windows_feedback_tiles	v720896	fcd1a8d9b3189c36
+windows_integer_filter	v720896	ac58fc18eda5f387	dce6accc53982b516d6a493767f48f91759a18064f23cb84ba55741c7e903cdd	849,856	1369,1185	1499,1174	1387,1524,1528,1541,1547,1619
+windows_feedback_triangle	v720896	78eb7b5216763992	0ac9a54938974396
+# Scene depth pass, display resolve, then multipliers of the normal scene resolution.
+windows_fsr3	v720896	docked
+windows_fsr3_scene	v720896	docked	78eb7b5216763992	0ac9a54938974396	31efeeb02137b831	ac58fc18eda5f387	0.8	0.70588235	0.6
+# The intermediate colour pass can also resolve directly to the display.
+windows_fsr3_direct	v720896	docked	ca510aa8a2e97ac1	22a61cb1ec732aef
+windows_feedback_triangle_xyz	v720896	68df1e7eb23b78c7	377f601611c40bdb
+windows_feedback_visibility	v720896	51fe12eb80dcf4c5	ef4cf269db6e5016
+windows_submit_draws	v720896	900	128	272	416	464	560	896
 
 # ---- Shader split (shader_split.py) ----
 shader_groups	/Shader/ApplicationPackage=layout /Shader/=shader /Effect/=effect /UI/=layout

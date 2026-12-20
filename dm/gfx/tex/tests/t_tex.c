@@ -21,7 +21,7 @@ static void dims(const nvn_texdesc *d, unsigned l, uint32_t *rb, uint32_t *rows,
 
 // ---------- A round trip: first write different random data into every level / layer, then decode them all and compare (overlap between levels or between layers, or out-of-bounds, all fail) ----------
 static void roundtrip(const char *tag, int target, int fmt, uint32_t w, uint32_t h, uint32_t depth, uint32_t levels) {
-    nvn_texdesc d = {target, fmt, 0, 0, w, h, depth, levels, 0};
+    nvn_texdesc d = {target, fmt, 0, 0, w, h, depth, levels, 0, 0};
     nvn_texlayout L; nvn_tex_layout(&d, &L);
     size_t guard = 4096; uint8_t *st = malloc(L.size + guard); memset(st, 0, L.size); memset(st + L.size, 0xAB, guard);
     uint8_t *ref[64][16] = {{0}}; uint64_t bytes = 0;
@@ -67,6 +67,17 @@ static void differential(const nvn_texdesc *d, unsigned level, unsigned layer) {
         linear[((size_t)z * rows + y) * pitch + x] = storage[base + nvn_bl_offset(x, y, z, lb, rows, th, td)];
     CHECK(!nvn_deswizzle(d, level, layer, storage, out, pitch) && !memcmp(linear, out, nlin + 32),
           "D read differs target %d format %#x flags %#x mip %u layer %u", d->target, d->format, d->flags, level, layer);
+    if (rows >= 17 && !(rb & 63)) {
+        // Include an aligned GOB between two partial bands. Check the
+        // untouched rows in every slice as well as the pitch padding.
+        memset(out, 0xAB, nlin + 32);
+        for (uint32_t z = 0; z < slices; z++) {
+            memset(linear + (size_t)z * rows * pitch, 0xAB, pitch);
+            memset(linear + ((size_t)(z + 1) * rows - 1) * pitch, 0xAB, pitch);
+        }
+        CHECK(!nvn_deswizzle_rows(d, level, layer, storage, out, pitch, 1, rows - 1) &&
+              !memcmp(linear, out, nlin + 32), "D partial GOB rows differ format %#x order %d", d->format, nvn_gob_switch2);
+    }
     for (size_t i = 0; i < nlin; i++) linear[i] = rnd();
     memcpy(expected, storage, nst);
     for (uint32_t z = 0; z < slices; z++) for (uint32_t y = 0; y < rows; y++) for (uint32_t x = 0; x < rb; x++)
@@ -160,6 +171,15 @@ static void differential_shapes(void) {
     // Sparse levels wide enough for padded GOB columns, followed by their mip tails.
     nvn_texdesc sparse = {1, 0x7D, 0x20, 0, 1024, 1024, 1, 5, 0, 0};
     for (unsigned l = 0; l < sparse.levels; l++) { differential(&sparse, l, 0); cases++; }
+    const nvn_texdesc aligned[] = {{2, 0x25, 0, 0, 256, 37, 3, 1, 0, 0},
+                                   {4, 0x46, 0, 0, 512, 137, 2, 1, 0, 0}};
+    for (int order = 0; order < 2; order++) {
+        nvn_gob_switch2 = order;
+        differential(&aligned[0], 0, 0);
+        differential(&aligned[1], 0, 1);
+        cases += 2;
+    }
+    nvn_gob_switch2 = 0;
     printf("  D %u layouts: both directions equal byte-address oracle, including pitch padding and tails\n", cases);
 }
 

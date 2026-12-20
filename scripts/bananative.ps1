@@ -81,10 +81,18 @@ $cmd = if ($args.Count -gt 0) { $args[0] } else { 'gui' }
 $rest = @(if ($args.Count -gt 1) { $args[1..($args.Count - 1)] })   # @(): an if's one result comes out as a string, and @rest would pass its letters
 if ($cmd -eq 'setup') { Invoke-Setup ($(if ($rest.Count) { $rest[0] } else { '' })) | Out-Null; exit 0 }
 
-$envDir = Find-Env
-if ($envDir) {
-    if ((Remembered) -ne $envDir) { Set-Content -Path $Conf -Value $envDir -Encoding ascii }
+# An explicitly selected launcher environment can play prepared games without
+# the packer's shader tools. Keep full tool checks for packing and setup.
+$launcherEnv = $cmd -eq 'library' -and $env:BANANATIVE_ENV -and
+    (Test-Path -LiteralPath (Join-Path $env:BANANATIVE_ENV 'python.exe') -PathType Leaf)
+if ($launcherEnv) {
+    $envDir = $env:BANANATIVE_ENV
 } else {
+    $envDir = Find-Env
+}
+if ($envDir -and -not $launcherEnv) {
+    if ((Remembered) -ne $envDir) { Set-Content -Path $Conf -Value $envDir -Encoding ascii }
+} elseif (-not $envDir) {
     $old = Remembered
     if ($old -and (Test-Path (Join-Path $old 'python.exe'))) { Say "the environment $old lacks a tool:"; & (Join-Path $old 'python.exe') $Check }
     if ($old -match '\\bananative\\env$') { Say 'remaking it (its packages are cached)'; $envDir = Invoke-Setup (Split-Path -Parent (Split-Path -Parent $old)) }

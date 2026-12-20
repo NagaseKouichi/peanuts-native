@@ -4,6 +4,231 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each ent
 
 ## Driver loading
 
+### Snapdragon Game Super Resolution 1 on Windows
+
+- **Symptom:** Windows players could not select the spatial SGSR 1 filter available on Android.
+- **Cause:** The D3D12 spatial path had no SGSR shader or launcher mapping.
+- **Fix:** Select **Snapdragon GSR 1 (SGSR)** under Display. The host runs the [SGSR 1 RGBA filter](https://github.com/SnapdragonGameStudios/snapdragon-gsr/tree/d926f074bcb9d714e179f1ce0fcb9ee2eeb5074e/sgsr/v1/include/hlsl) on the GPU. It reconstructs edges from the green channel, clamps gathers to the active source rectangle and preserves scene highlights. A matched spatial resolve runs before the HUD. Otherwise the final image is filtered when enlarged. Optional RCAS sharpening follows the filter. The FPS overlay reports SGSR only when applied. No DSP module or motion vectors are required.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Soft dark textures and speckled edges with D3D12 SGSR 1
+
+- **Symptom:** Dark surfaces lose texture and fine outlines show isolated bright or dark pixels even with additional sharpening.
+- **Cause:** A fixed edge vote on interpolated green left dark float scenes largely bilinear. The vote varied within a single source footprint. The non-directional filter applied the same correction strength to low-contrast textures and silhouettes.
+- **Fix:** Measure the green range of the central four source texels, scale the threshold with the square root of local brightness and fade in reconstruction over that range. Derive the SGSR tap direction from diagonal differences, reduce sharpness at large relative contrasts and bound the correction to the local signal. Optional RCAS remains separate.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Texture detail before SGSR 1 reconstruction on Windows
+
+- **Symptom:** Fine material patterns can disappear before spatial reconstruction when a scene is rendered below the output size.
+- **Cause:** The reduced raster size changes texture derivatives. Spatial reconstruction cannot recover detail already lost during mip selection. Sampler pool entries can also be shared with UI and compute work.
+- **Fix:** After a confirmed SGSR scene resolve, match the next frame's full-size depth-tested geometry to the previous input dimensions. Use a separate fragment sampler cache for standard trilinear filtering. Target the log2 of the less aggressive input/output ratio, limited to -0.75, preserving positive and stronger negative guest biases. Set `DM_SGSR_AF4` to opt into a 4x anisotropy minimum. Preserve comparison, reduction, point and non-mip filters. With sharpening enabled, use the existing outer taps to restore mid-contrast texture before RCAS. Bound the extra correction by both local brightness and contrast. Set `DM_SGSR_NO_LOD` or `DM_SGSR_NO_DETAIL` to disable each change independently for comparison. The final presentation path alone never changes guest samplers.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### SGSR 2 temporal scene reconstruction on Windows
+
+- **Symptom:** SGSR 1 lacks temporal samples and cannot stabilize detail across frames.
+- **Cause:** The spatial pass has no persistent history or reprojection data. Games that expose a scene camera and matching depth can supply these inputs before drawing the HUD.
+- **Fix:** Build with the Windows temporal shader tools and select **SGSR 2 (experimental)**. The launcher checks for the SGSR 2 capability and a profiled version and display mode with scene camera support. Native scene size disables temporal upscaling. Unsupported saved requests fall back to FSR 1. A missing runtime scene match preserves the guest resolve. The [two-pass compute implementation](https://github.com/SnapdragonGameStudios/snapdragon-gsr/tree/d926f074bcb9d714e179f1ce0fcb9ee2eeb5074e/sgsr/v2/include/glsl_2_pass_cs) is adapted in `dm/gfx/d3d12/sgsr/sgsr2.hlsl`. Conversion derives camera motion and depth clipping and stores signed FP16 YCoCg. Reconstruction combines jittered Lanczos samples with reprojected history clipped to local color bounds. Limit the kernel bias below the four-tap midpoint zero and clamp reconstruction to the sampled range to avoid unstable dark pixels. Reset history on cuts, size changes, gaps and aborted submissions. The next frame's matching geometry uses the same bounded mip bias as SGSR 1. The filter narrows near source texel centers and widens near four-way crossings. Luma differences outside the current neighborhood reduce the history weight, including when the camera is still. With sharpening enabled, the final scene copy applies a five-tap high-pass correction bounded by channel brightness and local range. This correction never enters history. Set `DM_SGSR_NO_DETAIL` to compare against the original RCAS pass or `DM_SGSR_NO_LOD` to disable the mip adjustment. Independently moving geometry lacks a separate velocity field.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Hexagon v68 super resolution on Windows
+
+- **Symptom:** QNN on SC8280X reports `Failed to map input buffer on NSP` even when the DSP calculator test passes.
+- **Cause:** With FastRPC 1.0.3497.1016 the DLL tries to open the unrecognized `dmabuf` endpoint. Ordinary allocations succeed but do not provide the file descriptors needed for QNN tensor mapping. An ordinary RPC can still carry input and output data.
+- **Fix:** For experimental 2x luma reconstruction the Windows host sends a single copy-based FastRPC request to a Hexagon v68 module. Its two quantized layers run on HVX vector units. This does not enable general QNN graphs or use HMX. D3D12 composites detail asynchronously before optional sharpening. A session or inference failure logs a red message and selects FSR 1. See the [build and device test](../../dm/gfx/d3d12/hexagon/README.md).
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Banding and frame stalls with Windows Hexagon upscaling
+
+- **Symptom:** Dark gradients break into visible steps and the frame rate falls when enabling Hexagon.
+- **Cause:** Replacing the scene luminance with a linear 8-bit prediction discards dark tones. Waiting for readback and inference between draws serializes GPU and DSP work.
+- **Fix:** Pack square-root luma and keep current RGB. A worker waits on GPU fences and publishes predictions through four slots. Apply only the difference from the matching bilinear input above the quantization floor. Reject stale or mismatched frames, attenuate detail on motion and use FSR 1 when no prediction is ready.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### NVN event signals and samples passed on Windows
+
+- **Symptom:** Window setup stops at `nvnEventBuilderSetDefaults`. Command lists also require event writes, counter resets and visibility reports.
+- **Cause:** Windows had sync fences and timestamp queries but lacked memory pool event words and an occlusion counter.
+- **Fix:** Bind events to aligned words in the selected pool. Publish ordered writes and wrapping adds after the segment fence and its readbacks. Use D3D12 occlusion queries for draws following a samples-passed reset. Preserve the cumulative count across reports and list boundaries. An empty interval is already known. With `DM_D3D12_GPU_PREDICATION=1`, a scoped draw comparing one query against zero can resolve the result to a GPU buffer. Other pending comparisons still require readback.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64). The Windows host self-test covers ordered event signals, visible samples and an empty interval after reset.
+
+### Windows GPU waits between early command lists
+
+- **Symptom** — The GPU runs out of submitted draws before the CPU records the next list. A different first list can reduce the gaps but delay the start of GPU work.
+- **Cause** — Draw count alone does not give the recording or execution cost. The first expensive pass can move across a fixed submission threshold as the camera changes.
+- **Fix** — With `adaptive6`, accept profile rows of a minimum draw count and six increasing submission boundaries. Retain the per-queue, per-segment draw count and smooth it with one quarter of the preceding count at each long segment. Use the highest matching minimum. Retain the default thresholds for a short preceding segment, for an absent plan or when `DM_D3D12_SUBMIT_DRAWS=0`. Readback, prefix eligibility, resource transitions and final fences keep their existing ordering.
+- **Check** — Compare both the initial submission delay and the subsequent GPU gaps. Alternate schedules with GPU timing off for the frame-time comparison. Check the selected minimum in the hitch trace.
+- **Found on** — [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows feedback updates cover part of a color target
+
+- **Symptom** — Whole-image visibility predicates still refresh several full resolution images after a small draw.
+- **Cause** — The samples-passed query says whether any fragment survived. Scissors can cover the whole target even when only a few pixels change.
+- **Fix** — For a profiled opaque MRT fragment program, keep the base DXIL and emit an optional `.tiles.dxil` variant. After early depth and stencil tests, combine tile bits across the active wave. Mark each touched 480×270 tile in a separate 64-bit predicate with a 32-bit atomic OR into the low word. At a feedback boundary, use the same query interval checks as the whole-image predicate. Copy each marked tile from the 1920×1080 source before clearing the mask for the next group. Preserve the original query for the guest. A missing variant, a device without wave operations, another extent or an untracked writer keeps the whole-image path. Set `DM_D3D12_FEEDBACK_TILES=0` to compare.
+- **Check** — At each sampled refresh compare the full source with the snapshot after copying, before the next writer. Compare frame times without readback.
+- **Found on** — [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows uploads an entire constant bank for a small update
+
+- **Symptom** — Small draws repeatedly copy a full 64 KiB uniform range after changing a few words near its start.
+- **Cause** — The guest binding size describes the bank, while the translated program may use only a few fixed rows. An update invalidates the previous snapshot.
+- **Fix** — In the Windows translator recognize a single float4 array at offset zero in a guest constant block. Require every occurrence after its declaration to index a literal row from 0 through 15. Record one qualifying binding as `cb-page=N` on the base shader manifest row when no other usage is present. The Windows loader annotates its private copy of that scalar CBV binding. For a 64 KiB bank, use one 256-byte D3D12 view and the same range for snapshot lookup, storage composition and invalidation. Keep the guest binding intact. Dynamic indexing, unrecognized layouts and old manifests retain the full range.
+- **Descriptor cost** — For a unit-point-size vertex shader with just two guest constant blocks at b1 and b2, require the same static proof for both before emitting `cb-pair=1,2`. This can follow the projection row. The root signature then takes the GPU addresses directly, avoiding view creation and descriptor copies. Root CBVs have no bounds, so keep the zero-padded allocation and supply a zero page for an absent range. Validate the original size before limiting each direct snapshot to the first 256 bytes. CPU projection uses the same address and length and rejects any row outside that length. Writes past the page still invalidate a larger view of the same bank. The private binding sizes distinguish these layouts in the pipeline cache.
+- **Check** — Run the Windows translator tests for dynamic indices, extra members and out-of-range rows. Compare DXIL hashes, snapshot misses and copied bytes before and after the change.
+- **Found on** — [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows visibility draws bind a fully masked color target
+
+- **Symptom** — Occasional long frames contain a second batch of samples-passed queries at full resolution. Color writes are disabled.
+- **Cause** — A zero write mask still leaves color attachments in the graphics pipeline and output merger. On the tested tile GPU the same depth tests and queries take substantially longer with those attachments bound.
+- **Fix** — After validating the attachments in `draw_guest`, omit all color formats, blends and RTVs for fully masked, read-only depth tests with stencil and alpha tests disabled and only constant buffer bindings. Retain both shader stages, viewport, depth attachment, predication and all query boundaries. Apply the same pipeline key reduction during scanning.
+- **Check** — The Windows feedback coverage test verifies that always and never depth comparisons return the expected samples and preserve the clear color. Compare individual guest results against separate queries around the original draw on the same read-only depth buffer.
+- **Found on** — [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows depth triangles fall between sample centers
+
+- **Symptom** — Large indexed depth draws invoke the vertex shader many times even when few triangles cover a sample.
+- **Cause** — A small shadow viewport can project a large mesh onto only a few pixels. The GPU still has to process the input geometry before testing coverage.
+- **Fix** — With `DM_D3D12_PROJECT_POSITIONS=1` and input tracking, recognize a position-only model, view and projection chain in the Windows shader converter. Its base DXIL manifest row records `projection-row=N` for the second constant buffer. Old manifests keep the full draw. Require the base vertex shader, no pixel inputs, constant-buffer bindings only, a single origin-aligned viewport and an indexed XYZ triangle list with depth writes and no color targets. Reject linked variants and GPU-generated uniforms.
+- **Coverage** — Evaluate X, Y and W from the staged constant buffers. Keep triangles crossing the viewport boundary or with nonpositive W. Omit an interior triangle only when its bounding box expanded by 1/8 pixel misses every pixel center on at least one axis. Preserve the order and original vertex indices of the remaining triangles. Bound changes in the clip coordinates using the mesh extent and the matrix differences, including an allowance for float arithmetic. Keep at least 0.05 pixel in reserve. Recheck this bound on every use.
+- **Lifetime** — Wait for twelve stable frame intervals. Prepare at most one subset per segment while the fence is outstanding. Check the retained input versions and write watches and key by depth slice. A changed input or an unproven bound falls back to the original indices. Keep at most sixteen entries and expire them after 120 unused frames.
+- **Index format** — Accept zero-base lists with at least 32,768 unsigned short indices or 65,536 unsigned int indices. Track the original byte range and invalidate the subset when the index width changes even if the bytes are identical. Widen shorts during preparation and bind the resulting subset as R32_UINT. A miss uses the guest index format.
+- **Check** — Run the Windows converter and GPU self-tests. With timing enabled, compare projected draws and omitted indices per frame against full draws on a moving camera route. In a diagnostic host count covered samples for omitted and retained triangles separately with depth comparison ALWAYS, depth and stencil writes disabled and no face culling.
+- **Found on** — [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Repeated uploads of static geometry on Windows
+
+- **Symptom:** Vertex and index uploads consume several milliseconds before the GPU receives the next command list.
+- **Cause:** Submission-local snapshots expire at every segment boundary. A single write-watch baseline cannot distinguish changes in many simultaneously observed ranges. Resetting the dirty bits of a shared page can hide writes from another observer.
+- **Fix:** With `DM_HORIZON_WRITE_WATCH=1` and `DM_D3D12_WATCH_INPUTS=1`, record the last observed write generation for each page and check each ticket against its original range. Remapping, failed queries, expired tickets and hash collisions conservatively require revalidation. Keep raw inputs of at least 64 KiB in a 64 MiB upload page. Never overwrite a slice within the same GPU segment. For packed attributes, only retain a ticket after matching the original bytes.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Repeated positions in large Windows depth draws
+
+- **Symptom:** A depth draw executes many vertex invocations for the same positions, even when its pixel invocation count is zero.
+- **Cause:** The original mesh can split vertices at seams in attributes that the depth pass never reads. Distinct 32-bit indices keep those vertices separate in the GPU cache.
+- **Fix (experimental):** Set `DM_D3D12_COMPACT_POSITIONS=1` with watched inputs for a comparison. It is off by default. Restrict remapping to depth writes with masked color, a single tightly packed RGB32F stream, no vertex system input in the selected DXIL signature and only constant buffers in the vertex stage. Accept non-instanced triangle lists with zero base vertex and 65,536 through 262,144 32-bit indices. Compare all three position words bitwise. Preserve triangle order and every draw. Fall back to the original inputs if a range is invalid, probing exceeds the limit or more than 65,536 positions are needed.
+- **Lifetime:** Require the same retained vertex and index versions for 80 consecutive presents before building. Multiple depth slices in one present count once. Prepare at most one mesh per submitted segment while the GPU fence is outstanding. Require both original retained uploads to match the current segment. A new upload version forces the original path until both snapshots have been compared. Keep immutable copies and compact buffers within a 16 MiB payload budget and 16 entries. Check for entries idle for 120 presents every 120 presents at segment start. Set the switch to 0 for comparison. With host timing enabled, check `Compact position draws per frame`.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Repeated attachment copies and GPU idle time on Windows
+
+- **Symptom:** Large groups of draws copy the same render targets for each draw. Two early submissions occur almost back to back, then the GPU waits for most of the frame.
+- **Cause:** A readback splits the guest list into segments. The previous frame's short final segment supplied the draw estimate for every segment. Each draw sampling its own attachments refreshed full snapshots even when no intervening barrier ordered visibility.
+- **Fix:** Predict each segment separately. For reviewed profiles, `DM_D3D12_GROUP_FEEDBACK=1` retains the snapshot of a single-level, single-slice color attachment across consecutive draws sampling it with multiple render targets. A barrier, target bind, clear, texture write, dispatch or segment change ends the group. Keep read-only storage alive when rebuilding an overlapping view. Publish modified storage before repartitioning or copying its guest bytes.
+- **After a readback:** The segment fence drains the queue. Waiting for a third of a medium-sized segment before submitting its first pass leaves the GPU idle. With `adaptive6` and 144–599 draws in the corresponding previous segment, start the next batch at the first safe pass boundary after one eighth of the draws (capped at 48), then use the usual thirds. The gap before the first submission is outside the measured GPU span. Check host intervals and CPU fence wait as well as the GPU timestamps.
+- **Queue progress.** With a matching native six-submission schedule, the launcher enables `DM_D3D12_PREFIX_PROGRESS=1`. Signal a separate direct queue fence after each early list that can still have a scheduled successor. Check every 16 draws after at least 48 draws on the new list. If the GPU already finished the preceding list, submit at that draw boundary. Retain the original thresholds as upper bounds, the storage dependency boundary and the final guest fence. If the extra fence cannot be allocated, use the original thresholds. Set the option to 0 to compare without the extra signals.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows samples a color attachment the pixel shader never writes
+
+- **Symptom:** Feedback traces show full-size color copies for slots missing from the pixel shader's output signature, even on a depth-only pass.
+- **Cause:** An NVN pass can keep the same render targets across draws with different pixel outputs. Treating every bound slot as writable makes a read-only texture appear to conflict with its own render target.
+- **Fix:** On program registration, read the DXIL `OSG1` signature and retain the actual `SV_Target` indices. The translator's alpha, read-only storage and linkage variants preserve those output slots. Keep all slots on an unknown signature. Omit unused trailing RTVs, preserve holes between outputs and use the same slot set for cached and fresh sampled views. A texture bound in another written slot still needs feedback. Respect an existing group snapshot until its visibility barrier.
+- **Check:** The Windows pipeline history test draws to one texture and then samples it in an unwritten second slot. Check both images and compare the GPU feedback count in an alternating run.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows vertex texture size queries trigger full attachment copies
+
+- **Symptom:** A vertex SRV triggers a feedback copy even when the shader only needs the width or height of a bound color target.
+- **Cause:** The resource binding table identifies a sampled texture without distinguishing dimension queries from texel reads. Binding a null SRV would lose the dimensions.
+- **Fix:** The Windows translator marks the base vertex row in `dxil.tsv` with an optional `dimensions-only` field when every texture use calls the recognized SPIRV-Cross size helper. A single-layer, single-mip color target can supply its matching snapshot SRV without copying pixels. Keep the allocation out of the draw's valid pixel cache so any actual read still takes the normal snapshot. Old manifests retain the copy.
+- **Check:** `test_texture_dimensions_require_every_reference` rejects mixed reads, changed helpers and unknown texture types. Check lighting before and after movement and verify the GPU pixel tests.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Feedback snapshots take longer than matching color copies on Windows
+
+- **Symptom:** GPU timestamps show several milliseconds per frame copying attachments for sampling. Switching between a full resource copy and a full texture region copy makes little difference.
+- **Cause:** A color target and its snapshot have the same dimensions and format, but removing the render-target flag can give the driver different allocation layouts. The native layout is opaque. Compare the flag independently of the copy instruction.
+- **Fix:** With `DM_D3D12_MATCH_FEEDBACK_LAYOUT=1`, keep the source's color render-target flag when allocating a snapshot. Include that flag in the reuse key and omit depth, UAV and shader-resource restrictions. This does not change copy regions or feedback ordering.
+- **R32 float targets:** The allocation format also affects copy time, even with matching flags. With the same switch enabled, allocate both the R32 float color target and its snapshot as R32_TYPELESS. Keep the RTV, shader views and blit source typed as R32_FLOAT. This preserves the 32-bit float data and avoids passing a typeless format to the blit SRV.
+- **Check:** Run `windows/host/tests/run_pipeline_history.py` for pixel checks across repeated draws and array-slice updates. Both layout modes also scale a yellow texel through an R32 float target and verify red on readback.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows transitions each storage buffer back to common state
+
+- **Symptom** — Draws that use many storage buffers incur extra GPU work at upload and readback.
+- **Cause** — The replay explicitly returned each buffer to COMMON after its final use and transitioned it to COPY_DEST before its first upload on reuse. It also interleaved individual source barriers with readback copies.
+- **Fix** — Rely on [D3D12 buffer promotion and decay](https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12#state-decay-to-common) across completed ExecuteCommandLists operations. A recycled buffer starts with a destination copy. At segment end, batch transitions for modified buffers that still need an explicit transition to COPY_SOURCE. A source in COMMON promotes on its first copy. Leave the readback ranges and publication fence unchanged. Buffers used again within one submission still need explicit transitions between incompatible states.
+- **Check** — The Windows GPU self-test updates 67 independent ranges in three rounds. Check the complete batch and its tail, including the untouched word after each range, with pooled and dedicated buffers.
+- **Found on** — [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows allocates tree nodes for every geometry and constant upload
+
+- **Symptom** — Recording draws repeatedly allocates and releases ordered map nodes for transient vertex, index and constant snapshots.
+- **Cause** — Exact-key lookup and overlapping write invalidation used the same ordered map. A write may overlap many nested ranges with different formats.
+- **Fix** — Keep entries in a vector with one chain for the full key and one for the starting page. Follow candidate pages back by the longest ordinary range. Check ranges above 64 KiB separately. Compare the original byte bounds even on hash collisions. Mark entries invalid and replace their views on the next upload. Clear both indices at each new segment.
+- **Check** — The host self-test covers nested ranges, different conversions, boundary writes, invalidation spanning the address space, replacement and segment reset.
+- **Found on** — [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows repeats guest memory checks for nearby draw inputs
+
+- **Symptom** — Draws that snapshot nearby ranges repeatedly enter the Horizon service lock and allocate range map nodes.
+- **Cause** — The exact range cache can miss even when all requested bytes share a page with a previously validated input.
+- **Fix** — With `DM_D3D12_CACHE_GUEST_PAGES=1`, validate the 4 KiB pages touched by the request and cache successful spans in a direct-mapped table for the segment. Check both bounds on every hit. If rounding would overflow or page validation fails, use the original exact range check. Clear both caches at segment start. Writes retain their own permission checks.
+- **Check** — Compile-time cases cover a page boundary, a rejected crossing, overflow, slot reuse and clearing. Run the GPU pipeline history test with the environment switch enabled.
+- **Found on** — [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows stages small storage uploads on unified memory
+
+- **Symptom** — Small CPU snapshots require a GPU copy followed by a state transition before shader access.
+- **Cause** — The ordinary upload heap cannot bind as a UAV, so replay copies each range into a default heap.
+- **Fix** — With pooled storage and `DM_D3D12_MAPPED_STORAGE=1`, check UMA support and try a write-combined custom L0 buffer. Copy the CPU bytes at the aligned view's prefix and keep the original GPU readback for shader writes. Reuse the mapped page only after its segment fence. Keep GPU-produced ranges, larger snapshots and unsupported devices on the copy path. Disable further attempts if allocation or mapping fails.
+- **Check** — Run the Windows pipeline history test with its pooled and mapped variants. Check partial copies, modified storage, and reuse across segments.
+- **Found on** — [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows orders consecutive reads of raw storage buffers
+
+- **Symptom:** GPU time increases across draws that only read an unchanged shader storage buffer through a raw UAV.
+- **Cause:** A raw UAV descriptor supports writes even when the shader only loads from it. The replay inserted a resource barrier on every repeat binding in UAV state.
+- **Fix:** Omit the repeated UAV barrier on graphics draws when the storage has no prior GPU producer and all storage bindings across the draw lack write and atomic flags. The first binding can alias a writable range in a later stage. Keep state transitions, explicit NVN barriers and compute ordering intact.
+- **Check:** Compile-time checks exercise read-only bindings, a later writer, atomic access, prior modification and dispatch. Run the GPU storage tests, then compare alternating windows without GPU instrumentation.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows waits for a shader storage copy before drawing
+
+- **Symptom:** A buffer copy drains the direct queue between scene passes. Moving the copy to the GPU without a submission boundary can produce incorrect lighting.
+- **Cause:** The CPU implementation needs the shader result before copying guest memory. Subsequent draws use the original storage and a uniform containing the copied bytes. In the same-list experiment the copy matched the source on readback, but consumers rendered incorrectly. The precise driver behavior is open.
+- **Fix:** With pooled storage and `DM_D3D12_SPLIT_STORAGE_COPY=1`, keep a word-aligned copy from one modified range to disjoint storage on the GPU. Submit the producer and copy before recording consumers. The queue preserves command order and the final readback publishes both ranges. Invalidate cached uploads for the destination so the uniform view includes the copied bytes. Keep the CPU path for overlapping destinations, incomplete source coverage, pending counters or events touching either range, and copies that cannot start a new command list.
+- **Check:** The pooled-storage case in `windows/host/tests/run_pipeline_history.py` verifies a partial copy into a cached uniform followed by another overwrite of the source. Check lighting in gameplay as well as buffer results.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows command recording exceeds a guest grant
+
+- **Symptom:** A recording stops with `NVN command memory exhausted` after the command memory callback.
+- **Cause:** Serialized commands include object snapshots. A grant sized for hardware commands can be too small even after a callback, or the guest can disable the callback.
+- **Fix:** Link a host continuation from the remaining guest space. Charge the jump to command usage and retain the continuation with the recording until handle retirement, pool retirement or reuse of the original guest range. Validate the link and owner on replay.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64). The Windows self-test reuses a 32-byte grant and checks that both segments retire together.
+
+### Intersecting shader storage ranges on Windows
+
+- **Symptom:** Replay stops at `Partially overlapping NVN shader storage ranges`.
+- **Cause:** D3D12 storage was allocated in binding order. A later binding could begin inside that allocation and extend beyond it, or start earlier in the same guest range.
+- **Fix:** Group intersecting ranges before recording draw or dispatch descriptors. Use one allocation per group with each view's own offset and size. When a group extends a live allocation, finish the previous segment to publish its writes before creating the new backing.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Constant alpha blending and single pixel points on Windows
+
+- **Symptom:** D3D12 rejects a graphics pipeline with `0x80070057` during a constant alpha blend or a draw of points with ordinary pixel inputs.
+- **Cause:** The separate RGB alpha factor is unavailable on some devices. The point expansion geometry shader also inserts a coordinate ahead of other varyings, shifting their DXIL registers when the pixel shader takes no point coordinate.
+- **Fix:** Replicate the alpha constant across the four blend channels when no target needs constant RGB. Keep the separate factor for mixed use. Mark vertex shaders that assign a fixed unit point size in the DXIL manifest. For those shaders use native points unless the fragment shader consumes point coordinates.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows draws without attachments and guest pool copies
+
+- **Symptom:** Replay fails with `NVN draw needs a registered D3D12 target` or `NVN buffer access outside registered memory` during scene setup.
+- **Cause:** Draw validation required an attachment even for fragment storage writes and visibility queries. Buffer copies and fills assumed the explicit GPU buffer registrations used in standalone tests.
+- **Fix:** Allow rasterization with zero attachments and use viewport and scissor to limit coverage. For guest memory pools, complete pending shader writes before copying or filling validated CPU ranges. Later draws upload the modified bytes. This synchronization can limit throughput.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Block views and depth array attachments on Windows
+
+- **Symptom:** A texture readback stops in the SDK, or D3D12 rejects an integer view of BC storage or a single-layer depth view.
+- **Cause:** Pooled texture transfers only supported uploads. A BC resource cannot directly serve as an integer render target. Depth descriptors only addressed mip levels.
+- **Fix:** Use the pooled layout for CPU reads and writes, including the caller's strides. Render compatible integer views at block resolution and move the compressed bytes through a buffer with matching row pitches before sampling. Select both mip and array layer for writable and read-only depth descriptors and for clears.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64). GPU-written data still needs separate synchronization before CPU readback.
+
 ### NVN and display startup on Windows
 
 - **Symptom:** a native Windows guest fails while opening the display service, before creating its NVN resources.
@@ -20,6 +245,24 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each ent
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md). Related earlier stub: [Forgejo PR 32](https://git.eden-emu.dev/moceure/BananaNative/pulls/32). API contract: [Android NDK Binder](https://developer.android.com/ndk/reference/group/ndk-binder#aibinder_class_settransactioncodetofunctionnamemap).
 
 ## Textures and formats
+
+### Signed two-channel textures on Windows
+
+- **Symptom:** D3D12 submission fails with `Unsupported NVN texture format 14` while entering a scene.
+- **Cause:** The Windows vertex format table supported signed normalized RG8, but the texture and color target tables omitted it.
+- **Fix:** Map `NVN_FORMAT_RG8SN` to `DXGI_FORMAT_R8G8_SNORM` and accept it for color targets. The compute sampling test checks that bytes 0x81 and 0x7f produce -1 and +1 in the respective channels.
+- **Found on:** [Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#rendering-and-shaders).
+
+The follow-up Windows texture audit compared the Vulkan format table with the DXGI mapping. Ordinary typed components now share the vertex format mapping. Integer aliases use the same image types as Vulkan. RGBX views supply opaque alpha by default. Packed RGB and BGR layouts use different channel mappings, and BC6H preserves the signed or unsigned float encoding.
+
+Three-channel images and signed 10:10:10:2 data need wider host texels. Keep the guest row pitch for deswizzling, linear write tracking and buffer copies. Expand only at the upload boundary and pack again on readback. The Windows self-test creates resources for 123 non-ASTC format codes and samples representative channel values. Attachment support, filtering and typed storage writes remain separate capabilities.
+
+### Indexed indirect draws on Windows
+
+- **Symptom:** The host exits with code 42 and reports `Windows D3D12 NVN entry not implemented: nvnCommandBufferDrawElementsIndirect`.
+- **Cause:** The bridge registered direct indexed draws only. Replay rejected the indirect address and expected to know the index range and shader base constants before binding.
+- **Fix:** Record both addresses. Resolve the five argument words during replay, publishing overlapping shader writes at a segment fence first. Apply the first index in index units, preserve the signed vertex base and instance base, and skip zero counts before the direct draw path can substitute one instance. Pipeline scanning uses only the primitive and index type. GPU-generated arguments can incur a synchronization cost.
+- **Found on:** [Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#rendering-and-shaders).
 
 ### NVN display textures as Windows swap-chain sources
 
@@ -132,6 +375,86 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each ent
 - **Fix:** use the reflected shader dimension and check it against the backing resource, mip levels and layer range. Bind a one-layer 2D array view when a shader declares an array over a single-layer texture.
 - **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md).
 
+### Windows rebuilds descriptor table offsets for every draw
+
+- **Symptom:** The D3D12 host spends several milliseconds per frame binding resources even after pipeline compilation and texture uploads have settled.
+- **Cause:** Every draw counted the reflected descriptors, reconstructed each table's first GPU address while processing individual inputs and scanned all 64 possible root slots. The root signature already fixes the order of the tables.
+- **Fix:** Record each table's root index and offset as its ranges are appended to the root signature. Keep separate totals for views and samplers. Within each heap the bindings follow shader stage order. Root CBVs consume no heap slots. Reserve space on the current descriptor page and add each offset to that batch's first slot. Refresh the actual descriptor contents on every draw or dispatch.
+- **Check:** Run the Windows pipeline history tests including compute storage, bounded uniform views, vertex dimension queries and fragment feedback. Compare reflected resource binding time at similar draw counts.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows copies a full feedback image before overwriting every pixel
+
+- **Symptom:** A full-screen pass spends GPU time copying its entire color target into a snapshot and then samples that snapshot while replacing the color target.
+- **Cause:** The general feedback path preserves pixels outside the draw and the destination color for blending. For a verified covering triangle with no tests or blending, every pixel receives a new value.
+- **Fix:** The optional `windows_feedback_triangle` pair certifies the shader behavior. Check the uploaded half-float positions, index order, culling, viewport, scissor, channel mask and tests before allowing an exchange. Only an actual feedback read can trigger it. A preceding `windows_feedback_triangle_xyz` pair can also qualify if all three uploaded Z values are in [0, 0.5], so doubling Z leaves the triangle inside either clip volume. Allocate a separate shader-readable R11G11B10 spare for each exchange on demand. Exchange resource and heap range together, refresh the RTV and invalidate sampled bindings. Keep each old image as the input until the segment fence. Undo exchanges in reverse order when abandoning an unsubmitted segment. Use ordinary copies for unmatched draws, allocation failure or further exchanges in the segment.
+- **Check:** Compare a draw over a contrasting clear value to one over an exact copy of the input. Compare every output bit after the segment fence. Use separate runs for GPU timings.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows recreates sampled texture views at each queue segment
+
+- **Symptom:** D3D12 creates hundreds of CPU descriptors per frame even with very few texture pool cache collisions.
+- **Cause:** The sampled binding cache expires on registration changes. CPU descriptor pages and the per-segment view map also reset at segment start. Unchanged sampled textures therefore pay the first-use cost again.
+- **Fix:** With `DM_D3D12_RETAIN_SAMPLED_VIEWS=1`, keep separate CPU pages for up to 2,048 ordinary texture views indexed by texture serial. After preparing the texture, require the original resource and the entire view key to match. Hold a resource reference until eviction or a full segment without use to prevent address recycling. Age slots by submission segment, independently of binding cache invalidation. If a different view needs a slot used in this segment, use the transient map so pending descriptor copies can still read the old slot. Attachments, feedback images and temporary slice copies stay on the transient path.
+- **Check:** Run the Windows pipeline history pixel checks with the switch enabled, including texture mutation, feedback and slice views. Compare binding cost and present intervals on the same route with and without retention.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows uploads unchanged shader storage on every submission
+
+- **Symptom:** Large storage buffers take CPU time to fill even when their default heap resources are already pooled.
+- **Cause:** Recycling by allocation size alone says nothing about the guest bytes or previous GPU writes. The staging upload and GPU copy were repeated on every acquisition.
+- **Fix:** With input write tracking enabled, poll the guest range before staging storage of at least 1 MiB. Keep the ticket with the fence-retired buffer. Reuse its contents in COMMON only when the watch confirms the same unmodified range and the GPU prefix still matches. A producer copy, a shader write or a partial host patch invalidates the old baseline. The normal full upload remains available when tracking fails.
+- **Check:** The Windows pipeline history test reads both boundary words on the GPU. Exercise a clean hit, a guest write to the last page, a different allocation of equal size and a shader write followed by a read.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows repeats depth draws for object transforms
+
+- **Symptom:** A depth pass submits adjacent identical index ranges with different object transforms.
+- **Cause:** Nested command lists rebind the vertex layout and buffers before changing a single uniform. Ordinary instance merging stops at each call.
+- **Fix:** For a certified shader pair, generate a vertex variant that indexes three affine rows per instance. Check the complete call bodies, the active position stream and the direct draw bytes before consuming each object. Preserve all final bindings, including unused streams. Pack up to sixteen transforms in draw order. GPU-written transforms, stencil, predication, tracing, unexpected commands and missing variants retain ordinary replay.
+- **Check:** Compare each depth row after drawing the batch and after replaying the original draws from the same initial depth. Count samples that actually changed. Check both vertex orientations against their source digests.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows rebinds identical geometry for depth queries
+
+- **Symptom:** The start of a frame repeats a depth-only indexed draw with a new transform and a separate samples-passed result each time.
+- **Cause:** Counter reports and resets leave geometry bound. Rebuilding the pipeline key, input views and render state for every query delays early command submission.
+- **Fix:** Remember a direct indexed draw within one replay call and command list. Require read-only depth, no stencil or color outputs, and only support or direct uniform bindings. Exclude projected or compact geometry, physical stores, predication and per-draw tracing. Permit uniform rebinding and counter reports or resets between identical draws. Refresh the root buffers and issue each draw with its own normal query handling. A different record, nested call or command list split ends reuse.
+- **Check:** The Windows pipeline history test repeats an indexed triangle across counter resets with ALWAYS and NEVER depth comparisons. A scissor change before the third draw must reduce its sample count to zero.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows repeats identical indexed draws for consecutive instances
+
+- **Symptom:** A run of small indexed triangles takes appreciable frame time even when depth testing rejects every fragment.
+- **Cause:** Direct NVN draws can select successive records of the same instance streams. Replaying each one rebuilds identical bindings and issues a separate GPU draw.
+- **Fix:** For an uninterrupted sequence starting at instance zero, check the linked DXIL input signatures, resource kinds and vertex divisors. Allow ordinary vertex attributes and pixel position with read-only bindings and unit instance steps. Reject geometry stages, driver constants, storage, attachment feedback and visibility probes. Combine adjacent direct single-instance triangle lists with identical index data and base vertex into one indexed instanced draw. Preserve instance order and the guest draw count used by submission scheduling. Every intervening opcode ends the run, including counter reports and resets.
+- **Check:** With hitch timing enabled, look for `grouped` in the frame log. Per-draw GPU timestamps keep separate draws for comparison.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows allocates a GPU uniform snapshot every frame
+
+- **Symptom:** A uniform binding repeatedly takes hundreds of microseconds even when the shader pipeline and descriptor heaps are warm.
+- **Cause:** When a GPU storage write overlaps a uniform, the host assembles its contents in a default heap buffer. Creating a committed resource for each such snapshot dominates the CPU cost of small updates.
+- **Fix:** Retain one constant buffer per device up to the D3D12 constant buffer size limit. Reuse it only after the final segment fence and only for the same aligned size. Buffers decay to COMMON after execution. Copy the entire padded upload first, then patch the overlapping GPU ranges. Further snapshots in the segment use distinct temporary resources. Drop the retained buffer on an aborted submission.
+- **Check:** Run the Windows pipeline history self-test. Its partial storage copy test changes the GPU result between submissions and checks both the patched word and the bounded uniform read.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows spends time finding the same constant buffer views
+
+- **Symptom:** With `DM_D3D12_MEASURE_BINDING_COST=1` and `DM_HORIZON_TIMING=1`, guest UBO binding costs more than texture binding despite frequent reuse of the same uniform ranges.
+- **Cause:** Each binding checked the guest mapping, looked up the uploaded snapshot and searched another ordered map for a view of the resulting GPU address. Draws using the same bindings repeated all three searches.
+- **Fix:** Store the bounded CBV alongside its snapshot after validating the guest range. A segment has a separate null CBV. Cache a pointer to a recent ordered-map node by address hash, comparing the full key including size and any vertex layout fields before reuse. Clear that pointer on overlapping writes before erasing the node and reset all pointers when recycling the segment. Existing descriptors and upload bytes remain allocated for earlier draws.
+- **Check:** The Windows pipeline history self-test alternates two different lengths at one address with null bindings. A write beyond the short view must update the long view alone. Check the storage copy and packed vertex cases in the same run.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows uniform updates scan unrelated uploads
+
+- **Symptom:** NVN replay time for opcode 7 increases with the number of distinct draw inputs even when each update writes only a few bytes.
+- **Cause:** Each update visited every cached vertex, packed vertex and constant upload and every live shader storage allocation. Shader writes also scanned the entire constant cache.
+- **Fix:** Track the largest byte count inserted in each segment's ordered upload cache. Begin at the write address minus that bound, stop at the end of the write and test each candidate for overlap. A single predecessor lookup would miss nested views. Shader storage allocations are disjoint, so there only the predecessor and subsequent allocations starting within the write need checking.
+- **Check:** Run the Windows pipeline history tests for uniform updates, packed vertex mutation and storage writes. Compare opcode 7 on intervals with similar draw counts. The replay summary omits costs below 0.5 ms per frame.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
 ### Dynamically indexed guest constants on Windows
 
 - **Symptom:** D3D12 reports `DXGI_ERROR_DEVICE_HUNG` during draws that dynamically index a game constant buffer. Changing DRED settings can move the failure to a later draw.
@@ -187,6 +510,14 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each ent
 - **Check:** the Windows ARM64 self-test exercises a render-target copy and a timestamp across the split with the option enabled. Wider game and driver coverage remains open.
 - **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#windows-arm64-frame-timing-on-121).
 
+### Windows uniform reads miss prior shader storage writes
+
+- **Symptom:** a projected mask is empty even though the source texture has coverage and both draws reach D3D12.
+- **Cause:** a compute shader writes a storage buffer that later draws bind as a uniform buffer in the same submission. The CPU copy still contains the initial matrix until fence completion. Reusing a constant upload from before the dispatch also hides the write.
+- **Fix:** invalidate overlapping constant uploads after resolving writable bindings. When a uniform overlaps modified storage, copy the affected GPU ranges into an aligned snapshot in command order. Preserve the other uniform bytes and zero padding. Forward subsequent inline uniform updates to the overlapping storage as well. The Vulkan replay binds the live buffer directly when aligned (`ubo_desc` in `vka_draw.c`).
+- **Check:** the Windows self-test reads a uniform, updates part of it through compute, and reads it again in one batch. A second batch overwrites the result with an inline update and verifies both the consumer and final readback.
+- **Found on:** [The Legend of Zelda: Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#rendering-and-shaders).
+
 ### Windows waits for rendering before queuing presentation
 
 - **Symptom:** the guest calls present immediately after queue submission, then waits on the submission fence only after doing additional CPU work. The host blocks the guest inside submission even when the active GPU workload fits within one refresh.
@@ -223,11 +554,12 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each ent
 - **Measure:** the trace also reports time on the successful pipeline library path, including the descriptor signature, separately from misses. Both are part of recording. A successful library lookup can still take multiple refresh periods.
 - **Cause:** the driver creates a native D3D12 pipeline when replay first encounters a combination of shader code and pipeline state. Lifetime caching within one NVN program covers draws that already used that combination.
 - **Fix:** launch the Windows library with `DM_D3D12_PIPELINE_CACHE=1` to persist the D3D12 graphics and compute pipeline library in the game work directory. The cache key includes shader bytecode, reflected inputs and effective pipeline state. It selects vertex attributes read by the shader and blend settings used by attached color targets. It encodes depth, stencil and polygon fields explicitly, so guest struct padding and disabled state do not create new keys. The launcher starts a new `windows-pipeline-library-v2.bin` for this key format. D3D12 checks the full pipeline description on retrieval. Missing or incompatible entries take the normal creation path, and a background checkpoint writes a complete replacement file. The host queries driver support before creating a library. [D3D12 pipeline library](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device1-createpipelinelibrary)
-- **Optional warmup.** With the library enabled, set `DM_D3D12_PIPELINE_WARMUP=1` to record up to 2,048 distinct states beside the library in a `.warm-v1` file. Graphics warmup covers a single NVN program providing both vertex and pixel shaders. Records contain shader identifiers, the signature and the effective state fields. On subsequent runs, registration rebuilds the input layout and graphics description from those fields and the current shader library. Only matching signatures schedule work. The worker owns its copy of the bytecode and retains the root signature through the load. A draw can claim a queued lookup immediately. A load already running for the same signature finishes before the draw uses it, as required by [D3D12 pipeline library synchronization](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device1-createpipelinelibrary). Live state and shader identifiers must also match before replay reuses the result. A cold route must encounter each new state once.
+- **Optional warmup.** With the library enabled, set `DM_D3D12_PIPELINE_WARMUP=1` to record up to 4,096 distinct states beside the library in a `.warm-v1` file. Graphics warmup covers a single NVN program providing both vertex and pixel shaders. Records contain shader identifiers, the signature and the effective state fields. On subsequent runs, registration rebuilds the input layout and graphics description from those fields and the current shader library. Only matching signatures schedule work. The worker owns its copy of the bytecode and retains the root signature through the load. A draw can claim a queued lookup immediately. A load already running for the same signature finishes before the draw uses it, as required by [D3D12 pipeline library synchronization](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device1-createpipelinelibrary). Live state and shader identifiers must also match before replay reuses the result. A cold route must encounter each new state once.
+- **Variable depth bias.** A changing slope factor can fill the history with states that never recur. Admit at most two nonzero slope variants per otherwise identical shader pair and state during learning and warmup. Preserve exact slope values when building and matching live pipelines. The limit also applies when reading existing records. Reserve another 256 job slots for command-list scans when history is full.
 - **Warmup queue backlog.** A library hit can still take tens of milliseconds if replay claims a pending job and the driver needs to compile it. With lookahead enabled, the real-time preset sets `DM_D3D12_HISTORY_HELPERS=1`. Once 16 jobs are queued, one below-normal priority helper joins the original worker. Use `0` to keep just the original worker for history or `2` for two helpers. The cold scan can still start the remaining workers. All use the same ordered queue and the same per-job synchronization. With hitch timing enabled, `D3D12 history` reports matching lookups that took at least 1 ms. A `foreground` hit means replay won the job, a `worker` hit means the worker supplied it, and `miss` means neither supplied a usable state. Queue size is sampled after the lookup. The timings overlap the pipeline hit and miss measurements. See the [Wonder measurements](../../dm/games/010015100B514000/README.md#frame-rate).
 - **History order across routes.** Appending new observations can put early draws from another save late in the queue. Run `python dm/tools/windows_pipeline_order.py INPUT.warm-v1 OUTPUT.warm-v1 LOG1 LOG2` with at least two separate hitch traces for the route. The tool prioritizes graphics hits claimed by replay in every trace, in earliest observed frame order. It preserves compute slots, all records and the relative order of other graphics states. Use `--keep-first N` to protect the first N records, including compute slots, when later scenes compete with startup. Use a new output path and compare on a copy of the library. Other routes may need a different order.
 - **New vertex variant of a known fragment shader.** With `DM_D3D12_PREDICT_GRAPHICS=1` (Windows realtime preset), registration of an unseen pair can schedule a low-priority graphics pipeline. At least two distinct vertex shaders must share that fragment shader in history, every recorded pipeline for the fragment must agree on the entire state, and the live vertex input mask must match. Point geometry is excluded. Limit speculation to three pairs per fragment and 32 overall, sharing an 8 MiB retained bytecode limit with speculative compute. Predictions use live shaders and queue behind recorded states. The draw still checks the full state, shader pair and signature. Unused guesses never enter the recipe file. Set the option to `0` to avoid the extra compilation work or compare with registration of recorded pairs alone.
-- **Registration in the first draw's frame.** A program can arrive only when the guest needs its pipeline. With warmup enabled, set `DM_D3D12_PIPELINE_LOOKAHEAD=1` to prepare at most one unscheduled graphics record after each presentation. The host resolves 16-digit lowercase hexadecimal keys through the current DXIL manifest, checks stage and integrity, and reconstructs a temporary root signature and descriptor. It assumes the original NVN mode for this speculative step. The full pipeline signature includes NVN mode, so mismatches still wait for live registration. This creates no guest program. The existing worker loads or builds matching jobs. It prioritizes the relative first-use position within each of the graphics and compute histories so old files with compute appended last do not starve dispatch. No history format change is needed. This option adds file reads and descriptor preparation to the presentation thread and can warm unused states. Leave it unset to compare the registration-only path. With hitch timing, `preparing history pipeline` reports attempts before signature validation. Pass `--present` to the pipeline history test on a desktop to exercise lookahead and unavailable shader pairs.
+- **Registration in the first draw's frame.** A program can arrive only when the guest needs its pipeline. With warmup enabled, set `DM_D3D12_PIPELINE_LOOKAHEAD=1` to prepare at most one unscheduled graphics or compute record after each presentation. The host resolves 16-digit lowercase hexadecimal keys through the current DXIL manifest, checks stage and integrity, and reconstructs a temporary root signature and descriptor. It assumes the original NVN mode for this speculative step. The full pipeline signature includes NVN mode, so mismatches still wait for live registration. This creates no guest program. For a single shader name, resolve the compute stage and check both the key and full signature before scheduling. The existing worker loads or builds matching jobs. Both lookup and scheduling prioritize the relative first-use position within each of the graphics and compute histories so old files with compute appended last do not starve dispatch. No history format change is needed. This option adds file reads and descriptor preparation to the presentation thread and can warm unused states. Leave it unset to compare the registration-only path. With hitch timing, `preparing history pipeline` reports attempts before signature validation. Pass `--present` to the pipeline history test on a desktop to exercise lookahead and unavailable shader pairs. The test also checks for one validated compute lookup before live registration.
 - **First presentation.** Live registration can fill the worker queue before presentation-based lookahead begins. The real-time preset enables `DM_D3D12_STARTUP_PIPELINES=1`. When the host first provides the history shader callback, offer up to 16 graphics records from the existing lookahead queue before live registration. Use the same stage, integrity and signature checks and asynchronous pipeline workers as later lookahead. A missing pair can still be registered live. This may move shader library reads earlier and prepare unused states. Set the option to 0 to measure the normal post-present path.
 - **First visits.** With the library enabled, `DM_D3D12_SCAN_PIPELINES=1` lets the first live graphics miss scan the current submission for up to 96 other states. The scan follows nested lists and pipeline bindings on a copy of the committed queue state. The scan ignores predication and resource writes. A newly bound color or depth attachment may have no D3D12 allocation yet. Validate its recorded texture and view, derive the format and mip extent from the snapshot and avoid allocating resources or reading descriptor heaps for those attachments. Until the first target binding, use the committed queue attachments. A second distinct candidate lets four additional workers share the warmup queue. The live draw still checks the full state, signature and shader pair and waits if its job is in progress. Only live use can persist a rebuilt pipeline. A hit can therefore include compiler wait time. Compare guest intervals for the same signatures, with separate library copies and a control process, since the driver can also reuse previous work. Set the option to `0` to disable scanning in the real-time preset.
 - **Compute dispatch.** The old graphics-only cache left compute states to compile synchronously at first dispatch. Compute records use the same fixed size with the second shader name zeroed. The signature covers a compute version tag, DXIL, reflected bindings and NVN mode. By default registration schedules only states matching a prior dispatch. The worker owns the shader bytes and retains the root signature. A dispatch can take the job, load a native compute state directly or build on a miss. The hitch trace distinguishes compute hits and misses from graphics lookups.
@@ -235,7 +567,7 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each ent
 - **Separate Windows caches.** To compare two launch configurations without changing a shared library, the optional game entry `pipeline_cache` in the Windows launcher JSON selects the native cache file and associated sidecars when caching is enabled. Use an absolute file path in a writable directory. An explicit `DM_D3D12_PIPELINE_CACHE_FILE` takes priority. An absent or empty entry uses the work directory default. Cache selection does not change the game build or save location.
 - **Missing native library entries.** A driver change can invalidate the D3D12 library. The history file can also contain states newer than the most recent library checkpoint. Keep using the history even if the native library opens empty. After checking the signature against current DXIL, the background worker tries the library and builds a missing state from the same descriptor. The replay thread stores a rebuilt state at its first matching draw. A job claimed by the draw before the worker starts, or a failed background build, still has the ordinary creation path. Cache hits include states served by the warmup jobs. The `recompiled states` count includes each distinct rebuilt state consumed by a draw once.
 - **Check recovery.** Run `python windows/host/tests/run_pipeline_history.py --host <host.exe>` on a device with pipeline library support. It exercises compute storage and combined graphics pixel readback using the same first shader name with missing and invalid native libraries, then checks that truncated history remains untouched.
-- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#windows-arm64-frame-timing-on-121).
+- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#windows-arm64-frame-timing-on-121), [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
 
 ### Early depth tests for read-only pixel storage on Windows
 
@@ -243,6 +575,14 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each ent
 - **Cause:** NVN storage bindings become UAVs in HLSL, including buffers that the shader only reads. The driver can run expensive shading before rejecting hidden fragments. Generated HLSL can contain an unreachable alpha-test discard that DXC removes.
 - **Fix:** For generated pixel programs using raw storage, inspect optimized DXIL before enabling `[earlydepthstencil]`. Require a buffer load, a color output and a recognized set of read-only operations. Preserve the original program on unknown calls, a live discard, a storage write, an atomic, or a depth, stencil or coverage export. This path uses single-sample targets without alpha-to-coverage. The pipeline signature includes the DXIL bytes. Existing libraries require retranslation.
 - **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#frame-rate).
+
+### Windows repeats UAV barriers between storage reads
+
+- **Symptom:** Graphics draws and compute dispatches issue UAV barriers between consecutive reads of the same buffer.
+- **Cause:** A shader write marks a buffer for readback through the segment fence. Using that flag for ordering treats all later consumers as writers. Checking the whole binding list also attributes writes to unrelated buffers.
+- **Fix:** Track the last UAV access on each underlying storage buffer. Its first use after a transition needs no additional UAV barrier. In UAV state order any pair involving a write or atomic access. Two reads can proceed without a barrier. If another binding in that draw or dispatch aliases the same buffer for writing, issue the deferred barrier before executing the command. Keep the guest readback flag independent.
+- **Check:** The compile-time checks for `StorageOrder` cover consecutive reads, writes and a writable alias after a read. Run the Windows GPU storage and pipeline history tests to check readback and subsequent uniform reads.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
 
 ### Pixel shader storage reads use UAVs on Windows
 
@@ -306,6 +646,83 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each ent
 - **Test.** Run the Windows host with `--self-test` and `DM_D3D12_TEST_PRESENT=1` on a desktop. A hidden window exercises direct copies, flipped cropped blits, consecutive flips, alternating game readback and detach. Repeat with deferred copies alone and with both options. Check displayed content separately on the target device.
 - **Measure:** the host timing log counts deferred copies and allocator reuse waits. Compare both host frame intervals and DXGI display statistics, since the wait can fall inside time already available for pacing.
 - **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#windows-arm64-frame-timing-on-121).
+
+### Windows game thread waits for DXGI presentation
+
+- **Symptom:** The next frame's command producer waits for the rendering thread to release a guest mutex across presentation.
+- **Cause:** Even with the presentation copy queued asynchronously, the caller holds the guest mutex during the CPU part of `Present(0, 0)`.
+- **Fix:** With separate deferred presentation lists and `DM_D3D12_OVERLAP_PRESENT=1`, submit the copy and pace on the caller, then allow one DXGI call on a worker. Collect its status before the next game submission, swap-chain access, detach or destruction. Keep the copy fence and guest synchronization intact. A rendering thread that owns the window, DXGI refresh pacing, display statistics, an occluded window or a synchronous copy uses the direct path. The window owner must be able to process messages during a worker flip.
+- **Check:** Run the Windows pipeline history test with `--present`. It exercises consecutive copies and cropped blits, game readback and detach with a separate window thread. Compare intervals between DXGI returns when evaluating the worker. Host frame timestamps measure the caller's progress and can precede DXGI return.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows records identical presentation copies every frame
+
+- **Symptom:** With a presentation worker, the rendering thread still records the same copy or vertical blit and submits it before releasing the game.
+- **Cause:** A small set of guest images and swap-chain buffers recur with identical geometry and resource states. Resetting the presentation allocator and overwriting the descriptor heap prevents reuse of closed lists.
+- **Fix:** Retain up to six full-window lists with their allocators, descriptor pages, source placement and both resources. Match both resource objects, source state and vertical direction. Wait for the previous copy fence before executing a list again. The worker submits a hit, signals the direct queue and presents in order. Collect the signal value even if the subsequent flip fails. Keep recording normally for crops, pending uploads, open queries, trace captures, device removal diagnostics, synchronous presentation and cache misses. Release the lists after draining the worker and completing the copy on detach.
+- **Check:** Run the pipeline history tests with `--present` for consecutive copies, cropped and full-window blits, game readback and detach. Compare the swapped buffer after repeated and freshly recorded copies of the same source before presenting.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows resolves a large visibility pass at the frame fence
+
+- **Symptom:** A burst of occlusion reports adds GPU work just before the host waits for query results, even when the queue has gaps between earlier command lists.
+- **Cause:** Leaving every query on the last list puts all readback commands after the last draw. Resolving only complete pages at each split can spread that work across busy lists and leave a partial page behind.
+- **Fix:** At the end of the second list, after closing the active query, resolve completed occlusion and timestamp ranges if at least 64 occlusion queries have ended. Record the next occlusion slot and each timestamp page's resolved count. At segment end append the remaining results at their original eight-byte offsets. Reset the cursors with the segment. The segment fence still governs CPU access and publication to the guest.
+- **Check:** Resolve the same query heaps again into independent readback buffers after the final draw. After the fence compare every 64-bit result, including both sides of a split within a page.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows tracks tile damage that no later draw reads
+
+- **Symptom:** A large feedback draw records damage flags across most of a render target, then a different pass replaces the target without using those flags.
+- **Cause:** A shader pair can participate in several feedback groups. Only some of those groups feed a later snapshot.
+- **Fix:** Compile a second early-depth pixel shader with the same color calculation and no flag writes. Track up to 64 indexed writers per frame. An index address and count seen in an unconsumed group in the preceding frame can select that shader. Resolve preceding inputs before invalidating the current tile mask. After any unmarked writer, a later snapshot uses the entire image, with the ordinary samples-passed predicate when valid. An address reused for different geometry can change cost only. Missing shader variants or failed pipeline creation retain the marked path.
+- **Check:** Force unmarked writers even in groups with readers. Compare all rows of each refreshed image against its source before subsequent draws. Check both marked and whole-image refreshes.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows array texture layers repeat integer conversions
+
+- **Symptom:** An opaque feedback shader rounds unsigned layer fields and checks the converted array coordinates for NaN on every pixel.
+- **Cause:** SPIRV-Cross emits the general float layer conversion even for fields that already fit the layer range. DXC retains rounding and NaN checks in the resulting DXIL.
+- **Fix:** In the feedback tile variant, retain the unsigned extraction directly for constant widths from 1 to 16 that fit the input word. Every possible result is exactly representable as a float and inside the unsigned 16-bit clamp. Drop only the Z guard when the immediately preceding statements construct Z from an integer and test that exact vector. Keep the UV guards and sampler operations.
+- **Check:** The Windows real-time shader tests cover field limits, signed fields, invalid shifts, changed coordinates and mismatched predicates. Verify the variant against the timed binary and compare both orders on a moving route.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows texture size queries for gather offsets
+
+- **Symptom:** A fragment shader repeatedly obtains texture dimensions to offset gather coordinates by a fraction of a texel.
+- **Cause:** The shader cannot assume a view's dimensions from the output resolution. Several inputs can cover different mip levels or have different scales.
+- **Fix:** For profiled registers, emit a separate `.gather.dxil` with only matching space-zero Texture2D size expressions at view mip zero folded. Record the required slots and extents in the variant's manifest row. Build a companion pipeline only for the unmodified base pixel stage. During binding, inspect the actual SRV and its most detailed mip. Use the companion only after every required extent matches on this draw. Null views, unmatched sizes, missing variants and unsupported pipeline combinations retain the normal path. With hitch timing enabled, check for `gather extents matched` or `gather extents fallback`.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#found-on-this-game).
+
+### Integer coordinates in a Windows twelve-tap filter
+
+- **Symptom:** A full-screen filter fetches twelve texels even when its source coordinates are integral.
+- **Cause:** Four overlapping five-tap neighborhoods are weighted for fractional positions. On an integer position only the central cross contributes for finite source colors.
+- **Fix:** Select a reviewed filter through `windows_integer_filter` and check the translated HLSL digest before changing the base pixel program. Branch on both computed coordinates being exactly integral. Keep the original branch for fractional positions. Preserve the two distinct zero-valued fractional offsets through normalization to avoid changing rounding. Leave linked, alpha-tested and point programs alone. Check the rendered bits against an original draw with identical inputs and measure timing separately from the readback.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#found-on-this-game).
+
+### Packed vertex conversion before Windows draws
+
+- **Symptom:** The Windows timing log attributes part of vertex preparation to `signed packed` on draws with RGB10A2SN inputs.
+- **Cause:** The D3D12 input assembler needs expanded floats for this signed format. Converting four vertices in parallel required three vector divisions and an interleaved store.
+- **Fix:** On ARM64, sign-extend all four components of one vertex into NEON lanes. Multiply RGB by the exact high part of 1/511 and add the low part with a fused multiply-add. Keep W at unit scale and clamp the signed minimum to -1. Write one complete vertex per store. The host self-test compares every encoded component value against scalar division, including unaligned inputs and an odd stride. For four-byte attributes needing alignment alone, copy a constant four bytes per vertex so the compiler can inline the load and store.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#found-on-this-game).
+
+### Windows copies feedback images for a hidden first reader
+
+- **Symptom:** A draw samples its own color attachments and passes no depth samples. Each new feedback group still takes full-size snapshots before the draw.
+- **Cause.** A draw can be inside the viewport and completely hidden. The previous group's sample count cannot establish current visibility. Later readers may still need the image as it was before the first draw.
+- **Fix.** With grouped feedback and predication enabled, `DM_D3D12_FEEDBACK_VISIBILITY` names a verified vertex and fragment pair. Only certify original binaries with no vertex side effects, forced early depth testing and no pixel depth export. The replay requires an indexed depth test without stencil, alpha testing or guest predication. Two consecutive zero counts make the next first reader eligible for an extra GPU query. Preserve its vertex and raster state and depth comparison, remove its pixel stage and disable all writes. Keep this query outside the guest counter. Its current result predicates the single-level, single-slice snapshot copies. The original draw still runs. If a second reader reuses a snapshot, the inverse predicate fills it only when the first reader left the source unchanged. A barrier ends reuse. No extra CPU wait is needed.
+- **Check.** With hitch timing enabled, look for `feedback visibility probe` and `feedback visibility reuse`. Set `DM_D3D12_FEEDBACK_VISIBILITY=0` for a control. Check both a visible and a hidden group and compare independent query results before enabling a pair.
+- **Found on.** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Occluded draws still copy full Windows feedback textures
+
+- **Symptom:** A barrier between groups of draws triggers another set of full-size color snapshots even when the first group produced no visible samples.
+- **Cause:** The replay knows which draw can write each attachment. It only learns the samples-passed results after the segment fence, too late to avoid recording the copies.
+- **Fix:** The dense preset sets `DM_D3D12_PREDICATE_FEEDBACK=1` with grouped feedback. When the guest already counts samples and a group starts with at least three single-level, single-slice color snapshots of at least 1280 by 720, start a separate interval in that counter. At the next refresh resolve the still-open interval once to a dedicated GPU buffer. Predicate only the repeated copies for those sources. Zero samples preserve the initial pixels. Restore unconditional recording immediately after each copy. The guest still gets the sum of all intervals.
+- **Invalidation:** A clear, transfer or storage write invalidates the affected source. A query that ended before refresh, a list split or a new segment prevents use of the old interval. Initial snapshots, depth and array copies always run. Disable the switch for comparison. With hitch timing, look for `feedback predicate query`. The GPU self-test also exercises the path on a small target with visible and occluded triangles and an intervening clear.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
 
 ### Repeated attachment feedback on Windows
 
@@ -496,12 +913,20 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each ent
 - **Fix:** The real-time launcher sets `DM_D3D12_INDEPENDENT_PREFETCH=1`. Only a pending learned image in the same budget blocks speculative admission. With private copies enabled in mode 3, medium jobs can release staging after the private fence, including speculative jobs. Preserve evicted medium source snapshots within the existing deferred byte and count limits. Learned requests can reclaim their space. Refill known jobs first and then speculative images in descending registration order. Workers share immutable input only. Replay still checks the entire descriptor and byte range before using completed work. `DM_D3D12_HITCH_TIMING=1` logs both resumed speculative jobs and sampled large ASTC serials. Set `DM_D3D12_INDEPENDENT_PREFETCH=0` for the original policy.
 - **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#frame-rate).
 
+### CPU texture uploads revisit the same block columns
+
+- **Symptom:** First use of several block-compressed textures stalls command recording even with pooled upload buffers.
+- **Cause:** Converting one row at a time revisits each 512-byte group of bytes (GOB) eight times. Consecutive source columns can be several kilobytes apart.
+- **Fix:** For complete groups of eight rows with a whole number of 64-byte columns, copy all eight rows of a GOB before advancing to the next column. Use the active texture order for the four 16-byte pieces per row. Retain the original per-row loop at band boundaries and for partial columns. The source block stride still includes the level's tile depth and height.
+- **Check:** The texture CPU test compares both GOB orders against byte addresses, including an array layer, 3D slices, padded destination pitches and requests that leave the first and last rows untouched.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
 ### Small Windows sampled texture allocations during recording
 
 - **Symptom:** Frames that have already prepared the large textures still spend several milliseconds allocating a group of small images before upload.
 - **Cause:** Each foreground miss allocates a committed default resource. Pooling upload buffers only addresses the staging cost.
-- **Fix:** The real-time launcher sets `DM_D3D12_PLACE_SAMPLED=1`. During graphics recording, place single-layer 2D sampled textures with standard alignment and allocations up to 1 MiB on dedicated 4 MiB non-render-target pages. Retain each range for the resource lifetime and activate it with an aliasing barrier before initialization. Private prefetch work and preview handles keep committed resources. Fall back to committed allocation when placement is unavailable. Set the switch to 0 for comparison. With hitch tracing, fast frames with at least 32 uploads also report allocation, recording and submission costs.
-- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#frame-rate).
+- **Fix:** The real-time and dense launcher presets set `DM_D3D12_PLACE_SAMPLED=1`. During graphics recording, place single-layer 2D sampled textures with standard alignment and allocations up to 1 MiB on dedicated 4 MiB non-render-target pages. Retain each range for the resource lifetime and activate it with an aliasing barrier before initialization. Private prefetch work and preview handles keep committed resources. Fall back to committed allocation when placement is unavailable. Set the switch to 0 for comparison. With hitch tracing, fast frames with at least 32 uploads also report allocation, recording and submission costs.
+- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#frame-rate), [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
 
 ### Windows texture uploads stall on staging allocation
 
@@ -509,6 +934,13 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each ent
 - **Cause:** Each remaining synchronous upload created and mapped a committed upload buffer. The CPU paid that cost repeatedly during command recording.
 - **Fix:** The real-time launcher enables `DM_D3D12_POOL_TEXTURE_UPLOADS=1`. Reserve slices from the persistently mapped upload pages, aligning the start of each texture to 512 bytes. Apply the same base to every mip and layer for both CPU writes and GPU copy locations. Limit the additional reservations to 2 MiB per segment including padding. Reset usage with the other upload pages after the segment fence. Background workers keep private buffers because their jobs can outlive the segment. Oversized and overflow requests also use private buffers. Set the option to `0` for a control run.
 - **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md#frame-rate).
+
+### Windows driver constant buffer comparison during recording
+
+- **Symptom:** The CPU spends time rebinding unchanged driver constants while the GPU waits between command lists.
+- **Cause:** With LLVM MinGW ARM64 at O2, array equality on the driver block compiled to a byte loop. A match scanned all 2,560 bytes.
+- **Fix:** Compare the complete byte arrays with `std::memcmp`. They contain initialized bytes with no structure padding. Preserve the invalid-address check so the first bind after resetting uploads always writes the block.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#found-on-this-game).
 
 ### Windows command recording stalls during resource registration
 
@@ -1694,6 +2126,13 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`), Vulkan, D3D12 and OpenGL. Each ent
 - **Found on:** [Absolum](../../dm/games/0100A83022A22000/README.md) (FNA3D's NVN driver, `FNA3D_Driver_NVN.cpp`).
 
 ## Uniforms, copies and ordering
+
+### Aligned shader storage views on Windows
+
+- **Symptom:** A dialogue box shows ruby text but no body text even though the uploaded glyph atlas contains the missing characters.
+- **Cause:** Translated shaders add the low address bits to offsets relative to an aligned storage descriptor. Binding the exact guest address in D3D12 counted those bits twice.
+- **Fix:** Read the alignment from the shader library and reserve the leading bytes in GPU storage. Include them in raw views and account for them in copies and aliases. Keep guest ownership and writeback limited to the bound range so adjacent draws can use independent data.
+- **Found on:** [Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#rendering-and-shaders).
 
 ### Depth plane copies between depth formats
 

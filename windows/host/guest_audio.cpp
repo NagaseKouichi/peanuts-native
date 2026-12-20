@@ -29,7 +29,7 @@ constexpr char setup_symbol[] = "_ZN2nn5audio3dsp20CommandListProcessor5SetupEPK
 constexpr char generate_symbol[] = "_ZN2nn5audio6server17AudioRenderSystem15GenerateCommandENS_4SpanISt4byteEE";
 constexpr char generate_raw_symbol[] = "_ZN2nn5audio6server17AudioRenderSystem15GenerateCommandEPvm";
 constexpr char update_symbol[] = "_ZN2nn5audio6server17AudioRenderSystem10UpdateImplEPvmS3_mPKvm";
-constexpr char update_raw_symbol[] = "_ZN2nn5audio6server17AudioRenderSystem6UpdateEPvmS3_mPKvm";
+constexpr char update_symbol_outer[] = "_ZN2nn5audio6server17AudioRenderSystem6UpdateEPvmS3_mPKvm";
 constexpr char lock_symbol[] = "_ZN2nn2os12SdkMutexType4LockEv";
 constexpr char unlock_symbol[] = "_ZN2nn2os12SdkMutexType6UnlockEv";
 constexpr char mutex_lock_symbol[] = "_ZN2nn2os9LockMutexEPNS0_9MutexTypeE";
@@ -49,7 +49,7 @@ struct AudioCommands {
     size_t bytes = 0;
 };
 thread_local AudioCommands *active_commands;
-thread_local void *generated_raw_system;
+thread_local void *generated_system;
 using MutexOperation = void (*)(void *);
 struct RenderMutex {
     size_t offset = 0;
@@ -107,7 +107,7 @@ struct CommandSpan { void *data; size_t bytes; };
 template<class Result, const char *Symbol>
 Result generate_commands(void *system, void *storage, size_t bytes)
 {
-    if constexpr (Symbol == generate_raw_symbol) generated_raw_system = system;
+    generated_system = system;
     const auto generate = guest_function<Result (*)(void *, void *, size_t)>(Symbol);
     if (!render_mutex.lock) return generate(system, storage, bytes);
     auto *mutex = static_cast<uint8_t *>(system) + render_mutex.offset;
@@ -278,8 +278,8 @@ struct AudioWorker {
     unsigned rate = 0, samples = 0;
     RenderMutex mutex{};
     bool raw_commands = false, effects = false;
-    void *raw_system = nullptr;
-    uint64_t raw_renders = 0, last_update = 0;
+    void *render_system = nullptr;
+    uint64_t renders = 0, last_update = 0;
     bool updated = false;
     struct CapturedFrame { Frame pcm; size_t samples; };
     std::deque<CapturedFrame> catch_up;
@@ -301,16 +301,16 @@ struct AudioWorker {
 };
 std::mutex workers_lock;
 std::map<void *, std::shared_ptr<AudioWorker>> workers;
-std::mutex raw_audio_lock;
-std::condition_variable raw_frame_ready;
+std::mutex render_lock;
+std::condition_variable frame_ready;
 
-AudioWorker::CapturedFrame render_raw(AudioWorker &worker, ChangeRenderer render, uint32_t &result)
+AudioWorker::CapturedFrame capture_frame(AudioWorker &worker, ChangeRenderer render, uint32_t &result)
 {
     AudioCommands commands{};
     const auto saved_mutex = render_mutex;
     auto *saved_commands = active_commands;
     render_mutex = worker.mutex;
-    generated_raw_system = nullptr;
+    generated_system = nullptr;
     active_commands = &commands;
     result = render(worker.objects[0], worker.objects[1]);
     active_commands = saved_commands;
@@ -318,32 +318,31 @@ AudioWorker::CapturedFrame render_raw(AudioWorker &worker, ChangeRenderer render
 
     AudioWorker::CapturedFrame frame{};
     if (!result) {
-        if (generated_raw_system) worker.raw_system = generated_raw_system;
-        ++worker.raw_renders;
-        frame.samples = get_pcm(commands, frame.pcm, worker.rate, worker.samples, true);
-        raw_frame_ready.notify_all();
+        if (generated_system) worker.render_system = generated_system;
+        ++worker.renders;
+        frame.samples = get_pcm(commands, frame.pcm, worker.rate, worker.samples, worker.raw_commands);
+        frame_ready.notify_all();
     }
     return frame;
 }
 
-uint32_t update_raw_audio(void *system, void *output, size_t output_size, void *performance,
+uint32_t update_audio(void *system, void *output, size_t output_size, void *performance,
                           size_t performance_size, const void *input, size_t input_size)
 {
     using Update = uint32_t (*)(void *, void *, size_t, void *, size_t, const void *, size_t);
-    const auto original = guest_function<Update>(update_raw_symbol);
+    const auto original = guest_function<Update>(update_symbol_outer);
     if (!original) return 0xf001;
-    std::unique_lock lock(raw_audio_lock);
+    std::unique_lock lock(render_lock);
     std::shared_ptr<AudioWorker> selected, unassigned;
     unsigned available = 0;
     {
         const std::lock_guard registry_lock(workers_lock);
         for (const auto &[handle, worker] : workers) {
-            if (!worker->raw_commands) continue;
-            if (worker->raw_system == system) {
+            if (worker->render_system == system) {
                 selected = worker;
                 break;
             }
-            if (!worker->raw_system) {
+            if (!worker->render_system) {
                 ++available;
                 unassigned = worker;
             }
@@ -351,26 +350,28 @@ uint32_t update_raw_audio(void *system, void *output, size_t output_size, void *
     }
     if (!selected && available == 1) {
         selected = std::move(unassigned);
-        selected->raw_system = system;
+        selected->render_system = system;
     }
     if (!selected || !selected->effects) {
         lock.unlock();
         return original(system, output, output_size, performance, performance_size, input, input_size);
     }
+    // Both SDK command layouts take the outer Update path. A second
+    // update can replace the new effect state before its first DSP block.
     auto &worker = *selected;
-    if (worker.updated && worker.last_update == worker.raw_renders) {
+    if (worker.updated && worker.last_update == worker.renders) {
         using namespace std::chrono_literals;
-        const auto rendered = [&] { return worker.last_update != worker.raw_renders; };
+        const auto rendered = [&] { return worker.last_update != worker.renders; };
         if ((worker.run_state.load(std::memory_order_acquire) & 1) && worker.catch_up.empty())
-            raw_frame_ready.wait_for(lock, 15ms, rendered);
+            frame_ready.wait_for(lock, 15ms, rendered);
         if (!rendered()) {
             constexpr size_t queue_limit = 8;
             if (worker.catch_up.size() >= queue_limit)
-                raw_frame_ready.wait_for(lock, 40ms, [&] { return worker.catch_up.size() < queue_limit; });
+                frame_ready.wait_for(lock, 40ms, [&] { return worker.catch_up.size() < queue_limit; });
             if (const auto render = guest_function<ChangeRenderer>(execute_symbol)) {
                 // Run the DSP before the next update can overwrite an effect's new-state bit.
                 uint32_t result;
-                auto frame = render_raw(worker, render, result);
+                auto frame = capture_frame(worker, render, result);
                 if (frame.samples && worker.catch_up.size() < queue_limit)
                     worker.catch_up.push_back(std::move(frame));
             }
@@ -378,7 +379,7 @@ uint32_t update_raw_audio(void *system, void *output, size_t output_size, void *
     }
     const auto result = original(system, output, output_size, performance, performance_size, input, input_size);
     worker.updated = true;
-    worker.last_update = worker.raw_renders;
+    worker.last_update = worker.renders;
     return result;
 }
 
@@ -461,24 +462,18 @@ void run_audio(void *data)
         }
         uint32_t result = 0;
         size_t samples = 0;
-        if (worker.raw_commands) {
-            const std::lock_guard lock(raw_audio_lock);
+        {
+            const std::lock_guard lock(render_lock);
             AudioWorker::CapturedFrame frame;
             if (worker.catch_up.empty()) {
-                frame = render_raw(worker, render, result);
+                frame = capture_frame(worker, render, result);
             } else {
                 frame = worker.catch_up.front();
                 worker.catch_up.pop_front();
-                raw_frame_ready.notify_all();
+                frame_ready.notify_all();
             }
             pcm = frame.pcm;
             samples = frame.samples;
-        } else {
-            AudioCommands commands{};
-            active_commands = &commands;
-            result = render(worker.objects[0], worker.objects[1]);
-            active_commands = nullptr;
-            samples = get_pcm(commands, pcm, worker.rate, worker.samples, false);
         }
         ++rendered;
         audible = false;
@@ -630,7 +625,7 @@ void create_audio_worker(void *handle, const Parameters &parameters)
 {
     const unsigned rate = parameters[0], samples = parameters[1];
     const bool raw_commands = !windows_guest_symbol(generate_symbol) && windows_guest_symbol(generate_raw_symbol);
-    const auto mutex = find_render_mutex(raw_commands ? update_raw_symbol : update_symbol);
+    const auto mutex = find_render_mutex(raw_commands ? update_symbol_outer : update_symbol);
     if ((rate != 48000 && rate != 32000) || !samples || samples > Frame{}.size() / 2 ||
         !mutex.lock || !mutex.unlock || (!raw_commands && !windows_guest_symbol(generate_symbol)) ||
         !guest_function<ChangeRenderer>(execute_symbol))
@@ -776,11 +771,77 @@ uint32_t audio_open_no_event(void *handle, const void *guest, void *work, size_t
     return audio_open(handle, nullptr, guest, work, size);
 }
 
+// The hardware C API normally opens hwopus. As in hle_codec.c, use the
+// guest SDK's software decoder and keep its larger object out of the game's
+// HardwareOpusDecoderType. Reserve the first 512 bytes of the work buffer
+// for that state, preserving the alignment of the remaining decoder work.
+constexpr size_t opus_state_size = 0x200;
+struct HardwareOpus { void *state; };
+
+size_t opus_size(int rate, int channels, int)
+{
+    const auto size = guest_function<size_t (*)(int, int)>("_ZN2nn5codec28GetOpusDecoderWorkBufferSizeEii");
+    const auto bytes = size ? size(rate, channels) : 0;
+    return bytes && bytes <= SIZE_MAX - opus_state_size ? bytes + opus_state_size : 0;
+}
+
+int opus_initialize(HardwareOpus *decoder, int rate, int channels, void *buffer, size_t bytes, int)
+{
+    const auto init = guest_function<int (*)(void *, int, int, void *, size_t)>(
+        "_ZN2nn5codec21InitializeOpusDecoderEPNS0_15OpusDecoderTypeEiiPvm");
+    if (!init || !buffer || bytes <= opus_state_size || !decoder) return 8;
+    std::memset(buffer, 0, opus_state_size);
+    const auto result = init(buffer, rate, channels, static_cast<std::byte *>(buffer) + opus_state_size,
+                             bytes - opus_state_size);
+    decoder->state = result ? nullptr : buffer;
+    return result;
+}
+
+void opus_finalize(HardwareOpus *decoder)
+{
+    const auto finish = guest_function<void (*)(void *)>("_ZN2nn5codec19FinalizeOpusDecoderEPNS0_15OpusDecoderTypeE");
+    if (decoder->state && finish) finish(decoder->state);
+    decoder->state = nullptr;
+}
+
+void opus_reset(HardwareOpus *decoder)
+{
+    const auto reset = guest_function<void (*)(void *)>("_ZN2nn5codec16ResetOpusDecoderEPNS0_15OpusDecoderTypeE");
+    if (decoder->state && reset) reset(decoder->state);
+}
+
+int opus_rate(const HardwareOpus *decoder)
+{
+    const auto rate = guest_function<int (*)(const void *)>("_ZN2nn5codec24GetOpusDecoderSampleRateEPKNS0_15OpusDecoderTypeE");
+    return decoder->state && rate ? rate(decoder->state) : 0;
+}
+
+int opus_channels(const HardwareOpus *decoder)
+{
+    const auto channels = guest_function<int (*)(const void *)>("_ZN2nn5codec26GetOpusDecoderChannelCountEPKNS0_15OpusDecoderTypeE");
+    return decoder->state && channels ? channels(decoder->state) : 0;
+}
+
+int opus_decode(HardwareOpus *decoder, size_t *consumed, int *samples, int16_t *out, size_t capacity,
+                const void *packet, size_t bytes)
+{
+    using Decode = int (*)(void *, size_t *, int *, int16_t *, size_t, const void *, size_t);
+    const auto decode = guest_function<Decode>("_ZN2nn5codec21DecodeOpusInterleavedEPNS0_15OpusDecoderTypeEPmPiPsmPKvm");
+    return decoder->state && decode ? decode(decoder->state, consumed, samples, out, capacity, packet, bytes) : 4;
+}
+
 } // namespace
 
 std::span<const HostImport> windows_audio_imports() noexcept
 {
     static const std::array imports{
+        HostImport{"_ZN2nn5codec36GetHardwareOpusDecoderWorkBufferSizeEiii", reinterpret_cast<uint64_t>(opus_size)},
+        HostImport{"_ZN2nn5codec29InitializeHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeEiiPvmi", reinterpret_cast<uint64_t>(opus_initialize)},
+        HostImport{"_ZN2nn5codec27FinalizeHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeE", reinterpret_cast<uint64_t>(opus_finalize)},
+        HostImport{"_ZN2nn5codec24ResetHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeE", reinterpret_cast<uint64_t>(opus_reset)},
+        HostImport{"_ZN2nn5codec32GetHardwareOpusDecoderSampleRateEPKNS0_23HardwareOpusDecoderTypeE", reinterpret_cast<uint64_t>(opus_rate)},
+        HostImport{"_ZN2nn5codec34GetHardwareOpusDecoderChannelCountEPKNS0_23HardwareOpusDecoderTypeE", reinterpret_cast<uint64_t>(opus_channels)},
+        HostImport{"_ZN2nn5codec33DecodeOpusInterleavedWithHardwareEPNS0_23HardwareOpusDecoderTypeEPmPiPsmPKvm", reinterpret_cast<uint64_t>(opus_decode)},
         HostImport{work_size_symbol, reinterpret_cast<uint64_t>(audio_work_size)},
         HostImport{open_symbol, reinterpret_cast<uint64_t>(audio_open_no_event)},
         HostImport{open_event_symbol, reinterpret_cast<uint64_t>(audio_open)},
@@ -790,7 +851,7 @@ std::span<const HostImport> windows_audio_imports() noexcept
         HostImport{setup_symbol, reinterpret_cast<uint64_t>(setup_commands)},
         HostImport{generate_symbol, reinterpret_cast<uint64_t>(generate_commands<CommandSpan, generate_symbol>)},
         HostImport{generate_raw_symbol, reinterpret_cast<uint64_t>(generate_commands<size_t, generate_raw_symbol>)},
-        HostImport{update_raw_symbol, reinterpret_cast<uint64_t>(update_raw_audio)},
+        HostImport{update_symbol_outer, reinterpret_cast<uint64_t>(update_audio)},
     };
     return imports;
 }

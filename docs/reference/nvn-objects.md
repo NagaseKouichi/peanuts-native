@@ -305,6 +305,13 @@ Games read this count as a position in their own command memory and size their h
 
 ## Queues and syncs
 
+### Windows texture initialization waits for queue submission
+
+- **Symptom:** With `DM_HORIZON_WAIT_WORK`, the main thread repeatedly waits in `texture_initialize` while `queue_submit` owns the graphics lock. The presenting thread can then wait for the main thread to finish preparing the next frame.
+- **Cause:** Fresh texture initialization and descriptor registration used the same exclusive lock as D3D12 command recording and fence waits. The renderer needs stable descriptors for the current submission, but the next submission can prepare its own values concurrently.
+- **Fix:** With `DM_D3D12_OVERLAP_REGISTRATION=1`, collect new color target dimensions and descriptor values under a separate mutex during submission. Close the queue and publish those values under the graphics lock before releasing it. Reinitialization of a live texture, finalization and descriptor deletion keep the original lock. ASTC prefetch needs the live renderer and disables this path. Deferred target allocation errors now fail submission instead of returning false from texture initialization. Set the option to `0` for synchronous registration.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#found-on-this-game).
+
 ### Bindings belong to each queue
 
 - **Symptom:** choosing X-2 after the collection launcher crashes in `keys_hash`, reading control address `0x8000000000`; the program object now contains command-buffer data.

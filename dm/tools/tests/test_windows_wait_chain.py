@@ -13,6 +13,18 @@ def event(tid, frame, start, signal, end, producer, kind='address'):
 
 
 class WaitChain(unittest.TestCase):
+    def test_yield_modes(self):
+        events = read_log([
+            event(1, 4, 1, 11, 11, 2),
+            event(2, 0, 1, 0, 6, 0, 'yield') + ' requested -2 ns',
+            event(2, 0, 6, 0, 11, 0, 'yield-hint') + ' requested -1 ns',
+        ])
+        self.assertEqual([e.requested_ns for e in events[2]], [-2, -1])
+        self.assertEqual(summarize(events, 5, 5, 4)[1], {
+            ('0x1', '0x2', 'yield'): 5,
+            ('0x1', '0x2', 'yield-hint'): 5,
+        })
+
     def test_nested_boundaries(self):
         events = read_log([
             event(2, 0, 16, 21, 25, 3),

@@ -19,6 +19,14 @@ float4 fragment_main() : SV_Target
 }
 
 Texture2DArray<float4> previous : register(t0);
+Texture2DArray<float4> dimensions : register(t1);
+
+float4 feedback_vertex(uint id : SV_VertexID) : SV_Position
+{
+    uint width, height, layers;
+    dimensions.GetDimensions(width, height, layers);
+    return width == 16 && height == 16 ? vertex_main(id) : float4(4, 4, 0, 1);
+}
 
 float4 feedback_main(float4 position : SV_Position) : SV_Target
 {

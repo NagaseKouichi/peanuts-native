@@ -65,10 +65,10 @@ def run():
             subprocess.run([sys.executable, REPO / 'dm/tools/patch_nso.py', nso, folder,
                             module, '--target', target], env=env, check=True)
 
-        def execute(folder, expected, success=True, extra=()):
-            process = subprocess.run([args.host, '--run-module', folder / 'fixture',
+        def execute(folder, expected, success=True, extra=(), module='fixture', environment=None):
+            process = subprocess.run([args.host, '--run-module', folder / module,
                                       '0x400000', '19200000', *extra], text=True,
-                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, env=environment)
             if (process.returncode == 0) != success or expected not in process.stdout:
                 raise RuntimeError(f'Status {process.returncode}: {process.stdout}')
             print(process.stdout.strip())
@@ -76,6 +76,18 @@ def run():
         windows = work / 'windows'
         rewrite('windows', windows)
         execute(windows, 'Windows NSO returned 42')
+        step = work / 'frame-step'
+        subprocess.run([args.compiler, '-DNSO_FRAME_STEP_TEST', '-c', asm, '-o', obj], check=True)
+        write_nso(nso, fixture_text(obj))
+        rewrite('windows', step, 'main')
+        layout = step / 'main.fixups.tsv'
+        original = layout.read_text(encoding='utf-8')
+        layout.write_text('# FPS_STATE_OFF\t0x8000\n' + original, encoding='utf-8')
+        execute(step, 'Windows NSO returned 42', module='main',
+                environment=dict(env, DM_FPS_ELAPSED_STEP='1', DM_FPS_TARGET='60'))
+        layout.write_text('# FPS_STATE_OFF\t0x4000\n' + original, encoding='utf-8')
+        execute(step, 'Invalid Windows NSO frame step page', success=False, module='main')
+        write_nso(nso, image)
         android = work / 'android'
         rewrite('android', android)
         execute(android, 'must be rewritten with --target windows', success=False)

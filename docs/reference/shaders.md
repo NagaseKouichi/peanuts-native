@@ -2,6 +2,23 @@
 
 Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_build.py`, `dmsh_xlate`, `Program.cs`) and their pipelines. Each entry: symptom, cause, fix, the games it was found on. The [symptom index](../agents/symptoms.md) lists every symptom.
 
+## Windows translation
+
+### Pixel counter contention in DXIL
+
+- **Unsigned depth maxima:** Adjacent pixels can contend on four words per tile. For a single unobserved 24-bit depth maximum, the Windows translator selects the first active lane's aligned 16-byte block. Lanes in that block reduce the four words with one vector `WaveActiveMax`. The first lane issues an atomic for each nonzero component. Zero cannot increase an unsigned maximum, so an absent word never causes an extra access. Lanes in other blocks retain their original atomic writes. Keep the original shader if it consumes the atomic result or has other UAV accesses.
+- **Symptom:** One low-resolution pixel pass takes over a millisecond, even with no depth test.
+- **Cause:** Active pixels contend on the same storage words. The shader already uses a ballot for visibility, but independent integer sums still issue an atomic operation per contributing pixel.
+- **Fix:** In Windows fragment translation, recognize wave shaders whose sole UAV is used exclusively for unsigned additions with unobserved return values. For addresses derived from a uniform base and literal offsets, reduce the active lanes inside each branch with `WaveActiveSum` and add the result from the first active lane. The sum is associative modulo 2³². Keep the original operations if the shader can observe an intermediate result. To find an expensive draw when pass numbers vary, set `DM_HORIZON_TIMING=1`, `DM_D3D12_GPU_TIMING=1`, `DM_D3D12_GPU_PASS_FRAME` to the frame number and `DM_D3D12_GPU_DRAW_PASS=all`. The timestamp pool is finite, so compare the sampled draw count against the pass totals. Leave verbose frame tracing off during measurement.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Front-facing normals inverted in DXIL
+
+- **Symptom:** Stone floors appear dark pink with black seams and little response to nearby lights on Windows ARM64.
+- **Cause:** The generated HLSL turns a front-facing predicate into a signed mask, converts it to float and multiplies by -2 before subtracting 1. DXC emits `sitofp i1` for the mask. On the tested adapter, a front-facing pixel with an upward vertex normal produced zero in the positive-sign test, reversing its normal.
+- **Fix:** Fold the inner sign test to the original face predicate before DXC compilation, including tests nested inside another comparison mask. Explicitly negate the 0/1 float conversion to keep true at -1. If a single-definition temporary holds a bitcast mask, rewrite only its numeric conversion so integer users retain the original bits. Rebuild the affected DXIL variants.
+- **Found on:** [Echoes of Wisdom](../../dm/games/01008CF01BAAC000/README.md#rendering-and-shaders).
+
 ## Containers by engine
 
 ### Level-5 VFS3 shader objects

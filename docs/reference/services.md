@@ -4,6 +4,20 @@ SDK calls and system services the host answers (`dm/host/hle_*.c`). Each entry: 
 
 ## Service connections
 
+### Windows direct launch and indexed cache storage
+
+- **Symptom:** The SDK aborts with result `0xf001` after application functions command 123, filesystem command 62 or application functions command 27.
+- **Cause:** The Windows application and filesystem services lacked the previous program index and the cache storage interfaces.
+- **Fix:** Return the HOME launch index of -1. Give each cache index a separate transaction directory under the game's save root. Enumerate indices through the cache reader and use the index in the save attribute when opening a writable cache. A missing index must never select account or device data.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### Windows clock snapshots
+
+- **Symptom:** Creating a standard clock snapshot returns `0x11a0b` during startup.
+- **Cause:** Publishing the shared clock page alone leaves SDK snapshot and difference calls without a service implementation.
+- **Fix:** Build the snapshot from the guest clock, compare steady clock source IDs before calculating elapsed time and use network time when the sources differ. Account for automatic correction when measuring user clock adjustments.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
 ### SDK calls that open a system service through sm
 
 - **Symptom:** `sm::Initialize` aborts right after `ConnectToNamedPort` (SVC 0x1F) and `SendSyncRequest` (0x21); abort inside `nn::sm::Initialize`, the log showing `SVC 0x1f` (ConnectToNamedPort, port name `sm:`) and `SVC 0x21` answered by placeholders, then an `nn::diag` abort; abort with no message at start-up in a service call the host has no hook for (`Break` from `sdk+…` with an `nn::diag` backtrace).

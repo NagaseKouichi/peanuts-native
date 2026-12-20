@@ -7,7 +7,7 @@ import re
 # GraphicsPipelineCache::Recipe::fields serializes two 16-byte names, a
 # little-endian signature and the guest key with no compiler padding.
 RECORD = 323
-LIMIT = 2048
+LIMIT = 4096
 CLAIM = re.compile(r'D3D12 history ([0-9a-f]{16}) foreground ')
 DRAW = re.compile(r'Frame (\d+) pipeline ([0-9a-f]{16}) hit,')
 

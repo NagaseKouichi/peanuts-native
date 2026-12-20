@@ -54,6 +54,7 @@ public:
 private:
     struct Dynamic;
     struct FrameClock;
+    struct ElapsedTrace;
     void *allocation_ = nullptr;
     size_t allocation_size_ = 0;
     std::byte *base_ = nullptr;
@@ -61,6 +62,8 @@ private:
     uint64_t front_ = 0, front_length_ = 0, back_ = 0, back_length_ = 0;
     std::unique_ptr<Dynamic> dynamic_;
     std::unique_ptr<FrameClock> frame_clock_;
+    std::unique_ptr<ElapsedTrace> elapsed_trace_;
+    uint32_t *movie_flag_ = nullptr;
     std::vector<uint16_t *> frame_limits_;
     uint16_t frame_limit_value_ = 0;
     std::array<GuestRegion, 3> regions_{};

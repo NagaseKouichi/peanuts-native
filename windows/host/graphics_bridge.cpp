@@ -121,8 +121,14 @@ std::mutex window_parameters_lock;
 struct RecordedSegment {
     std::span<const std::byte> bytes;
     uint64_t handle, next;
+    std::unique_ptr<uint8_t[]> storage{};
+    bool readable() const
+    {
+        return storage || windows_guest_readable(reinterpret_cast<uint64_t>(bytes.data()), bytes.size());
+    }
 };
 std::map<uint64_t, RecordedSegment> recordings;
+std::map<uint8_t *, std::unique_ptr<uint8_t[]>> pending_segments;
 
 
 void erase_recording(uint64_t handle)
@@ -164,6 +170,15 @@ public:
 
     HWND handle() const noexcept { return window_.load(); }
 
+    void frame_presented(const void *native, const nvn_d3d12::PresentInfo &info) noexcept
+    {
+        if (!show_fps_ || native != handle()) return;
+        const std::lock_guard lock(fps_mutex_);
+        fps_info_ = info;
+        ++fps_frames_;
+        fps_outputs_ += info.outputs;
+    }
+
     void pipeline_creation(bool active) noexcept
     {
         if (active) {
@@ -204,30 +219,100 @@ private:
     struct Startup { GameWindow *owner; int width, height; HANDLE ready; };
     static constexpr UINT pipeline_message = WM_APP + 1;
     static constexpr UINT_PTR pipeline_timer = 1;
+    static constexpr UINT_PTR fps_timer = 2;
+    static constexpr int fps_width = 440;
     static constexpr auto notice_class = L"PeanutsNativePipelineNotice";
     static constexpr auto notice_text = L"Creating graphics pipelines\u2026";
+    static constexpr auto fps_class = L"PeanutsNativeFps";
 
-    static LRESULT CALLBACK paint_notice(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
+    static bool setting_enabled(const char *name)
+    {
+        const auto *value = std::getenv(name);
+        return value && std::strcmp(value, "1") == 0;
+    }
+
+    static LRESULT CALLBACK overlay_dispatch(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
     {
         if (message == WM_NCHITTEST) return HTTRANSPARENT;
         if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
-        if (message != WM_PAINT) return DefWindowProcW(window, message, wparam, lparam);
-        PAINTSTRUCT paint{};
-        const auto dc = BeginPaint(window, &paint);
-        RECT bounds{};
-        GetClientRect(window, &bounds);
-        FillRect(dc, &bounds, reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(255, 255, 255));
-        const auto font = CreateFontW(-MulDiv(14, GetDpiForWindow(window), 96), 0, 0, 0, FW_NORMAL,
-                                      FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                      CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-        const auto previous = font ? SelectObject(dc, font) : nullptr;
-        DrawTextW(dc, notice_text, -1, &bounds, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-        if (previous) SelectObject(dc, previous);
-        if (font) DeleteObject(font);
-        EndPaint(window, &paint);
-        return 0;
+        return DefWindowProcW(window, message, wparam, lparam);
+    }
+
+    static bool draw_overlay(HWND window, const wchar_t *text, POINT position, SIZE size, UINT dpi)
+    {
+        const auto screen = GetDC(nullptr);
+        if (!screen) return false;
+        const auto dc = CreateCompatibleDC(screen);
+        const auto bitmap = CreateCompatibleBitmap(screen, size.cx, size.cy);
+        bool updated = false;
+        if (dc && bitmap) {
+            const auto previous_bitmap = SelectObject(dc, bitmap);
+            RECT bounds{0, 0, size.cx, size.cy};
+            FillRect(dc, &bounds, reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, RGB(255, 255, 255));
+            const auto font = CreateFontW(-MulDiv(14, dpi, 96), 0, 0, 0, FW_NORMAL,
+                                          FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                          CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+            const auto previous_font = font ? SelectObject(dc, font) : nullptr;
+            DrawTextW(dc, text, -1, &bounds, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            if (previous_font) SelectObject(dc, previous_font);
+            if (font) DeleteObject(font);
+            POINT origin{};
+            BLENDFUNCTION blend{AC_SRC_OVER, 0, 235, 0};
+            updated = UpdateLayeredWindow(window, screen, &position, &size, dc, &origin, 0, &blend, ULW_ALPHA);
+            SelectObject(dc, previous_bitmap);
+        }
+        if (bitmap) DeleteObject(bitmap);
+        if (dc) DeleteDC(dc);
+        ReleaseDC(nullptr, screen);
+        return updated;
+    }
+
+    static HWND create_overlay(HWND owner, const wchar_t *name, const wchar_t *text)
+    {
+        const auto instance = GetModuleHandleW(nullptr);
+        WNDCLASSW descriptor{};
+        descriptor.lpfnWndProc = overlay_dispatch;
+        descriptor.hInstance = instance;
+        descriptor.lpszClassName = name;
+        if (!RegisterClassW(&descriptor) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return nullptr;
+        return CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT,
+                               name, text, WS_POPUP, 0, 0, 0, 0, owner, nullptr, instance, nullptr);
+    }
+
+    void place_overlay(HWND owner, HWND &overlay, const wchar_t *name, const wchar_t *text,
+                       bool visible, int width_dip, bool centered)
+    {
+        RECT client{};
+        if (!visible || GetForegroundWindow() != owner || IsIconic(owner) ||
+            !GetClientRect(owner, &client) || client.right <= 0 || client.bottom <= 0) {
+            if (overlay && IsWindowVisible(overlay)) ShowWindow(overlay, SW_HIDE);
+            return;
+        }
+        if (!overlay) overlay = create_overlay(owner, name, text);
+        if (!overlay) return;
+        const auto dpi = GetDpiForWindow(owner);
+        const auto margin = MulDiv(16, dpi, 96);
+        const auto width = std::min(MulDiv(width_dip, dpi, 96), int(client.right));
+        const auto height = MulDiv(32, dpi, 96);
+        const auto x = centered ? (client.right - width) / 2 : std::min<LONG>(margin, client.right - width);
+        const bool stack = centered && show_fps_ && fps_text_[0] && x < MulDiv(fps_width + 20, dpi, 96);
+        POINT position{x, margin + (stack ? height + MulDiv(4, dpi, 96) : 0)};
+        ClientToScreen(owner, &position);
+        RECT current{};
+        GetWindowRect(overlay, &current);
+        wchar_t old_text[96]{};
+        GetWindowTextW(overlay, old_text, int(std::size(old_text)));
+        if (current.right - current.left != width || current.bottom - current.top != height ||
+            std::wcscmp(old_text, text) != 0) {
+            if (!draw_overlay(overlay, text, position, SIZE{width, height}, dpi)) return;
+            SetWindowTextW(overlay, text);
+        }
+        if (!IsWindowVisible(overlay) || current.left != position.x || current.top != position.y) {
+            const DWORD flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSIZE | SWP_SHOWWINDOW;
+            SetWindowPos(overlay, HWND_TOP, position.x, position.y, 0, 0, flags);
+        }
     }
 
     void update_notice(HWND owner)
@@ -235,35 +320,49 @@ private:
         const bool pending = pipelines_.load() || GetTickCount64() < notice_until_.load();
         if (pending) SetTimer(owner, pipeline_timer, 80, nullptr);
         else KillTimer(owner, pipeline_timer);
+        place_overlay(owner, notice_, notice_class, notice_text, pending, 242, true);
+    }
 
-        RECT client{};
-        if (!pending || GetForegroundWindow() != owner || IsIconic(owner) ||
-            !GetClientRect(owner, &client) || client.right <= 0 || client.bottom <= 0) {
-            if (notice_ && IsWindowVisible(notice_)) ShowWindow(notice_, SW_HIDE);
-            return;
+    void update_fps(HWND owner)
+    {
+        place_overlay(owner, fps_, fps_class, fps_text_, fps_text_[0] != L'\0', fps_width, false);
+    }
+
+    void sample_fps(HWND owner)
+    {
+        const auto now = GetTickCount64();
+        const auto elapsed = now - fps_sample_time_;
+        if (!elapsed) return;
+        fps_sample_time_ = now;
+        uint64_t frames, outputs;
+        nvn_d3d12::PresentInfo info;
+        {
+            const std::lock_guard lock(fps_mutex_);
+            frames = fps_frames_;
+            outputs = fps_outputs_;
+            fps_outputs_ = 0;
+            fps_frames_ = 0;
+            info = fps_info_;
         }
-        const auto instance = GetModuleHandleW(nullptr);
-        if (!notice_) {
-            WNDCLASSW descriptor{};
-            descriptor.lpfnWndProc = paint_notice;
-            descriptor.hInstance = instance;
-            descriptor.lpszClassName = notice_class;
-            if (!RegisterClassW(&descriptor) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return;
-            notice_ = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT,
-                                     notice_class, notice_text, WS_POPUP, 0, 0, 0, 0,
-                                     owner, nullptr, instance, nullptr);
-            if (!notice_) return;
-            SetLayeredWindowAttributes(notice_, 0, 235, LWA_ALPHA);
+        if (!frames && !fps_text_[0]) return;
+        using nvn_d3d12::Upscaler;
+        const wchar_t *mode = L"OFF";
+        switch (info.upscaler) {
+        case Upscaler::fsr1: mode = L"FSR1"; break;
+        case Upscaler::fsr31: mode = L"FSR3.1"; break;
+        case Upscaler::hexagon: mode = L"NPU"; break;
+        case Upscaler::sgsr: mode = L"SGSR"; break;
+        case Upscaler::sgsr2: mode = L"SGSR2"; break;
+        case Upscaler::off: break;
         }
-        const auto dpi = GetDpiForWindow(owner);
-        const auto margin = MulDiv(16, dpi, 96);
-        const auto width = std::min(MulDiv(242, dpi, 96), int(client.right));
-        const auto height = MulDiv(32, dpi, 96);
-        POINT position{(client.right - width) / 2, margin};
-        ClientToScreen(owner, &position);
-        const DWORD flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
-        SetWindowPos(notice_, HWND_TOP, position.x, position.y, width, height,
-                     flags | (IsWindowVisible(notice_) ? SWP_NOZORDER : 0));
+        wchar_t generated[40]{};
+        if (info.lsfg) std::swprintf(generated, std::size(generated), L" \u2192 %llu FPS %ls",
+                                    static_cast<unsigned long long>((1000 * outputs + elapsed / 2) / elapsed), info.hvx_fg ? L"HVX-FG" : L"LSFG");
+        std::swprintf(fps_text_, std::size(fps_text_),
+                      L"%llu FPS%ls  |  %ls  |  %u\u00d7%u \u2192 %u\u00d7%u",
+                      static_cast<unsigned long long>((1000 * frames + elapsed / 2) / elapsed), generated, mode,
+                      info.render_width, info.render_height, info.output_width, info.output_height);
+        update_fps(owner);
     }
 
     static DWORD WINAPI run(void *context)
@@ -277,12 +376,22 @@ private:
         descriptor.lpszClassName = class_name;
         descriptor.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
         const bool registered = RegisterClassW(&descriptor) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
-        const DWORD style = WS_OVERLAPPEDWINDOW;
+        DWORD style = WS_OVERLAPPEDWINDOW;
         RECT bounds{0, 0, width, height};
+        int x = CW_USEDEFAULT, y = CW_USEDEFAULT;
+        MONITORINFO monitor{};
+        monitor.cbSize = sizeof(monitor);
+        if (setting_enabled("DM_WINDOWS_BORDERLESS") &&
+            GetMonitorInfoW(MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY), &monitor)) {
+            style = WS_POPUP;
+            bounds = monitor.rcMonitor;
+            x = bounds.left;
+            y = bounds.top;
+        }
         HWND handle = nullptr;
-        if (registered && AdjustWindowRect(&bounds, style, FALSE)) {
-            handle = CreateWindowExW(0, class_name, L"Peanuts Native", style, CW_USEDEFAULT,
-                                     CW_USEDEFAULT, bounds.right - bounds.left, bounds.bottom - bounds.top,
+        if (registered && (style == WS_POPUP || AdjustWindowRect(&bounds, style, FALSE))) {
+            handle = CreateWindowExW(0, class_name, L"Peanuts Native", style, x,
+                                     y, bounds.right - bounds.left, bounds.bottom - bounds.top,
                                      nullptr, nullptr, instance, owner);
         }
         owner->window_.store(handle);
@@ -290,6 +399,10 @@ private:
         if (!handle) return 0;
         windows_raw_gamepads_register(handle);
         ShowWindow(handle, SW_SHOWNORMAL);
+        if (owner->show_fps_) {
+            owner->fps_sample_time_ = GetTickCount64();
+            SetTimer(handle, fps_timer, 500, nullptr);
+        }
         owner->update_notice(handle);
         MSG message{};
         while (GetMessageW(&message, nullptr, 0, 0) > 0) {
@@ -318,8 +431,14 @@ private:
             owner->update_notice(handle);
             return 0;
         }
-        if (owner && (message == WM_WINDOWPOSCHANGED || message == WM_ACTIVATE || message == WM_DPICHANGED))
+        if (owner && message == WM_TIMER && wparam == fps_timer) {
+            owner->sample_fps(handle);
+            return 0;
+        }
+        if (owner && (message == WM_WINDOWPOSCHANGED || message == WM_ACTIVATE || message == WM_DPICHANGED)) {
             owner->update_notice(handle);
+            if (owner->show_fps_) owner->update_fps(handle);
+        }
         if (message == WM_KEYDOWN || message == WM_KEYUP)
             windows_hid_key(static_cast<unsigned>(wparam), message == WM_KEYDOWN);
         if (message == WM_INPUT) windows_raw_gamepads_input(reinterpret_cast<HRAWINPUT>(lparam));
@@ -335,7 +454,14 @@ private:
             return 0;
         }
         if (message == WM_DESTROY) {
-            if (owner) owner->notice_ = nullptr; // Win32 destroys the owned popup with this window.
+            if (owner) {
+                // Win32 destroys the owned popups with this window.
+                owner->notice_ = owner->fps_ = nullptr;
+                const std::lock_guard lock(owner->fps_mutex_);
+                owner->fps_frames_ = owner->fps_outputs_ = 0;
+                owner->fps_info_ = {};
+                owner->fps_text_[0] = L'\0';
+            }
             windows_raw_gamepads_register(nullptr);
             PostQuitMessage(0);
             return 0;
@@ -347,7 +473,14 @@ private:
     std::atomic<unsigned> pipelines_ = 0;
     std::atomic<uint64_t> notice_until_ = 0;
     std::atomic<bool> notice_posted_ = false;
+    const bool show_fps_ = setting_enabled("DM_WINDOWS_SHOW_FPS");
+    std::mutex fps_mutex_;
+    unsigned fps_frames_ = 0, fps_outputs_ = 0;
+    nvn_d3d12::PresentInfo fps_info_{};
+    uint64_t fps_sample_time_ = 0;
+    wchar_t fps_text_[96]{};
     HWND notice_ = nullptr;
+    HWND fps_ = nullptr;
     HANDLE worker_ = nullptr;
 };
 
@@ -359,6 +492,34 @@ struct DisplayLayer {
 } display_layer;
 // The renderer joins its pipeline workers before the window's state is destroyed.
 std::unique_ptr<nvn_d3d12::Replay> renderer;
+
+// While submit_batch holds graphics_lock, the current submission sees a
+// stable descriptor table. Capture next-frame registrations by value and
+// publish them before releasing graphics_lock. Finalization and replacement
+// still take graphics_lock, so they cannot retire resources in flight.
+struct SubmissionUpdates {
+    struct Target { uint64_t serial; uint32_t width, height; };
+    std::vector<Target> targets;
+    std::vector<std::pair<uintptr_t, TextureDescriptor>> descriptors;
+    std::mutex mutex;
+    std::atomic<bool> accepting{false};
+
+    void publish()
+    {
+        {
+            const std::lock_guard lock(mutex);
+            accepting = false;
+        }
+        // Only the submitter accesses the vectors while closed. As with
+        // lazy targets, allocation failures surface as submission errors.
+        for (const auto &target : targets)
+            renderer->add_color_target(target.serial, target.width, target.height);
+        for (const auto &[address, descriptor] : descriptors)
+            texture_descriptors[address] = descriptor;
+        targets.clear();
+        descriptors.clear();
+    }
+} submission_updates;
 
 void drain_graphics() noexcept
 {
@@ -472,7 +633,9 @@ nvn_d3d12::GraphicsShader translated_shader(const GuestDxil &shader, bool nvn2)
     return {shader.code, shader.bindings, shader.constants, shader.vertex_inputs, shader.lower_left_code,
             shader.key, shader.point_code, shader.point_lower_left_code, shader.point_geometry,
             shader.point_coord, shader.vertex_types, nvn2, shader.alpha_test,
-            shader.read_only_storage, shader.read_only_storage_alpha};
+            shader.read_only_storage, shader.read_only_storage_alpha, shader.ssbo_align, shader.unit_point_size,
+            shader.dimensions_only, shader.projection_row, shader.feedback_tiles,
+            shader.gather_code, shader.gather_extents};
 }
 
 void initialize_graphics(void *, uint64_t size) noexcept
@@ -486,7 +649,7 @@ void initialize_graphics(void *, uint64_t size) noexcept
                 const std::lock_guard records(recordings_lock);
                 const auto entry = recordings.find(handle);
                 if (entry == recordings.end() || entry->second.handle != handle ||
-                    !windows_guest_readable(handle, entry->second.bytes.size())) return {};
+                    !entry->second.readable()) return {};
                 return entry->second.bytes;
             },
             [](std::string_view key, std::string_view partner, std::string_view suffix, std::string_view stage) {
@@ -498,7 +661,7 @@ void initialize_graphics(void *, uint64_t size) noexcept
                 const auto target = recordings.find(next);
                 if (source == recordings.end() || target == recordings.end() || source->second.next != next ||
                     source->second.handle != target->second.handle ||
-                    !windows_guest_readable(next, target->second.bytes.size())) return {};
+                    !target->second.readable()) return {};
                 return target->second.bytes;
             }, windows_linear_unchanged,
             [](std::string_view key, std::string_view stage) {
@@ -522,6 +685,7 @@ void finalize_graphics() noexcept
     {
         const std::lock_guard records(recordings_lock);
         recordings.clear();
+        pending_segments.clear();
     }
     texture_descriptors.clear();
     sampler_descriptors.clear();
@@ -965,6 +1129,15 @@ void register_sampler_builder(const NVNsamplerPool *pool, int id, const NVNsampl
 
 void register_texture(const NVNtexturePool *pool, int id, const NVNtexture *texture, const NVNtextureView *view)
 {
+    if (texture && submission_updates.accepting) {
+        const std::lock_guard hold(submission_updates.mutex);
+        if (submission_updates.accepting) {
+            const TextureDescriptor descriptor{*reinterpret_cast<const tex_t *>(texture),
+                                               view ? *reinterpret_cast<const view_t *>(view) : view_t{}};
+            submission_updates.descriptors.emplace_back(descriptor_address(pool, id), descriptor);
+            return;
+        }
+    }
     const GraphicsGuard lock(__func__);
     const auto address = descriptor_address(pool, id);
     if (!texture) {
@@ -1063,6 +1236,16 @@ void texture_swizzle(NVNtextureBuilder *builder, NVNtextureSwizzle r, NVNtexture
     state.swz = r | (g << 3) | (b << 6) | (a << 9);
 }
 
+void get_texture_swizzle(const NVNtexture *texture, NVNtextureSwizzle *r, NVNtextureSwizzle *g,
+                         NVNtextureSwizzle *b, NVNtextureSwizzle *a)
+{
+    const auto &state = *reinterpret_cast<const tex_t *>(texture);
+    const std::array outputs{r, g, b, a};
+    for (unsigned i = 0; i < outputs.size(); ++i)
+        if (outputs[i]) *outputs[i] = static_cast<NVNtextureSwizzle>(
+            state.set_swz ? (state.swz >> (3 * i)) & 7 : NVN_TEXTURE_SWIZZLE_R + i);
+}
+
 void texture_depth_stencil(NVNtextureBuilder *builder, NVNtextureDepthStencilMode mode)
 {
     texture_builder(builder).stencil = mode == NVN_TEXTURE_DEPTH_STENCIL_MODE_STENCIL;
@@ -1106,14 +1289,24 @@ NVNboolean texture_initialize(NVNtexture *texture, const NVNtextureBuilder *buil
     if (source.pkg_data) std::memmove(state.mem, source.pkg_data, state.L.size);
     static std::atomic<uint64_t> serial = 1;
     state.serial = serial.fetch_add(1, std::memory_order_relaxed);
+    const auto &old = *reinterpret_cast<const tex_t *>(texture);
+    const bool color = state.d.format == NVN_FORMAT_RGBA8 && state.d.target == NVN_TEXTURE_TARGET_2D &&
+                       state.d.samples <= 1 && state.d.levels == 1 &&
+                       (state.d.flags & NVN_TEXTURE_FLAGS_COMPRESSIBLE) && !source.pkg_data;
+    if (submission_updates.accepting && old.magic != texture_magic) {
+        const std::lock_guard hold(submission_updates.mutex);
+        if (submission_updates.accepting) {
+            if (color)
+                submission_updates.targets.push_back({state.serial, state.d.width, state.d.height});
+            std::memcpy(texture, &state, sizeof(state));
+            return 1;
+        }
+    }
     {
         const GraphicsGuard lock(__func__);
         if (!renderer) return 0;
-        const auto &old = *reinterpret_cast<const tex_t *>(texture);
         if (old.magic == texture_magic) renderer->remove_color_target(old.serial);
-        if (state.d.format == NVN_FORMAT_RGBA8 && state.d.target == NVN_TEXTURE_TARGET_2D &&
-            state.d.samples <= 1 && state.d.levels == 1 &&
-            (state.d.flags & NVN_TEXTURE_FLAGS_COMPRESSIBLE) && !source.pkg_data) {
+        if (color) {
             try {
                 renderer->add_color_target(state.serial, state.d.width, state.d.height);
             } catch (const std::exception &error) {
@@ -1216,8 +1409,10 @@ void view_swizzle(NVNtextureView *view, NVNtextureSwizzle r, NVNtextureSwizzle g
 
 const view_t &texture_view(const NVNtextureView *view) { return *reinterpret_cast<const view_t *>(view); }
 
-void write_texels_from_memory(const NVNtexture *texture, const NVNtextureView *view, const NVNcopyRegion *region,
-                              const void *data, ptrdiff_t row_stride, ptrdiff_t image_stride, bool host_source)
+template<bool Read>
+void transfer_texels(const NVNtexture *texture, const NVNtextureView *view, const NVNcopyRegion *region,
+                     std::conditional_t<Read, void *, const void *> data, ptrdiff_t row_stride,
+                     ptrdiff_t image_stride, bool host_source = false)
 {
     const auto &image = *reinterpret_cast<const tex_t *>(texture);
     const unsigned level = view && texture_view(view).set_levels ? texture_view(view).base_level : 0;
@@ -1225,7 +1420,7 @@ void write_texels_from_memory(const NVNtexture *texture, const NVNtextureView *v
     const auto &r = *region;
     if (!image.mem || !data || level >= image.d.levels || r.xoffset < 0 || r.yoffset < 0 || r.zoffset < 0 ||
         r.width < 0 || r.height < 0 || r.depth < 0 || row_stride < 0 || image_stride < 0)
-        unsupported_nvn("nvnTextureWriteTexels storage or region");
+        unsupported_nvn("NVN texel transfer storage or region");
     if (!r.width || !r.height) return;
     const int depth = std::max(r.depth, 1);
 
@@ -1236,39 +1431,46 @@ void write_texels_from_memory(const NVNtexture *texture, const NVNtextureView *v
         uint64_t(r.xoffset) + r.width > width || uint64_t(r.yoffset) + r.height > height ||
         (r.width % bw && uint64_t(r.xoffset) + r.width != width) ||
         (r.height % bh && uint64_t(r.yoffset) + r.height != height))
-        unsupported_nvn("nvnTextureWriteTexels block region");
+        unsupported_nvn("NVN texel transfer block region");
     const uint32_t x = uint32_t(r.xoffset / bw) * bpb, y = r.yoffset / bh;
     const auto rows = (uint64_t(r.height) + bh - 1) / bh;
     const auto bytes = (uint64_t(r.width) + bw - 1) / bw * bpb;
     const auto pitch = row_stride ? uint64_t(row_stride) : bytes;
     if (pitch < bytes || pitch > UINT64_MAX / rows)
-        unsupported_nvn("nvnTextureWriteTexels row stride");
+        unsupported_nvn("NVN texel transfer row stride");
     const auto slice_size = (rows - 1) * pitch + bytes;
     const auto slice_pitch = image_stride ? uint64_t(image_stride) : pitch * rows;
     if (slice_pitch < slice_size || uint64_t(depth - 1) > (UINT64_MAX - slice_size) / slice_pitch ||
-        (!host_source && !windows_guest_readable(reinterpret_cast<uint64_t>(data), (depth - 1) * slice_pitch + slice_size)) ||
-        !windows_guest_writable(reinterpret_cast<uint64_t>(image.mem), image.L.size))
-        unsupported_nvn("nvnTextureWriteTexels inaccessible storage");
+        (!host_source && !(Read ? windows_guest_writable : windows_guest_readable)(
+            reinterpret_cast<uint64_t>(data), (depth - 1) * slice_pitch + slice_size)) ||
+        !(Read ? windows_guest_readable : windows_guest_writable)(reinterpret_cast<uint64_t>(image.mem), image.L.size))
+        unsupported_nvn("NVN texel transfer inaccessible storage");
 
     const GraphicsGuard lock(__func__);
     drain_graphics();
     if (renderer && renderer->has_color_target(image.serial))
-        unsupported_nvn("nvnTextureWriteTexels for a D3D12 attachment");
+        unsupported_nvn("NVN texel transfer for a D3D12 attachment");
     const bool linear = image.d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET);
     const bool volume = image.d.target == NVN_TEXTURE_TARGET_3D;
-    const auto source = static_cast<const uint8_t *>(data);
+    // CPU-filled textures can be read before the first GPU upload. Both
+    // directions address the same pool bytes, including compressed blocks.
+    const auto transfer = [&](uint64_t storage, uint64_t offset, uint64_t count) {
+        if (storage > image.L.size || count > image.L.size - storage)
+            unsupported_nvn("NVN texel transfer pool offset");
+        if constexpr (Read) std::memcpy(static_cast<uint8_t *>(data) + offset, image.mem + storage, count);
+        else std::memcpy(image.mem + storage, static_cast<const uint8_t *>(data) + offset, count);
+    };
     for (int z = 0; z < depth; ++z) {
         const uint64_t layer = volume ? 0 : uint64_t(first_layer) + r.zoffset + z;
         const uint32_t slice = volume ? uint32_t(uint64_t(r.zoffset) + z) : 0;
         if (layer >= image.L.layers)
-            unsupported_nvn("nvnTextureWriteTexels array layer");
+            unsupported_nvn("NVN texel transfer array layer");
         if (linear) {
             const auto stride = image.d.stride ? image.d.stride : image.L.layer_size / height;
             if (level || volume || x + bytes > stride || (y + rows - 1) * stride + x + bytes > image.L.layer_size)
-                unsupported_nvn("nvnTextureWriteTexels linear layout");
+                unsupported_nvn("NVN texel transfer linear layout");
             for (uint64_t row = 0; row < rows; ++row)
-                std::memcpy(image.mem + layer * image.L.layer_size + (y + row) * stride + x,
-                            source + z * slice_pitch + row * pitch, bytes);
+                transfer(layer * image.L.layer_size + (y + row) * stride + x, z * slice_pitch + row * pitch, bytes);
         } else {
             uint32_t row_bytes, block_rows, slices, block_bytes;
             uint64_t base;
@@ -1276,7 +1478,7 @@ void write_texels_from_memory(const NVNtexture *texture, const NVNtextureView *v
             if (nvn_deswizzle_geom(&image.d, level, static_cast<unsigned>(layer), &row_bytes, &block_rows,
                                    &slices, &base, &tile_height, &tile_depth, &block_bytes) ||
                 slice >= slices || x + bytes > row_bytes || y + rows > block_rows)
-                unsupported_nvn("nvnTextureWriteTexels block-linear layout");
+                unsupported_nvn("NVN texel transfer block-linear layout");
             const auto storage_row = std::max(row_bytes, nvn_tex_level_gobs(&image.d, level) * 64);
             for (uint32_t row = 0; row < rows; ++row) {
                 for (uint32_t offset = 0; offset < bytes;) {
@@ -1284,21 +1486,30 @@ void write_texels_from_memory(const NVNtexture *texture, const NVNtextureView *v
                     const auto count = std::min<uint64_t>(16 - column % 16, bytes - offset);
                     const auto dst = base + nvn_bl_offset(column, y + row, slice, storage_row, block_rows,
                                                           tile_height, tile_depth);
-                    if (dst > image.L.size || count > image.L.size - dst)
-                        unsupported_nvn("nvnTextureWriteTexels destination offset");
-                    std::memcpy(image.mem + dst, source + z * slice_pitch + row * pitch + offset, count);
+                    transfer(dst, z * slice_pitch + row * pitch + offset, count);
                     offset += count;
                 }
             }
         }
     }
-    if (renderer) renderer->remove_color_target(image.serial);
+    if (!Read && renderer) renderer->remove_color_target(image.serial);
+}
+
+void read_texels_strided(const NVNtexture *texture, const NVNtextureView *view, const NVNcopyRegion *region,
+                         void *data, ptrdiff_t row_stride, ptrdiff_t image_stride)
+{
+    transfer_texels<true>(texture, view, region, data, row_stride, image_stride);
+}
+
+void read_texels(const NVNtexture *texture, const NVNtextureView *view, const NVNcopyRegion *region, void *data)
+{
+    read_texels_strided(texture, view, region, data, 0, 0);
 }
 
 void write_texels_strided(const NVNtexture *texture, const NVNtextureView *view, const NVNcopyRegion *region,
                           const void *data, ptrdiff_t row_stride, ptrdiff_t image_stride)
 {
-    write_texels_from_memory(texture, view, region, data, row_stride, image_stride, false);
+    transfer_texels<false>(texture, view, region, data, row_stride, image_stride);
 }
 
 void write_texels(const NVNtexture *texture, const NVNtextureView *view, const NVNcopyRegion *region, const void *data)
@@ -1594,8 +1805,9 @@ void queue_present_texture(NVNqueue *, NVNwindow *window, int index)
                 int64_t(layer.y) + layer.height <= texture.d.height)
                 crop = layer;
         }
-        renderer->present(texture.serial, windows_guest_present_interval(state.interval), state.origin_ll != 0,
-                          crop);
+        const auto info = renderer->present(texture.serial, windows_guest_present_interval(state.interval),
+                                            state.origin_ll != 0, crop);
+        display_layer.window.frame_presented(state.native, info);
         windows_guest_frame_timing();
         if (state.presents++ == 0) {
             std::puts("[nvn] Presented first guest NVN frame");
@@ -1687,6 +1899,47 @@ void queue_finish(NVNqueue *)
 void queue_flush(NVNqueue *) {}
 
 constexpr uint32_t sync_magic = MAGIC('S', 'Y', 'N', 'C');
+constexpr uint32_t event_magic = MAGIC('E', 'V', 'N', 'T');
+
+void event_defaults(NVNeventBuilder *builder) { *reinterpret_cast<ev_builder_t *>(builder) = {}; }
+
+void event_storage(NVNeventBuilder *builder, const NVNmemoryPool *pool, int64_t offset)
+{
+    *reinterpret_cast<ev_builder_t *>(builder) = {reinterpret_cast<const pool_t *>(pool), offset};
+}
+
+NVNboolean event_initialize(NVNevent *event, const NVNeventBuilder *builder)
+{
+    const auto [pool, offset] = *reinterpret_cast<const ev_builder_t *>(builder);
+    if (!pool || pool->magic != MAGIC('P', 'O', 'O', 'L') || !pool->mem || offset < 0 ||
+        pool->size < 4 || uint64_t(offset) > pool->size - 4 ||
+        reinterpret_cast<uintptr_t>(pool->mem + offset) % std::atomic_ref<uint32_t>::required_alignment)
+        return 0;
+    *reinterpret_cast<ev_t *>(event) = {event_magic, reinterpret_cast<uint32_t *>(pool->mem + offset)};
+    return 1;
+}
+
+void event_finalize(NVNevent *event) { *reinterpret_cast<ev_t *>(event) = {}; }
+
+uint32_t *event_word(const NVNevent *event)
+{
+    const auto &state = *reinterpret_cast<const ev_t *>(event);
+    if (state.magic != event_magic) unsupported_nvn("Invalid NVN event");
+    return const_cast<uint32_t *>(state.val);
+}
+
+uint32_t event_value(const NVNevent *event)
+{
+    return std::atomic_ref(*event_word(event)).load(std::memory_order_acquire);
+}
+
+void event_signal(NVNevent *event, NVNeventSignalMode mode, uint32_t value)
+{
+    const std::atomic_ref word(*event_word(event));
+    if (mode == NVN_EVENT_SIGNAL_MODE_ADD) word.fetch_add(value, std::memory_order_release);
+    else if (mode == NVN_EVENT_SIGNAL_MODE_WRITE) word.store(value, std::memory_order_release);
+    else unsupported_nvn("Invalid NVN event signal mode");
+}
 
 NVNboolean sync_initialize(NVNsync *sync, NVNdevice *device)
 {
@@ -1810,6 +2063,7 @@ constexpr uint32_t command_magic = MAGIC('C', 'M', 'D', 'B');
 struct CommandState : cmd_t {
     uint8_t *segment = nullptr;
     bool memory_callback_enabled = true;
+    bool borrowed = false;
 };
 static_assert(sizeof(CommandState) <= sizeof(NVNcommandBuffer));
 CommandState &commands(NVNcommandBuffer *command) { return *reinterpret_cast<CommandState *>(command); }
@@ -1828,7 +2082,16 @@ NVNboolean command_initialize(NVNcommandBuffer *command, NVNdevice *device)
     return 1;
 }
 
-void command_finalize(NVNcommandBuffer *command) { commands(command) = {}; }
+void command_finalize(NVNcommandBuffer *command)
+{
+    auto &state = commands(command);
+    if (state.recording) {
+        const std::lock_guard lock(recordings_lock);
+        if (state.borrowed) pending_segments.erase(state.segment);
+        if (state.begin) erase_recording(reinterpret_cast<uint64_t>(state.begin));
+    }
+    state = {};
+}
 
 void command_callback(NVNcommandBuffer *command, PFNNVNCOMMANDBUFFERMEMORYCALLBACKPROC callback)
 {
@@ -1852,10 +2115,34 @@ void register_command_segment(const CommandState &state, const uint8_t *next)
     const auto handle = reinterpret_cast<uint64_t>(state.begin);
     const std::lock_guard lock(recordings_lock);
     erase_recordings_in(start, end);
+    std::unique_ptr<uint8_t[]> storage;
+    if (state.borrowed) {
+        auto entry = pending_segments.extract(state.segment);
+        if (entry.empty()) unsupported_nvn("Invalid borrowed command memory");
+        storage = std::move(entry.mapped());
+    }
     recordings.emplace(start, RecordedSegment{
         {reinterpret_cast<const std::byte *>(state.segment), end - start}, handle,
-        reinterpret_cast<uint64_t>(next),
+        reinterpret_cast<uint64_t>(next), std::move(storage),
     });
+}
+
+void switch_segment(CommandState &state, uint8_t *next, size_t size, bool borrowed)
+{
+    if (state.recording == 1) {
+        const op_hdr jump{OP_JUMP, sizeof(op_hdr) + sizeof(uint64_t)};
+        if (state.end - state.cur < jump.size) unsupported_nvn("NVN command segment has no space for a jump");
+        std::memcpy(state.cur, &jump, sizeof(jump));
+        std::memcpy(state.cur + sizeof(jump), &next, sizeof(next));
+        state.cur += jump.size;
+        state.used += jump.size;
+        register_command_segment(state, next);
+        state.segment = next;
+    }
+    state.cur = next;
+    state.end = next + size;
+    state.borrowed = borrowed;
+    if (!borrowed) state.used = 0;
 }
 
 void command_memory(NVNcommandBuffer *command, const NVNmemoryPool *pool, ptrdiff_t offset, size_t size)
@@ -1877,19 +2164,7 @@ void command_memory(NVNcommandBuffer *command, const NVNmemoryPool *pool, ptrdif
     // Limit the write cursor to the actual bytes left in the backing pool.
     size = std::min(size, source->size - static_cast<uint64_t>(offset));
     if (size < sizeof(op_hdr)) unsupported_nvn("nvnCommandBufferAddCommandMemory storage is empty");
-    auto *next = source->mem + offset;
-    if (state.recording == 1) {
-        const op_hdr jump{OP_JUMP, sizeof(op_hdr) + sizeof(uint64_t)};
-        if (state.end - state.cur < jump.size) unsupported_nvn("NVN command segment has no space for a jump");
-        std::memcpy(state.cur, &jump, sizeof(jump));
-        std::memcpy(state.cur + sizeof(jump), &next, sizeof(next));
-        state.cur += jump.size;
-        register_command_segment(state, next);
-        state.segment = next;
-    }
-    state.cur = next;
-    state.end = state.cur + size;
-    state.used = 0;
+    switch_segment(state, source->mem + offset, size, false);
 }
 
 void command_control_memory(NVNcommandBuffer *command, void *, size_t size) { commands(command).ctl_size = size; }
@@ -1927,7 +2202,22 @@ uint8_t *command_record(NVNcommandBuffer *command, uint32_t opcode, size_t bytes
     const size_t needed = size + (opcode == OP_END ? 0 : sizeof(op_hdr) + sizeof(uint64_t));
     if (command_memory_free(command) < needed && state.cb && state.memory_callback_enabled)
         state.cb(command, NVN_COMMAND_BUFFER_MEMORY_EVENT_OUT_OF_COMMAND_MEMORY, needed, state.cb_data);
-    if (command_memory_free(command) < needed) unsupported_nvn("NVN command memory exhausted");
+    if (command_memory_free(command) < needed) {
+        // Host records include snapshots that exceed the hardware command budget.
+        // Keep continuations alive until the original handle is retired or reused.
+        if (state.recording == 2 && command_memory_free(command) >= 16) {
+            state.begin = state.segment = state.cur;
+            state.recording = 1;
+        }
+        const auto capacity = std::max<size_t>(needed, 256 * 1024);
+        auto storage = std::make_unique_for_overwrite<uint8_t[]>(capacity);
+        auto *next = storage.get();
+        {
+            const std::lock_guard lock(recordings_lock);
+            pending_segments.emplace(next, std::move(storage));
+        }
+        switch_segment(state, next, capacity, true);
+    }
     auto *record = state.cur;
     if (!state.begin) state.begin = state.segment = record;
     state.recording = 1;
@@ -1951,6 +2241,10 @@ NVNcommandHandle command_end(NVNcommandBuffer *command)
     auto &state = commands(command);
     const auto handle = reinterpret_cast<NVNcommandHandle>(state.begin);
     register_command_segment(state, nullptr);
+    if (state.borrowed) {
+        state.cur = state.end = nullptr;
+        state.borrowed = false;
+    }
     state.recording = 0;
     state.begin = state.segment = nullptr;
     return handle;
@@ -1992,6 +2286,7 @@ void command_targets(NVNcommandBuffer *command, int count, const NVNtexture *con
         if ((view.set_levels && (view.base_level >= texture.d.levels || view.nlevels > 1)) ||
             (view.set_layers && (view.min_layer >= layers || view.nlayers != 1)) ||
             (view.set_format && view.format != texture.d.format &&
+             !nvn_d3d12::block_target_view(texture.d.format, view.format) &&
              !(texture.d.format == NVN_FORMAT_RGBA8 && view.format == NVN_FORMAT_RGBA8_SRGB)) ||
             (view.set_target && view.target != texture.d.target) || view.set_swizzle || view.set_dsmode) {
             if (std::getenv("DM_HORIZON_WATCH"))
@@ -2054,6 +2349,22 @@ void command_report_counter(NVNcommandBuffer *command, NVNcounterType type, NVNb
     record_value(command, OP_REPORT_COUNTER, std::array<uint64_t, 2>{static_cast<uint64_t>(type), address});
 }
 
+void command_reset_counter(NVNcommandBuffer *command, NVNcounterType type)
+{
+    record_value(command, OP_RESET_COUNTER, uint64_t(type));
+}
+
+void command_signal_event(NVNcommandBuffer *command, const NVNevent *event, NVNeventSignalMode mode,
+                          NVNeventSignalLocation, int, uint32_t value)
+{
+    record_value(command, OP_SIGNAL_EVENT, p_wait_event{event_word(event), uint32_t(mode), value});
+}
+
+// Tiled caching and tile dimensions are Tegra performance hints. D3D12
+// drivers select their own tile layout for the active attachments.
+void tiled_cache_action(NVNcommandBuffer *, NVNtiledCacheAction) {}
+void tiled_cache_size(NVNcommandBuffer *, int, int) {}
+
 void command_clear_texture(NVNcommandBuffer *command, const NVNtexture *texture, const NVNtextureView *view,
                            const NVNcopyRegion *region, const float *rgba, int mask)
 {
@@ -2103,6 +2414,118 @@ void command_upload_texture(NVNcommandBuffer *command, NVNbufferAddress source, 
                             const NVNtextureView *view, const NVNcopyRegion *region, int flags)
 {
     record_texture_buffer_copy(command, OP_COPY_B2T, source, texture, view, region, flags);
+}
+
+struct DlssNetwork {
+    int width = 0, height = 0, method = 0;
+    unsigned flags = 0;
+    uint64_t serial = 0;
+};
+
+struct DlssParameters {
+    const NVNtexture *textures[DLSS_TEXTURES]{};
+    int width = 0, height = 0, base[DLSS_TEXTURES][2]{};
+    float motion[2]{1, 1}, jitter[2]{}, pre_exposure = 1;
+    unsigned reset = 0;
+};
+
+void dlss_builder_defaults(DlssNetwork *b) { *b = {}; }
+void dlss_builder_device(DlssNetwork *, NVNdevice *) {}
+void dlss_builder_output(DlssNetwork *b, int w, int h) { b->width = w; b->height = h; }
+void dlss_builder_method(DlssNetwork *b, int method) { b->method = method; }
+void dlss_builder_hint(DlssNetwork *, int) {}
+void dlss_builder_flags(DlssNetwork *b, unsigned flags) { b->flags = flags; }
+void dlss_builder_ids(DlssNetwork *, const void *, const int *, int) {}
+void dlss_builder_storage(DlssNetwork *, void *, size_t) {}
+size_t dlss_builder_storage_size(const DlssNetwork *) { return 0x1000; }
+
+NVNboolean dlss_optimal_settings(const DlssNetwork *b, int *w, int *h, int *max_w, int *max_h,
+                                 int *min_w, int *min_h, float *sharp)
+{
+    if (b->width <= 0 || b->height <= 0 || b->width > 16384 || b->height > 16384) return 0;
+    int numerator = 1;
+    int denominator = b->method == 1 ? 3 : b->method == 2 ? 1 : 2;
+    const auto *mode = std::getenv("DM_WINDOWS_UPSCALER");
+    if (mode && std::string_view(mode) == "fsr3") {
+        const GraphicsGuard lock(__func__);
+        if (renderer && !renderer->fsr3_unavailable()) {
+            const auto *quality = std::getenv("DM_WINDOWS_UPSCALE_QUALITY");
+            const std::string_view preset = quality ? quality : "quality";
+            numerator = 10;
+            denominator = preset == "performance" ? 20 : preset == "balanced" ? 17 : 15;
+        }
+    }
+    const int width = (b->width * numerator + denominator - 1) / denominator;
+    const int height = (b->height * numerator + denominator - 1) / denominator;
+    for (auto *value : {w, max_w, min_w}) if (value) *value = width;
+    for (auto *value : {h, max_h, min_h}) if (value) *value = height;
+    if (sharp) *sharp = 0;
+    return 1;
+}
+
+NVNboolean dlss_initialize(DlssNetwork *n, const DlssNetwork *b)
+{
+    static std::atomic<uint64_t> serial{1};
+    if (b->width <= 0 || b->height <= 0 || b->width > 16384 || b->height > 16384) return 0;
+    *n = *b;
+    n->serial = serial.fetch_add(1, std::memory_order_relaxed);
+    return 1;
+}
+void dlss_finalize(DlssNetwork *) {}
+// The network resize describes the input size. Each evaluation supplies its
+// own input subrectangle, and the builder retains the output resolution.
+NVNboolean dlss_resize(DlssNetwork *, int, int) { return 1; }
+void dlss_params_defaults(DlssParameters *p) { *p = {}; }
+
+template<unsigned Index>
+void dlss_texture(DlssParameters *p, const NVNtexture *texture, const NVNtextureView *view)
+{
+    if (view) {
+        const auto &v = *reinterpret_cast<const view_t *>(view);
+        if ((v.set_levels && v.base_level) || (v.set_layers && v.min_layer) || v.set_format)
+            unsupported_nvn("NVN DLSS evaluation with a non-default texture view");
+    }
+    p->textures[Index] = texture;
+}
+
+template<unsigned Index>
+void dlss_texture_offset(DlssParameters *p, int x, int y)
+{
+    p->base[Index][0] = x;
+    p->base[Index][1] = y;
+}
+
+void dlss_input_size(DlssParameters *p, int w, int h) { p->width = w; p->height = h; }
+void dlss_motion_scale(DlssParameters *p, float x, float y) { p->motion[0] = x; p->motion[1] = y; }
+void dlss_jitter(DlssParameters *p, float x, float y) { p->jitter[0] = x; p->jitter[1] = y; }
+void dlss_pre_exposure(DlssParameters *p, float value) { p->pre_exposure = value; }
+void dlss_history_reset(DlssParameters *p, unsigned reset) { p->reset = reset & 0xffu; }
+void dlss_evaluation_index(DlssParameters *, int) {}
+
+void command_evaluate_dlss(NVNcommandBuffer *command, const DlssNetwork *network, const DlssParameters *parameters)
+{
+    constexpr size_t offset = (sizeof(p_dlss) + 7) & ~size_t{7};
+    auto *payload = command_record(command, OP_DLSS, offset + DLSS_TEXTURES * sizeof(tex_t));
+    p_dlss record{};
+    for (unsigned i = 0; i < DLSS_TEXTURES; ++i) {
+        if (parameters->textures[i]) {
+            auto *snapshot = payload + offset + i * sizeof(tex_t);
+            std::memcpy(snapshot, parameters->textures[i], sizeof(tex_t));
+            record.tex[i] = reinterpret_cast<const tex_t *>(snapshot);
+        }
+    }
+    record.net = network->serial;
+    record.flags = network->flags;
+    record.iw = parameters->width;
+    record.ih = parameters->height;
+    record.ow = network->width;
+    record.oh = network->height;
+    record.pre_exposure = parameters->pre_exposure;
+    record.reset = parameters->reset;
+    std::memcpy(record.base, parameters->base, sizeof(record.base));
+    std::memcpy(record.mv, parameters->motion, sizeof(record.mv));
+    std::memcpy(record.jitter, parameters->jitter, sizeof(record.jitter));
+    std::memcpy(payload, &record, sizeof(record));
 }
 
 void command_copy_textures(NVNcommandBuffer *command,
@@ -2455,6 +2878,14 @@ void command_draw_indexed_instanced(NVNcommandBuffer *command, NVNdrawPrimitive 
     std::memcpy(command_record(command, OP_DRAW_IDX, offsetof(p_draw_idx, ind)), &value, offsetof(p_draw_idx, ind));
 }
 
+void command_draw_indexed_indirect(NVNcommandBuffer *command, NVNdrawPrimitive primitive, NVNindexType type,
+                                   NVNbufferAddress indices, NVNbufferAddress arguments)
+{
+    // The producer can run between recording this command and replaying it.
+    if (!arguments || arguments % 4) unsupported_nvn("Invalid NVN indexed indirect address");
+    record_value(command, OP_DRAW_IDX, p_draw_idx{primitive, type, 0, 0, 0, 1, indices, arguments, 0, 0, 0, 0});
+}
+
 void command_draw_indexed_base(NVNcommandBuffer *command, NVNdrawPrimitive primitive, NVNindexType type,
                                int count, NVNbufferAddress address, int base_vertex)
 {
@@ -2490,13 +2921,20 @@ void queue_submit(NVNqueue *queue, int count, const NVNcommandHandle *handles)
             const std::lock_guard records(recordings_lock);
             for (int i = 0; i < count; ++i) {
                 const auto &recording = recordings.at(handles[i]);
-                if (recording.handle != handles[i] || !windows_guest_readable(handles[i], recording.bytes.size()))
+                if (recording.handle != handles[i] || !recording.readable())
                     throw std::runtime_error("Expired NVN command handle");
                 batch.push_back(recording.bytes);
             }
         }
+        // ASTC prefetch accesses the live renderer at registration time.
+        static const bool overlap = [] {
+            const auto *value = std::getenv("DM_D3D12_OVERLAP_REGISTRATION");
+            return value && std::strcmp(value, "1") == 0 && !std::getenv("DM_D3D12_PREFETCH_ASTC");
+        }();
+        if (overlap) submission_updates.accepting = true;
         renderer->submit_batch(batch, state.origin_ll != 0, reinterpret_cast<uintptr_t>(queue), list_index,
                                get_depth(state.dev) == NVN_DEPTH_MODE_NEAR_IS_MINUS_W);
+        if (overlap) submission_updates.publish();
         if (count && state.submits++ == 0) {
             std::puts("[nvn] Submitted first guest NVN command list to D3D12");
             std::fflush(stdout);
@@ -2662,6 +3100,7 @@ PFNNVNGENERICFUNCPTRPROC lookup_nvn(const NVNdevice *, const char *name) noexcep
         HostImport{"nvnTextureFinalize", reinterpret_cast<uint64_t>(texture_finalize)},
         HostImport{"nvnTextureGetFlags", reinterpret_cast<uint64_t>(get_texture_parameter<&nvn_texdesc::flags, NVNtextureFlags>)},
         HostImport{"nvnTextureGetFormat", reinterpret_cast<uint64_t>(get_texture_parameter<&nvn_texdesc::format, NVNformat>)},
+        HostImport{"nvnTextureGetSwizzle", reinterpret_cast<uint64_t>(get_texture_swizzle)},
         HostImport{"nvnTextureGetTarget", reinterpret_cast<uint64_t>(get_texture_parameter<&nvn_texdesc::target, NVNtextureTarget>)},
         HostImport{"nvnTextureGetWidth", reinterpret_cast<uint64_t>(get_texture_parameter<&nvn_texdesc::width, int>)},
         HostImport{"nvnTextureGetHeight", reinterpret_cast<uint64_t>(get_texture_parameter<&nvn_texdesc::height, int>)},
@@ -2672,6 +3111,8 @@ PFNNVNGENERICFUNCPTRPROC lookup_nvn(const NVNdevice *, const char *name) noexcep
         HostImport{"nvnTextureGetStorageSize", reinterpret_cast<uint64_t>(get_texture_storage_size)},
         HostImport{"nvnTextureGetZCullStorageSize", reinterpret_cast<uint64_t>(get_texture_zcull_size)},
         HostImport{"nvnTextureWriteTexels", reinterpret_cast<uint64_t>(write_texels)},
+        HostImport{"nvnTextureReadTexels", reinterpret_cast<uint64_t>(read_texels)},
+        HostImport{"nvnTextureReadTexelsStrided", reinterpret_cast<uint64_t>(read_texels_strided)},
         HostImport{"nvnTextureWriteTexelsStrided", reinterpret_cast<uint64_t>(write_texels_strided)},
         HostImport{"nvnTextureFlushTexels", reinterpret_cast<uint64_t>(flush_texels)},
         HostImport{"nvnTextureBuilderGetStorageClass", reinterpret_cast<uint64_t>(get_storage_class<NVNtextureBuilder>)},
@@ -2726,6 +3167,12 @@ PFNNVNGENERICFUNCPTRPROC lookup_nvn(const NVNdevice *, const char *name) noexcep
         HostImport{"nvnQueueFenceSync", reinterpret_cast<uint64_t>(queue_fence_sync)},
         HostImport{"nvnQueueWaitSync", reinterpret_cast<uint64_t>(queue_wait_sync)},
         HostImport{"nvnSyncInitialize", reinterpret_cast<uint64_t>(sync_initialize)},
+        HostImport{"nvnEventBuilderSetDefaults", reinterpret_cast<uint64_t>(event_defaults)},
+        HostImport{"nvnEventBuilderSetStorage", reinterpret_cast<uint64_t>(event_storage)},
+        HostImport{"nvnEventInitialize", reinterpret_cast<uint64_t>(event_initialize)},
+        HostImport{"nvnEventFinalize", reinterpret_cast<uint64_t>(event_finalize)},
+        HostImport{"nvnEventGetValue", reinterpret_cast<uint64_t>(event_value)},
+        HostImport{"nvnEventSignal", reinterpret_cast<uint64_t>(event_signal)},
         HostImport{"nvnSyncFinalize", reinterpret_cast<uint64_t>(sync_finalize)},
         HostImport{"nvnSyncWait", reinterpret_cast<uint64_t>(sync_wait)},
         HostImport{"nvnProgramInitialize", reinterpret_cast<uint64_t>(program_initialize)},
@@ -2756,8 +3203,45 @@ PFNNVNGENERICFUNCPTRPROC lookup_nvn(const NVNdevice *, const char *name) noexcep
         HostImport{"nvnCommandBufferClearDepthStencil", reinterpret_cast<uint64_t>(command_clear_depth_stencil)},
         HostImport{"nvnCommandBufferSetRenderEnableConditional", reinterpret_cast<uint64_t>(command_render_conditional)},
         HostImport{"nvnCommandBufferReportCounter", reinterpret_cast<uint64_t>(command_report_counter)},
+        HostImport{"nvnCommandBufferResetCounter", reinterpret_cast<uint64_t>(command_reset_counter)},
+        HostImport{"nvnCommandBufferSignalEvent", reinterpret_cast<uint64_t>(command_signal_event)},
+        HostImport{"nvnCommandBufferSetTiledCacheAction", reinterpret_cast<uint64_t>(tiled_cache_action)},
+        HostImport{"nvnCommandBufferSetTiledCacheTileSize", reinterpret_cast<uint64_t>(tiled_cache_size)},
         HostImport{"nvnCommandBufferClearTexture", reinterpret_cast<uint64_t>(command_clear_texture)},
         HostImport{"nvnCommandBufferCopyTextureToTexture", reinterpret_cast<uint64_t>(command_copy_textures)},
+        HostImport{"nvnDlssNetworkBuilderSetDefaults", reinterpret_cast<uint64_t>(dlss_builder_defaults)},
+        HostImport{"nvnDlssNetworkBuilderSetDevice", reinterpret_cast<uint64_t>(dlss_builder_device)},
+        HostImport{"nvnDlssNetworkBuilderSetOutputResolution", reinterpret_cast<uint64_t>(dlss_builder_output)},
+        HostImport{"nvnDlssNetworkBuilderSetMethod", reinterpret_cast<uint64_t>(dlss_builder_method)},
+        HostImport{"nvnDlssNetworkBuilderSetPreset", reinterpret_cast<uint64_t>(dlss_builder_hint)},
+        HostImport{"nvnDlssNetworkBuilderSetMaxEvaluationEntries", reinterpret_cast<uint64_t>(dlss_builder_hint)},
+        HostImport{"nvnDlssNetworkBuilderSetFlags", reinterpret_cast<uint64_t>(dlss_builder_flags)},
+        HostImport{"nvnDlssNetworkBuilderSetTextureIDs", reinterpret_cast<uint64_t>(dlss_builder_ids)},
+        HostImport{"nvnDlssNetworkBuilderSetStorage", reinterpret_cast<uint64_t>(dlss_builder_storage)},
+        HostImport{"nvnDlssNetworkBuilderGetStorageSize", reinterpret_cast<uint64_t>(dlss_builder_storage_size)},
+        HostImport{"nvnDlssNetworkBuilderGetOptimalSettings", reinterpret_cast<uint64_t>(dlss_optimal_settings)},
+        HostImport{"nvnDlssNetworkInitialize", reinterpret_cast<uint64_t>(dlss_initialize)},
+        HostImport{"nvnDlssNetworkFinalize", reinterpret_cast<uint64_t>(dlss_finalize)},
+        HostImport{"nvnDlssNetworkResize", reinterpret_cast<uint64_t>(dlss_resize)},
+        HostImport{"nvnDlssParametersSetDefaults", reinterpret_cast<uint64_t>(dlss_params_defaults)},
+        HostImport{"nvnDlssParametersSetInputColor", reinterpret_cast<uint64_t>(dlss_texture<DLSS_COLOR>)},
+        HostImport{"nvnDlssParametersSetDepth", reinterpret_cast<uint64_t>(dlss_texture<DLSS_DEPTH>)},
+        HostImport{"nvnDlssParametersSetMotionVectors", reinterpret_cast<uint64_t>(dlss_texture<DLSS_MOTION>)},
+        HostImport{"nvnDlssParametersSetOutputColor", reinterpret_cast<uint64_t>(dlss_texture<DLSS_OUTPUT>)},
+        HostImport{"nvnDlssParametersSetBiasCurrentColorMask", reinterpret_cast<uint64_t>(dlss_texture<DLSS_BIAS>)},
+        HostImport{"nvnDlssParametersSetExposureTexture", reinterpret_cast<uint64_t>(dlss_texture<DLSS_EXPOSURE>)},
+        HostImport{"nvnDlssParametersSetInputSubrectangleSize", reinterpret_cast<uint64_t>(dlss_input_size)},
+        HostImport{"nvnDlssParametersSetInputColorSubrectangleBase", reinterpret_cast<uint64_t>(dlss_texture_offset<DLSS_COLOR>)},
+        HostImport{"nvnDlssParametersSetDepthSubrectangleBase", reinterpret_cast<uint64_t>(dlss_texture_offset<DLSS_DEPTH>)},
+        HostImport{"nvnDlssParametersSetMotionVectorSubrectangleBase", reinterpret_cast<uint64_t>(dlss_texture_offset<DLSS_MOTION>)},
+        HostImport{"nvnDlssParametersSetOutputSubrectangleBase", reinterpret_cast<uint64_t>(dlss_texture_offset<DLSS_OUTPUT>)},
+        HostImport{"nvnDlssParametersSetBiasCurrentColorSubrectangleBase", reinterpret_cast<uint64_t>(dlss_texture_offset<DLSS_BIAS>)},
+        HostImport{"nvnDlssParametersSetMotionVectorScale", reinterpret_cast<uint64_t>(dlss_motion_scale)},
+        HostImport{"nvnDlssParametersSetJitterOffset", reinterpret_cast<uint64_t>(dlss_jitter)},
+        HostImport{"nvnDlssParametersSetPreExposure", reinterpret_cast<uint64_t>(dlss_pre_exposure)},
+        HostImport{"nvnDlssParametersSetHistoryReset", reinterpret_cast<uint64_t>(dlss_history_reset)},
+        HostImport{"nvnDlssParametersSetEvaluationIndex", reinterpret_cast<uint64_t>(dlss_evaluation_index)},
+        HostImport{"nvnCommandBufferEvaluateDlss", reinterpret_cast<uint64_t>(command_evaluate_dlss)},
         HostImport{"nvnCommandBufferCopyTextureToBuffer", reinterpret_cast<uint64_t>(command_read_texture)},
         HostImport{"nvnCommandBufferCopyBufferToTexture", reinterpret_cast<uint64_t>(command_upload_texture)},
         HostImport{"nvnCommandBufferBindVertexBuffer", reinterpret_cast<uint64_t>(command_vertex_buffer)},
@@ -2817,6 +3301,7 @@ PFNNVNGENERICFUNCPTRPROC lookup_nvn(const NVNdevice *, const char *name) noexcep
         HostImport{"nvnCommandBufferDrawElements", reinterpret_cast<uint64_t>(command_draw_indexed)},
         HostImport{"nvnCommandBufferDrawElementsBaseVertex", reinterpret_cast<uint64_t>(command_draw_indexed_base)},
         HostImport{"nvnCommandBufferDrawElementsInstanced", reinterpret_cast<uint64_t>(command_draw_indexed_instanced)},
+        HostImport{"nvnCommandBufferDrawElementsIndirect", reinterpret_cast<uint64_t>(command_draw_indexed_indirect)},
         HostImport{"nvnCommandBufferBindBlendState", reinterpret_cast<uint64_t>(command_state<NVNblendState, blend_st, 0>)},
         HostImport{"nvnCommandBufferBindColorState", reinterpret_cast<uint64_t>(command_state<NVNcolorState, color_st, 1>)},
         HostImport{"nvnCommandBufferBindChannelMaskState", reinterpret_cast<uint64_t>(command_state<NVNchannelMaskState, chmask_st, 2>)},
@@ -2861,7 +3346,7 @@ extern "C" int nvn_host_write_texture(const void *texture, const void *source, i
     if (texture_height) *texture_height = image.d.height;
     if (source) {
         const NVNcopyRegion region{0, 0, 0, width, height, 1};
-        write_texels_from_memory(static_cast<const NVNtexture *>(texture), nullptr, &region, source, row, 0, true);
+        transfer_texels<false>(static_cast<const NVNtexture *>(texture), nullptr, &region, source, row, 0, true);
     }
     return image.d.format;
 }
@@ -2924,6 +3409,133 @@ void test_windows_graphics_locks()
     if (failed || submissions != workers * rounds || !recordings.empty())
         throw std::runtime_error("Concurrent NVN recording or pool retirement failed");
     std::puts("Concurrent NVN recordings, graphics handoff and pool retirement passed");
+    NVNcommandBuffer command{};
+    NVNdevice device{};
+    command_initialize(&command, &device);
+    pool.magic = MAGIC('P', 'O', 'O', 'L');
+    pool.mem = memory[0].data();
+    pool.size = memory[0].size();
+    for (unsigned round = 0; round < 2; ++round) {
+        command_memory(&command, reinterpret_cast<NVNmemoryPool *>(&pool), 0, 32);
+        command_begin(&command);
+        command_record(&command, OP_CLEAR_BUF, sizeof(p_clear_buf));
+        const auto handle = command_end(&command);
+        const auto &first = recordings.at(handle);
+        if (handle != reinterpret_cast<uint64_t>(pool.mem) || first.bytes.size() != 16 ||
+            recordings.size() != 2 || !recordings.at(first.next).storage || !pending_segments.empty() ||
+            command_memory_used(&command) != 56)
+            throw std::runtime_error("Borrowed command segment did not follow its guest handle");
+        if (round) device_finalize_command_handle(nullptr, handle);
+    }
+    command_finalize(&command);
+    if (!recordings.empty()) throw std::runtime_error("Borrowed command memory leaked after retirement");
+    std::puts("NVN command overflow, guest address reuse and handle retirement passed");
+}
+
+void test_windows_fsr3()
+{
+    if (_putenv_s("DM_WINDOWS_UPSCALER", "fsr3"))
+        throw std::runtime_error("Could not select FSR 3.1 for the NVN test");
+    initialize_graphics(nullptr, 0);
+    if (const auto *missing = renderer->fsr3_unavailable()) throw std::runtime_error(missing);
+    static unsigned pipeline_builds;
+    pipeline_builds = 0;
+    nvn_d3d12::GuestAccess access{};
+    access.pipeline_creation = [](bool active) noexcept { if (active) ++pipeline_builds; };
+    renderer->set_guest_access(access);
+
+    NVNdeviceBuilder device_builder{};
+    NVNdevice device{};
+    device_defaults(&device_builder);
+    device_initialize(&device, &device_builder);
+    NVNqueueBuilder queue_config{};
+    NVNqueue queue{};
+    queue_defaults(&queue_config);
+    queue_parameter<&queue_builder_t::dev>(&queue_config, &device);
+    if (!queue_initialize(&queue, &queue_config)) throw std::runtime_error("Could not create the NVN test queue");
+    NVNcommandBuffer command{};
+    command_initialize(&command, &device);
+
+    const auto settings = reinterpret_cast<decltype(&dlss_optimal_settings)>(
+        lookup_nvn(&device, "nvnDlssNetworkBuilderGetOptimalSettings"));
+    const auto evaluate = reinterpret_cast<decltype(&command_evaluate_dlss)>(
+        lookup_nvn(&device, "nvnCommandBufferEvaluateDlss"));
+    const auto make_texture = [](uint64_t serial, int format, int size) {
+        tex_t result{};
+        result.magic = MAGIC('T', 'E', 'X', 0);
+        result.serial = serial;
+        result.d.target = NVN_TEXTURE_TARGET_2D;
+        result.d.format = format;
+        result.d.width = result.d.height = size;
+        result.d.depth = result.d.levels = 1;
+        nvn_tex_layout(&result.d, &result.L);
+        return result;
+    };
+    const auto nvn_texture = [](const tex_t &object) { return reinterpret_cast<const NVNtexture *>(&object); };
+
+    constexpr int output = 192;
+    DlssNetwork builder{}, network{};
+    dlss_builder_defaults(&builder);
+    dlss_builder_output(&builder, output, output);
+    dlss_builder_flags(&builder, 0x4a); // Render-size motion, reversed depth and automatic exposure.
+    struct Preset { const char *name; int input; };
+    const Preset presets[]{{"quality", 128}, {"balanced", 113}, {"performance", 96}};
+    uint64_t serial = 1;
+    for (const auto &preset : presets) {
+        int width, height, max_w, max_h, min_w, min_h;
+        if (_putenv_s("DM_WINDOWS_UPSCALE_QUALITY", preset.name) ||
+            !settings(&builder, &width, &height, &max_w, &max_h, &min_w, &min_h, nullptr) ||
+            width != preset.input || height != width || max_w != width || max_h != height ||
+            min_w != width || min_h != height || !dlss_initialize(&network, &builder))
+            throw std::runtime_error("FSR 3.1 NVN builder returned an incorrect render resolution");
+
+        const auto color = make_texture(serial++, NVN_FORMAT_RGBA8, width);
+        const auto depth = make_texture(serial++, NVN_FORMAT_DEPTH32F, width);
+        const auto motion = make_texture(serial++, NVN_FORMAT_RG16F, width);
+        const auto destination = make_texture(serial++, NVN_FORMAT_RGBA8_SRGB, output);
+        DlssParameters parameters{};
+        dlss_params_defaults(&parameters);
+        dlss_texture<DLSS_COLOR>(&parameters, nvn_texture(color), nullptr);
+        dlss_texture<DLSS_DEPTH>(&parameters, nvn_texture(depth), nullptr);
+        dlss_texture<DLSS_MOTION>(&parameters, nvn_texture(motion), nullptr);
+        dlss_texture<DLSS_OUTPUT>(&parameters, nvn_texture(destination), nullptr);
+        dlss_input_size(&parameters, width, height);
+        const NVNcopyRegion region{0, 0, 0, width, height, 1};
+        const float rgba[]{0.5f, 0.625f, 0.25f, 1};
+        const float changed[]{0.25f, 0.5f, 0.625f, 1};
+        const float stationary[4]{};
+        const auto before = pipeline_builds;
+        for (unsigned frame = 0; frame < 3; ++frame) {
+            // This fixture has no mapped guest pool. Use the recorder's
+            // normal borrowed command storage.
+            command_begin(&command);
+            command_clear_texture(&command, nvn_texture(color), nullptr, &region, frame == 2 ? changed : rgba, 15);
+            command_clear_texture(&command, nvn_texture(motion), nullptr, &region, stationary, 15);
+            command_targets(&command, 0, nullptr, nullptr, nvn_texture(depth), nullptr);
+            command_clear_depth_stencil(&command, 0.5f, 1, 0, 0);
+            dlss_history_reset(&parameters, frame != 1);
+            dlss_jitter(&parameters, frame == 1 ? 0.25f : -0.25f, 0.25f);
+            evaluate(&command, &network, &parameters);
+            const auto handle = command_end(&command);
+            queue_submit(&queue, 1, &handle);
+            device_finalize_command_handle(&device, handle);
+            const auto pixels = renderer->read_color_target(destination.serial);
+            constexpr size_t center = (output / 2 * output + output / 2) * 4;
+            const std::array expected = frame == 2 ? std::array{137, 188, 207} : std::array{188, 207, 137};
+            if (pixels.size() != output * output * 4 ||
+                std::abs(std::to_integer<int>(pixels[center]) - expected[0]) > 3 ||
+                std::abs(std::to_integer<int>(pixels[center + 1]) - expected[1]) > 3 ||
+                std::abs(std::to_integer<int>(pixels[center + 2]) - expected[2]) > 3)
+                throw std::runtime_error("FSR 3.1 NVN evaluation returned incorrect sRGB pixels");
+        }
+        if (preset.input == presets[0].input && pipeline_builds == before)
+            throw std::runtime_error("NVN evaluation skipped the FSR 3.1 pipeline");
+        std::printf("FSR 3.1 NVN %s preset %dx%d -> %dx%d, sRGB output and history reset passed\n",
+                    preset.name, width, height, output, output);
+    }
+    queue_finalize(&queue);
+    command_finalize(&command);
+    finalize_graphics();
 }
 
 std::span<const HostImport> windows_graphics_imports() noexcept

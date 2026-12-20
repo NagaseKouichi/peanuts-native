@@ -140,7 +140,8 @@ public final class NupJvmTest {
         Zstd.contentSize(new byte[] {(byte) 0x28, (byte) 0xB5, 0x2F, (byte) 0xFD, 0x20, 0x05, 0x01, 0, 0});   // a header alone parses
         File d = new File(t, "Game");
         dump(d);
-        File raw = pack(repo, d, new File(t, "game-raw.nup"), "python3", true);
+        String python = args.length > 2 ? args[2] : "python3";
+        File raw = pack(repo, d, new File(t, "game-raw.nup"), python, true);
         reader(raw, d, true);
         damage(raw, t);
         if (args.length > 2) {
@@ -151,7 +152,7 @@ public final class NupJvmTest {
         packRows(raw, t);
         picked(raw, d, t);
         // A .nup without the add-on: its aoc row's own .nup (beside it, with the add-on) is linked instead
-        File nodlc = pack(repo, d, new File(t, "NoDlc.nup"), "python3", true, "--only", "base,update");
+        File nodlc = pack(repo, d, new File(t, "NoDlc.nup"), python, true, "--only", "base,update");
         Pack p = Pack.read(packDir(t, "pack-nodlc", raw.getName() + ":update/458752/romfs", "1	" + raw.getName() + ":addon/" + AOC + "/romfs"));
         check(Nup.open(nodlc).of(Nup.ADDON).isEmpty() && raw.getAbsolutePath().equals(p.aocLinks(nodlc).get("1.nup")), "no add-on in the game's .nup: the row's .nup " + p.aocLinks(nodlc));
         check(p.romfsPath(nodlc).equals(nodlc.getAbsolutePath() + ":update/458752/romfs"), "the game's own RomFS all the same");
@@ -162,14 +163,14 @@ public final class NupJvmTest {
             check(l.isEmpty() && skipped.size() == 1 && skipped.get(0).contains("add-on 1") && skipped.get(0).contains("runs without it"), "no add-on anywhere (" + row + "): no link, one line " + l + " " + skipped);
         }
         folderRows(t);
-        dumps(repo, d, t);
+        dumps(repo, d, t, python);
         System.out.println("ok " + n);
     }
 
     // ---- Dumps Prepare starts from (Pack.isDump) ----
 
     /** A whole dump: an update, the base game alone with its code and RomFS (a game whose supported build is its base, Mario Kart World 1.8.0), or an update alone that carries the whole game (DumpLayout); never one version's folder */
-    static void dumps(File repo, File d, File t) throws IOException, InterruptedException {
+    static void dumps(File repo, File d, File t, String python) throws IOException, InterruptedException {
         check(Pack.isDump(d), "base/ and updates/: a dump");
         check(!Pack.isDump(new File(d, "base")) && !Pack.isDump(new File(d, "updates/458752")), "one version's folder is no dump");
         File b = new File(t, "BaseOnly");
@@ -183,9 +184,9 @@ public final class NupJvmTest {
         check(Pack.isDump(b), "the base game alone, with its code and RomFS: a dump (version 0)");
         new File(b, "updates").mkdirs();
         check(Pack.isDump(b), "with an updates/ folder too");
-        File nb = pack(repo, d, new File(t, "BaseOnly.nup"), "python3", true, "--only", "base");
+        File nb = pack(repo, d, new File(t, "BaseOnly.nup"), python, true, "--only", "base");
         check(Nup.open(nb).of(Nup.UPDATE).isEmpty() && Pack.isDump(nb), "a .nup of the base game alone: a dump (version 0)");
-        File nu = pack(repo, d, new File(t, "UpdateOnly.nup"), "python3", true, "--only", "update");
+        File nu = pack(repo, d, new File(t, "UpdateOnly.nup"), python, true, "--only", "update");
         check(Nup.open(nu).base() == null && Pack.isDump(nu) && DumpLayout.versions(nu).equals(List.of(458752L)), "an update-only .nup that carries the whole game (its exefs and RomFS): a dump of that update (DumpLayout)");
         check(Pack.isDump(new File(t, "game-raw.nup")), "a .nup with the base and an update: a dump");
         check(!Pack.isDump(new File(t, "missing.nup")), "a .nup that is not there");
@@ -216,7 +217,9 @@ public final class NupJvmTest {
             check(threw, "refused: " + bad);
         }
         check(Nup.versionSelector(0).equals("base") && Nup.versionSelector(458752).equals("update/458752"), "versionSelector");
-        check(Nup.spec(new File("/s/G.nup"), "update/1", "romfs").equals("/s/G.nup:update/1/romfs") && Nup.spec(new File("/s/G.nup"), "base", "").equals("/s/G.nup:base"), "spec");
+        File game = new File("/s/G.nup").getAbsoluteFile();
+        check(Nup.spec(game, "update/1", "romfs").equals(game + ":update/1/romfs") &&
+              Nup.spec(game, "base", "").equals(game + ":base"), "spec");
         check(Nup.isNup(new File("/nonexistent/G.nup")) && !Nup.isNup(new File("/nonexistent/G.NUP")) && !Nup.isNup(new File("/nonexistent/G")), "isNup by name");
     }
 
@@ -434,8 +437,15 @@ public final class NupJvmTest {
         List<String> bad = Pack.makeAocLinks(dir, l, x -> x, real);
         File one = new File(dir, "1");
         check(bad.isEmpty() && !new File(dir, "7").exists() && Files.isSymbolicLink(one.toPath()) && one.isDirectory(), "aoc link 1 → the DLC folder: " + bad);
-        bad = Pack.makeAocLinks(dir, Map.of("1.nup", "x.nup"), x -> "fd:9/" + x, real);
-        check(bad.isEmpty() && Files.readSymbolicLink(new File(dir, "1.nup").toPath()).toString().equals("fd:9/x.nup") && !one.exists(), "a mapped target (fd:<n>/<name>) and the old link gone");
+        // The Android descriptor selector contains a colon, illegal in Windows paths.
+        List<String> targets = new ArrayList<>();
+        bad = Pack.makeAocLinks(dir, Map.of("1.nup", "x.nup"), x -> "fd:9/" + x, (target, path) -> {
+            targets.add(target);
+            real.link(File.separatorChar == '\\' ? "x.nup" : target, path);
+        });
+        check(bad.isEmpty() && targets.equals(List.of("fd:9/x.nup")) &&
+              Files.readSymbolicLink(new File(dir, "1.nup").toPath()).toString().equals(File.separatorChar == '\\' ? "x.nup" : "fd:9/x.nup") &&
+              !one.exists(), "a mapped target (fd:<n>/<name>) and the old link gone");
         bad = Pack.makeAocLinks(dir, Map.of("1", "/x", "2", "/y"), x -> x, (target, path) -> { throw new IOException("EPERM (symlink failed)"); });
         check(bad.size() == 2 && bad.get(0).contains("EPERM") && bad.get(0).contains(" -> /"), "each refused link is a line: " + bad);
         Pack.removeDir(dir);

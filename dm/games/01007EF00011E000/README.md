@@ -2,6 +2,12 @@
 
 Update 1.9.0 (v1114112) over the base game, SDK 20.5.22. Nintendo EPD's engine (sead / agl / gsys / ksys, NintendoWare G3d / Ui2d / Vfx / Atk, Havok) on NVN. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`; `subsdk0` and `sdk` are the builds Tears of the Kingdom 1.4.3 runs ([0100F2C0115B6000](../0100F2C0115B6000/README.md)). Plays on the iPhone; 60 fps (30 on the Switch) through the host's frame step. The README lists its IPA at about 16 GB.
 
+**Windows resolution selection, open for gameplay verification.** The
+1.9.0 docked scale stub replaces the engine scale on a 1600 × 900 base.
+The launcher offers 720p at 0.8 and leaves dynamic sizing at 1. A 1080p
+override would exceed the tested scale range. Version 1.6.0 lacks this
+stub.
+
 <!-- PEANUTS begin: Android 1.6.0 bring-up -->
 ## Android update 1.6.0
 

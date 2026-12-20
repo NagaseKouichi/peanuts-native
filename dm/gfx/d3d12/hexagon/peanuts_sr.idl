@@ -1,0 +1,6 @@
+#include "AEEStdDef.idl"
+#include "remote.idl"
+interface peanuts_sr : remote_handle64 {
+ long upscale(in sequence<octet> input, in long width, in long height, rout sequence<octet> output, rout unsigned long architecture);
+ long flow(in sequence<octet> input, in long width, in long height, rout sequence<octet> output, rout unsigned long architecture);
+};

@@ -135,7 +135,8 @@ step_b	277178b7dba1b6d4949a84778d4abc58	0xbe14ac	end: back
 step_put	277178b7dba1b6d4949a84778d4abc58	0xbe14a8	b:at_be14a8	swapchain argument 1 when on (FPSLocker)
 # Render scale (state +0x10, float written by the loader: DM_RENDER_SCALE, 1.0 by default). main+0xd5c24 sizes each view: screen size x the view's scale (5/6 for the scene: 1600x896
 # docked) x the dynamic-resolution multiplier, clamped to 8..16384 and floored to the view's alignment. The stub multiplies both extents by the factor (s6, w8 and the flags are dead
-# at main+0xd5cc0: s6 is set to 8.0 right after); any factor but 1.0 also replaces the dynamic multiplier (main+0xd5d80) with 1, so the size is fixed. 1.0 = bit-exact original
+# at main+0xd5cc0: s6 is set to 8.0 right after). Negative factors scale s2/s3 directly, bypassing both the
+# scene preset and the dynamic multiplier. Positive factors other than 1 retain preset changes. Zero and 1 retain original sizing.
 step_site	277178b7dba1b6d4949a84778d4abc58	0xd5cc0	08d0a8524008251e6108241e0401271e
 step_site	277178b7dba1b6d4949a84778d4abc58	0xd5d80	062940bd
 step_label	277178b7dba1b6d4949a84778d4abc58	at_d5cc0
@@ -144,14 +145,17 @@ step_word	277178b7dba1b6d4949a84778d4abc58	bd401106	ldr s6,[x8,#0x10]   render s
 step_word	277178b7dba1b6d4949a84778d4abc58	1e250840	fmul s0,s2,s5       (original)
 step_word	277178b7dba1b6d4949a84778d4abc58	1e240861	fmul s1,s3,s4       (original)
 step_word	277178b7dba1b6d4949a84778d4abc58	1e2020c8	fcmp s6,#0.0
-step_word	277178b7dba1b6d4949a84778d4abc58	5400006d	b.le skip (+12)     not set
+step_word	277178b7dba1b6d4949a84778d4abc58	1e204c40	fcsel s0,s2,s0,mi   native view width
+step_word	277178b7dba1b6d4949a84778d4abc58	1e214c61	fcsel s1,s3,s1,mi   native view height
+step_word	277178b7dba1b6d4949a84778d4abc58	54000080	b.eq skip (+16)     unset
+step_word	277178b7dba1b6d4949a84778d4abc58	1e20c0c6	fabs s6,s6          magnitude of the selected scale
 step_word	277178b7dba1b6d4949a84778d4abc58	1e260800	fmul s0,s0,s6
 step_word	277178b7dba1b6d4949a84778d4abc58	1e260821	fmul s1,s1,s6
 step_word	277178b7dba1b6d4949a84778d4abc58	52a8d008	skip: mov w8,#0x46800000 (original)
 step_word	277178b7dba1b6d4949a84778d4abc58	1e270104	fmov s4,w8          (original)
 step_b	277178b7dba1b6d4949a84778d4abc58	0xd5cd0	back
 step_put	277178b7dba1b6d4949a84778d4abc58	0xd5cc0	b:at_d5cc0	view render size x the host render scale (1.0 = original)
-step_render_scale	277178b7dba1b6d4949a84778d4abc58
+step_fixed_render_scale	277178b7dba1b6d4949a84778d4abc58
 step_label	277178b7dba1b6d4949a84778d4abc58	at_d5d80
 step_word	277178b7dba1b6d4949a84778d4abc58	bd402906	ldr s6,[x8,#0x28] (original: the dynamic multiplier); x8 is dead after it
 step_adrp	277178b7dba1b6d4949a84778d4abc58	x8	state	the frame step state page
@@ -160,7 +164,7 @@ step_word	277178b7dba1b6d4949a84778d4abc58	1e2e1010	fmov s16,#1.0
 step_word	277178b7dba1b6d4949a84778d4abc58	1e3020e0	fcmp s7,s16
 step_word	277178b7dba1b6d4949a84778d4abc58	54000080	b.eq done (+16)     scale 1: the game's dynamic resolution
 step_word	277178b7dba1b6d4949a84778d4abc58	1e2020e8	fcmp s7,#0.0
-step_word	277178b7dba1b6d4949a84778d4abc58	5400004d	b.le done (+8)      not set
+step_word	277178b7dba1b6d4949a84778d4abc58	54000040	b.eq done (+8)      not set
 step_word	277178b7dba1b6d4949a84778d4abc58	1e204206	fmov s6,s16         a fixed scale: no dynamic multiplier
 step_b	277178b7dba1b6d4949a84778d4abc58	0xd5d84	back
 step_put	277178b7dba1b6d4949a84778d4abc58	0xd5d80	b:at_d5d80	dynamic resolution only at render scale 1.0

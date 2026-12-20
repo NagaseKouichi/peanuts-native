@@ -68,6 +68,27 @@ static int move(const nvn_texdesc *d, unsigned level, unsigned layer, uint8_t *b
             uint8_t *row = lin + ((size_t)z * rows + y) * pitch;
             uint64_t yb = zb + p;   // the row's segments: block column (j >> 2) at yb + j>>2 times block + kox[j & 3]
             uint32_t nfull = row_bytes >> 4, tail = row_bytes & 15;
+            // Read each complete 64-byte by 8-row GOB before moving to the
+            // next block column. A row-at-a-time walk revisits the same
+            // cache lines after striding across the entire texture width.
+            if (to_linear && !(y & 7) && !(row_bytes & 63) && rows - y >= 8 && y1 - y >= 8) {
+                for (uint32_t j = 0; j < nfull; j += 4) {
+                    const uint8_t *gob = bl + yb + (uint64_t)(j >> 2) * block;
+#if defined(__clang__) || defined(__GNUC__)
+                    if (j + 32 < nfull) __builtin_prefetch(gob + 8 * block);
+#endif
+                    for (unsigned r = 0; r < 8; r++) {
+                        const uint8_t *src = gob + koy[r];
+                        uint8_t *dst = row + r * pitch + (j << 4);
+                        memcpy(dst, src, 16);
+                        memcpy(dst + 16, src + kox[1], 16);
+                        memcpy(dst + 32, src + 256, 16);
+                        memcpy(dst + 48, src + kox[3], 16);
+                    }
+                }
+                y += 7;
+                continue;
+            }
             // The full 16-byte segments take a constant-size copy (a memcpy of a runtime length is a call per segment);
             // a row whose byte count is not divisible by 16 has a tail (e.g. R8 or RGB formats at an odd width).
             if (to_linear) {

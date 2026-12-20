@@ -10,9 +10,9 @@ import re
 
 GRAPHICS = re.compile(r'Graphics wait thread (\d+) start (\d+) end (\d+) Hz (\d+)'
                       r'(?: grant (\d+) owner (\S+) caller (\S+))?')
-RECORD = re.compile(r'Wait chain (address|yield|sleep|service-lock|svc-[0-9a-f]{2}) thread (\d+) frame (\d+) '
+RECORD = re.compile(r'Wait chain (address|yield|yield-hint|sleep|service-lock|svc-[0-9a-f]{2}) thread (\d+) frame (\d+) '
                     r'start (\d+) signal (\d+) end (\d+) producer (\d+) Hz (\d+)'
-                    r'(?: requested (\d+) ns)?')
+                    r'(?: requested (-?\d+) ns)?')
 
 
 @dataclass(frozen=True)

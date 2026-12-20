@@ -5,6 +5,24 @@ module_start:
     b entry
     .long 0x1000
 entry:
+#ifdef NSO_FRAME_STEP_TEST
+    // This fixture has 16 KiB of image and BSS, then the thread key page.
+    adr x9, module_start
+    add x9, x9, #0x8000
+    ldr s0, [x9, #0x10]
+    fcmp s0, #0.0
+    b.eq failed
+    fmov s1, #1.0
+    fcmp s0, s1
+    b.ne failed
+    ldr w10, [x9, #0x3c]
+    cmp w10, #1
+    b.ne failed
+    ldr s0, [x9]
+    fcvtzu w10, s0
+    cmp w10, #60
+    b.ne failed
+#endif
     adr x9, init_count
     ldr w9, [x9]
     cmp w9, #1

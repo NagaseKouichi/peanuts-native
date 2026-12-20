@@ -2,6 +2,22 @@
 
 Frame pacing: the host's frame step, engine frame limiters, present intervals and display rates. Each entry: symptom, cause, fix, the games it was found on. The [symptom index](../agents/symptoms.md) lists every symptom.
 
+## Windows presentation
+
+### Asynchronous Hexagon frame generation on Windows
+
+- **Symptom:** Interpolation takes GPU time away from game draws. A first DSP prototype spent more GPU time on full-resolution synthesis alone than the entire LSFG path. The final row of bidirectional matching also produced a FastRPC error during bring-up.
+- **Cause:** A per-pixel output size query and repeated sampling of a coarse motion grid dominated the prototype. The last unaligned HVX reference load needs readable space past the last luma row. The driver reported RPC error 0x200 only when the final group of forward matches was included.
+- **Fix:** Supply dimensions and reciprocals as root constants, share one field sample over a 2 x 2 quad and use a guard row in the RPC payload. Overlap flow with the next game frame using exact pair IDs. Keep three display buffers for interpolation, reuse one scratch output and rely on UAV-to-SRV transitions for dependent reads in the LSFG graph. The [worker and tests](../../dm/gfx/d3d12/hexagon/README.md#frame-generation) describe timing and coverage. Open limits include one extra source frame of delay and errors on large displacements.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
+### LSFG on D3D12
+
+- **Symptom:** A low game frame rate leaves spare display refreshes unused. Counting swap chain presents alone overstates the game's input rate when interpolation runs.
+- **Cause:** A guest frame and a display present previously had a one-to-one mapping. Interpolation needs the current and previous completed images, three history slots and independent presentation accounting.
+- **Fix:** The Windows presentation worker runs the Android LSFG performance graph after display composition. It reads the user's locally compiled shader cache, records 34 shared compute dispatches and 66 per intermediate frame, and presents them in timestamp order before restoring the real frame. The Android pacer skips unstable samples and limits generation. Resize drains the queue and discards history. The overlay counts guest frames and successful DXGI submissions separately. These counters cannot measure physical scanout or input latency. The standalone GPU test in `dm/gfx/tests/windows_lsfg.cpp` checks three intermediate positions of a moving square.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
 ## Frame step
 
 ### Frame cap checked and used from the same sample
@@ -94,6 +110,14 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** resolve a presentation cap from the launcher environment or profile when no frame-step page exists. Use it for the present interval and display-link target without enabling frame-step logic. Existing state-page, movie and game-override behavior keeps precedence; target zero retains the profile's interval semantics.
 - **Check:** `t_nvn` verifies literal 33,333,333 / 16,666,666 ns periods for 30 / 60, display-link targets, disabled frame-step logic for native engines, target zero and movie/state-page precedence. All 134 NVN checks pass with Metal validation.
 - **Found on:** [NieR:Automata iPhone controls](../../dm/games/010056B015FE8000/README.md#iphone-resolution-and-frame-rate-controls).
+
+### Measuring game speed with the Windows elapsed frame step
+
+- **Symptom:** Presentation intervals show frame rate but cannot establish how much simulation time has passed.
+- **Cause:** The elapsed-step stub publishes a cumulative double at offset 0x18 of the shared frame-step page. The host-driven frame clock measures its own published steps and is inactive on this path.
+- **Fix:** With `DM_HORIZON_TIMING` enabled, read the counter at the first present and every 120 presents thereafter. Compare differences with the same intervals on the steady clock. This trace leaves the step and pacing policy unchanged.
+- **Check:** Sum wall and game seconds over consecutive playable intervals. Separate loading, movies and pauses. A stall longer than the maximum step can leave simulation time behind wall time.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
 
 ### A Windows engine governor stays at two refreshes
 

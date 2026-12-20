@@ -17,7 +17,7 @@ def run():
 
     with tempfile.TemporaryDirectory(prefix='nvn-warmup-') as folder:
         def check(name, recipe=None, native=None, ahead=False, scan=False, speculative=False, storage=False, textures=False, startup=False,
-                  predict=False):
+                  predict=False, coverage=False, mapped=False):
             library = Path(folder) / name
             history = library.with_suffix('.warm-v1')
             if recipe is not None:
@@ -26,16 +26,24 @@ def run():
                 library.write_bytes(native)
             env = dict(os.environ, DM_D3D12_PIPELINE_CACHE_FILE=str(library),
                        DM_D3D12_PIPELINE_WARMUP='1', DM_D3D12_POOL_TEXTURE_UPLOADS='1' if textures else '0',
-                       DM_D3D12_POOL_STORAGE='1' if storage else '0')
+                       DM_D3D12_MATCH_FEEDBACK_LAYOUT='1' if textures else '0',
+                       DM_D3D12_RETAIN_FEEDBACK='1' if textures else '0',
+                       DM_D3D12_POOL_STORAGE='1' if storage else '0',
+                       DM_D3D12_MAPPED_STORAGE='1' if mapped else '0',
+                       DM_D3D12_SPLIT_STORAGE_COPY='1' if storage else '0')
             # The deferred presentation self-test opens a second replay. Keep
             # each history scenario on a single replay and native cache.
             env.pop('DM_D3D12_ASYNC_GAME', None)
+            if coverage:
+                env.update(DM_D3D12_TEST_FEEDBACK_PREDICATE='1', DM_D3D12_GROUP_FEEDBACK='1',
+                           DM_D3D12_PREDICATE_FEEDBACK='1', DM_HORIZON_TIMING='1', DM_D3D12_HITCH_TIMING='1')
             if predict:
                 env.update(DM_D3D12_PREDICT_GRAPHICS='1', DM_HORIZON_TIMING='1', DM_D3D12_HITCH_TIMING='1')
             else:
                 env['DM_D3D12_PREDICT_GRAPHICS'] = '0'
             if storage:
                 env['DM_D3D12_RETAIN_PACKED'] = '1'
+                env['DM_D3D12_WATCH_INPUTS'] = '1'
             if speculative:
                 env.update(DM_D3D12_TEST_COMPUTE_PREFETCH='1', DM_D3D12_PREFETCH_COMPUTE='1',
                            DM_HORIZON_TIMING='1', DM_D3D12_HITCH_TIMING='1')
@@ -46,14 +54,42 @@ def run():
                 env.update(DM_D3D12_TEST_PRESENT='1', DM_D3D12_PIPELINE_LOOKAHEAD='1',
                            DM_D3D12_STARTUP_PIPELINES='1' if startup else '0',
                            DM_HORIZON_TIMING='1', DM_D3D12_HITCH_TIMING='1')
+                if startup:
+                    env.update(DM_D3D12_DEFER_PRESENT_COPY='1', DM_D3D12_SEPARATE_PRESENT='1',
+                               DM_D3D12_OVERLAP_PRESENT='1')
+                    env.pop('DM_D3D12_DISPLAY_TIMING', None)
             result = subprocess.run([args.host.resolve(), '--self-test'], env=env, check=True,
                                     stdout=subprocess.PIPE, text=True)
+            if ahead and startup and 'DXGI presentation worker started' not in result.stdout:
+                raise RuntimeError('Missing concurrent DXGI presentation checks')
+            if ahead and startup and result.stdout.count('Reused presentation copy for buffer') < 2:
+                raise RuntimeError('Missing repeated DXGI copy checks')
+            if 'NVN projected triangle order and sample margins passed' not in result.stdout:
+                raise RuntimeError('Missing projected triangle checks')
+            if 'NVN position compaction preserves order, bits and index bounds' not in result.stdout:
+                raise RuntimeError('Missing compact geometry checks')
             if 'NVN signed packed vertex mutation and restoration passed' not in result.stdout:
                 raise RuntimeError('Missing packed vertex checks')
             if 'Reflected NVN compute and guest storage readback passed' not in result.stdout:
                 raise RuntimeError('Missing compute storage checks')
             if 'NVN shared and dedicated storage uploads and reuse passed' not in result.stdout:
                 raise RuntimeError('Missing shared and dedicated storage checks')
+            if storage and 'NVN watched storage reuse passed' not in result.stdout:
+                raise RuntimeError('Missing watched storage checks')
+            if 'NVN partial storage copy into cached uniform passed' not in result.stdout:
+                raise RuntimeError('Missing storage copy checks')
+            if 'NVN nested and null constant buffer views passed' not in result.stdout:
+                raise RuntimeError('Missing constant buffer view checks')
+            if 'Dynamically indexed NVN constants and one-layer array views passed' not in result.stdout:
+                raise RuntimeError('Missing bounded constant replacement checks')
+            if 'NVN consecutive feedback draws and D3D12 pixel readback passed' not in result.stdout:
+                raise RuntimeError('Missing feedback pixel checks')
+            if 'NVN first copy from recycled color target passed' not in result.stdout:
+                raise RuntimeError('Missing recycled color target copy check')
+            if 'NVN R32F render target and sampled blit passed' not in result.stdout:
+                raise RuntimeError('Missing single-channel float blit check')
+            if 'NVN sampled attachment outside the pixel output signature passed' not in result.stdout:
+                raise RuntimeError('Missing read-only color attachment check')
             if 'NVN combined graphics pipeline and program replacement passed' not in result.stdout:
                 raise RuntimeError('Missing combined shader pixel checks')
             if 'D3D12 pipeline library opened with 0 bytes' not in result.stdout:
@@ -64,10 +100,19 @@ def run():
         if 'queued 3 upcoming pipelines' not in scanned:
             raise RuntimeError('Expected three future states including the new color and depth pass')
         first, state = check('learn')
+        log, _ = check('feedback-coverage', coverage=True)
+        if 'NVN masked depth visibility and color preservation passed' not in log:
+            raise RuntimeError('Missing masked depth visibility checks')
+        if ('NVN feedback predicate visible, occluded and clear checks passed' not in log or
+                log.count('feedback predicate query') < 3):
+            raise RuntimeError('Missing coverage-controlled feedback copy checks')
         _, shared = check('shared-textures', textures=True)
         if shared != state:
             raise RuntimeError('Texture staging changed pipeline history')
         _, pooled = check('pooled-storage', storage=True)
+        _, mapped = check('mapped-storage', storage=True, mapped=True)
+        if mapped != state:
+            raise RuntimeError('Mapped storage changed pipeline history')
         if pooled != state:
             raise RuntimeError('Storage reuse changed pipeline history')
         if 'NVN small BC5 sampling and post-registration mutation passed' in first:
@@ -85,7 +130,8 @@ def run():
                 return subprocess.run([args.host.resolve(), '--self-test'], env=env, check=True,
                                       stdout=subprocess.PIPE, text=True).stdout
 
-            env.update(DM_D3D12_TEST_SAMPLED_REUSE='1', DM_D3D12_PLACE_SAMPLED='1')
+            env.update(DM_D3D12_TEST_SAMPLED_REUSE='1', DM_D3D12_PLACE_SAMPLED='1',
+                       DM_D3D12_RETAIN_SAMPLED_VIEWS='1')
             cold = sample()
             env.pop('DM_D3D12_TEST_SAMPLED_REUSE')
             slots = re.findall(r'placed sampled 512x512 offset (\d+) units (\d+) fresh (\d)', cold)
@@ -195,6 +241,28 @@ def run():
                 record[40 + 200] ^= 1  # Color write mask in GuestPipelineKey::fields.
             return bytes(record)
 
+        # A sidecar filled by the old host must keep learning newly seen
+        # states. At the new bound, preserve the file and allow live scans.
+        old_full = b''.join(variant(i) for i in range(2048))
+        log, after = check('extend-history', old_full)
+        if 'D3D12 warmup loaded 2048 pipeline states' not in log or after != old_full + state:
+            raise RuntimeError('Full legacy pipeline history stopped learning')
+        full = old_full + b''.join(variant(i) for i in range(2048, 4096))
+        log, after = check('bounded-history', full, scan=True)
+        if after != full or 'queued 3 upcoming pipelines' not in log:
+            raise RuntimeError('Full history grew or prevented live pipeline scanning')
+
+        # Same pair and state, differing only in the slope-scaled depth bias.
+        slopes = bytearray()
+        for i in range(4):
+            record = bytearray(variant(9))
+            record[32:40] = (i + 1).to_bytes(8, 'little')
+            record[304:308] = (0x3f000000 + i).to_bytes(4, 'little')
+            slopes.extend(record)
+        log, after = check('slope-history', bytes(slopes))
+        if 'D3D12 warmup loaded 2 pipeline states' not in log or after != slopes + state:
+            raise RuntimeError('Variable bias crowded out unrelated pipeline states')
+
         for label, records, predict, expected in [
                 ('disabled', variant(1) + variant(2), False, False),
                 ('single', variant(1), True, False),
@@ -225,9 +293,16 @@ def run():
             if 'Frame 0 preparing history pipeline' in log:
                 raise RuntimeError('Startup warmup ignored opt-out')
             log, after = check('startup', state, ahead=True, startup=True)
+            if log.count('Frame 0 preparing history compute 0123456789abcdef') != 1:
+                raise RuntimeError('Expected one compute lookup before live registration')
             if ('Frame 0 preparing history pipeline' not in log or
                     log.count('preparing history pipeline') != 1 or after != state):
                 raise RuntimeError('Expected one pre-present lookup with unchanged history')
+            stale = bytearray(state)
+            stale[32] ^= 1  # Keep the compute name but change its signature.
+            log, after = check('stale-compute', stale, ahead=True, startup=True)
+            if 'preparing history compute' in log or after != stale + state[:mid]:
+                raise RuntimeError('Stale compute signature warmed or blocked a live dispatch')
             # An unavailable pair must leave the live draw path usable.
             missing = state.replace(graphics, b'1' * len(graphics))
             log, after = check('missing-pair', missing, ahead=True)

@@ -101,6 +101,23 @@ class Fixture(unittest.TestCase):
 
 
 class Read(Fixture):
+    def test_windows_romfs_matches_folder(self):
+        import windows_library
+        with tempfile.TemporaryDirectory() as temp:
+            plain, packed = (Path(temp) / name for name in ('plain', 'packed'))
+            windows_library.image(self.dump / f'updates/{VER}/romfs', plain)
+            windows_library.image(romfs.Path(f'{self.nup}:update/{VER}/romfs'), packed)
+            self.assertEqual(plain.read_bytes(), packed.read_bytes())
+
+    def test_lookup_stays_in_directory(self):
+        package = nup.open_nup(self.nup)
+        for parent in ('base/romfs/Empty', 'base/romfs/Shader/deep/er'):
+            root = package.node(parent)
+            for name, index in package.children(root):
+                self.assertEqual(package.lookup(root, name), index)
+            for missing in ('a', 'same11', 'zz'):
+                self.assertIsNone(package.lookup(root, missing))
+
     def test_packages_and_codecs(self):
         n = nup.open_nup(self.nup)
         self.assertEqual([(p.selector, p.title_id, p.version) for p in n.packages], [('base', TID, 0), (f'update/{VER}', TID, VER), (f'addon/{DLC:016x}', DLC, 0)])
@@ -251,7 +268,7 @@ class Tools(Fixture):
     def test_pack_dump_scan(self):
         app, vers, dlc = pack_dump.scan(self.nup)
         self.assertEqual((app, {v: str(p) for v, p in vers.items()}, {t: str(p) for t, p in dlc.items()}),
-                         (TID, {VER: f'{self.nup}:update/{VER}'}, {DLC: f'{self.nup}:addon/{DLC:016x}/romfs'}))
+                         (TID, {VER: str(Path(f'{self.nup}:update/{VER}'))}, {DLC: str(Path(f'{self.nup}:addon/{DLC:016x}/romfs'))}))
         self.assertEqual(str(pack_dump.version_dir(self.nup, vers, 0)), f'{self.nup}:base')
         self.assertEqual(pack_dump.scan(self.dump)[0], app)
 
@@ -280,7 +297,7 @@ class Tools(Fixture):
         for tag, src in (('folder', self.dump), ('nup', self.nup)):
             out = self.root / f'pack-{tag}'; self.addCleanup(shutil.rmtree, out, True)
             argv = ['pack_android.py', str(src), '--out', str(out), '--no-shaders', '--in-process']
-            with mock.patch.object(sys, 'argv', argv), mock.patch.object(pack_android, 'rewrite', fake_rewrite), mock.patch('sys.stdout', io.StringIO()):
+            with mock.patch.object(sys, 'argv', argv), mock.patch.object(pack_android, 'rewrite', fake_rewrite), mock.patch('sys.stdout', io.TextIOWrapper(io.BytesIO())):
                 pack_android.main()
             packs[tag] = out
         rows = {t: (p / 'pack.tsv').read_text().splitlines() for t, p in packs.items()}
@@ -299,7 +316,7 @@ class Descriptor(Fixture):
     def setUp(self):
         self.stand = self.root / 'picked' / '0123456789abcdef' / 'Game.nup'
         self.stand.parent.mkdir(parents=True, exist_ok=True)
-        self.fd = os.open(self.nup, os.O_RDONLY)
+        self.fd = os.open(self.nup, nup.O_RDONLY)
         self.addCleanup(os.close, self.fd)
         env = mock.patch.dict(os.environ, {'DM_NUP_FD': f'{self.fd}:{self.stand}'})
         env.start(); self.addCleanup(env.stop)
@@ -321,7 +338,7 @@ class Descriptor(Fixture):
     def test_tools(self):
         app, vers, dlc = pack_dump.scan(self.stand)
         self.assertEqual((app, {v: str(p) for v, p in vers.items()}, {t: str(p) for t, p in dlc.items()}),
-                         (TID, {VER: f'{self.stand}:update/{VER}'}, {DLC: f'{self.stand}:addon/{DLC:016x}/romfs'}))
+                         (TID, {VER: str(Path(f'{self.stand}:update/{VER}'))}, {DLC: str(Path(f'{self.stand}:addon/{DLC:016x}/romfs'))}))
         self.assertEqual(romfs.Path(f'{self.stand}:update/{VER}/exefs/main').read_bytes(), (self.dump / f'updates/{VER}/exefs/main').read_bytes())
 
     def test_only_the_named_path(self):
@@ -346,7 +363,7 @@ class Descriptor(Fixture):
         for tag, src in (('file', self.nup), ('fd', self.stand)):
             out = self.root / f'pack-{tag}'; self.addCleanup(shutil.rmtree, out, True)
             argv = ['pack_android.py', str(src), '--out', str(out), '--no-shaders', '--in-process']
-            with mock.patch.object(sys, 'argv', argv), mock.patch.object(pack_android, 'rewrite', fake_rewrite), mock.patch('sys.stdout', io.StringIO()):
+            with mock.patch.object(sys, 'argv', argv), mock.patch.object(pack_android, 'rewrite', fake_rewrite), mock.patch('sys.stdout', io.TextIOWrapper(io.BytesIO())):
                 pack_android.main()
             packs[tag] = out
         rows = {t: [r for r in (p / 'pack.tsv').read_text().splitlines() if not r.startswith('packer\t')] for t, p in packs.items()}
@@ -374,7 +391,7 @@ public final class BuildConfig {
         t = Path(tempfile.mkdtemp(prefix='nupjvm_'))
         try:
             (t / 'BuildConfig.java').write_text(self.STUB)
-            subprocess.run(['javac', '-d', str(t / 'classes')] + [str(src / f'{c}.java') for c in ('Nup', 'Nsp', 'Zstd', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Profile', 'ShaderLibs', 'PickedPath', 'CopyPlan')]
+            subprocess.run(['javac', '-encoding', 'UTF-8', '-d', str(t / 'classes')] + [str(src / f'{c}.java') for c in ('Nup', 'Nsp', 'Zstd', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Profile', 'ShaderLibs', 'PickedPath', 'CopyPlan')]
                            + [str(REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/NupJvmTest.java'), str(t / 'BuildConfig.java')], check=True, capture_output=True, text=True)
             (t / 'run').mkdir()
             r = subprocess.run(['java', '-cp', str(t / 'classes'), 'dev.nxnative.android.NupJvmTest', str(REPO), str(t / 'run')] + ([sys.executable] if have_zstd() else []),

@@ -53,6 +53,32 @@ its license alongside the executable. [Arm astc-encoder 5.3.0](https://github.co
 Run `scripts\bananative.bat library` for the Windows game library, or run
 `python scripts/windows_launcher.py --host <built-host.exe>` with Python and Tk installed.
 Use a Windows host built from the same checkout as the launcher and shader tools.
+
+**Frame generation** offers two experimental backends per game. Leave it off for
+timing-sensitive games. Both share the target and maximum multiplier settings.
+
+**Hexagon HVX (experimental)** uses a custom bidirectional optical flow kernel on
+the SC8280X compute DSP and D3D12 image synthesis. It requires a host built with
+`-HexagonSdk` and its matching `libpeanuts_sr_skel.so`. Use a GPU upscaler or
+turn off upscaling. It needs no Lossless DLL. It adds one source frame of delay
+while active. Its fixed low-resolution motion field can miss small objects, fast
+motion and occlusion edges. See [HVX frame generation](dm/gfx/d3d12/hexagon/README.md#frame-generation).
+
+**LSFG** uses GPU compute. Select your own compatible
+`Lossless.dll` (tested with 3.2.2.0). Keep `lsfg-extract.exe` next to the host and make
+SPIRV-Cross and DXC available on PATH for the first run. The launcher reads resources
+without loading the DLL as executable code and caches DXIL privately in the game data
+folder. Do not distribute the DLL or its derived cache. The Windows host and resource
+reader link GPL-3.0-or-later code. See [LSFG notices](dm/gfx/vk_android/lsfg/LICENSE.md)
+and the [license](dm/gfx/vk_android/lsfg/COPYING).
+
+Start with 2x, Auto target, 25% optical flow and dynamic generation. Auto target uses
+the display refresh rate. Auto flow uses 25% above 1280 pixels wide and 50% otherwise.
+The multiplier is a ceiling. The target limits additional frames, leaving faster game
+frames alone. Dynamic mode reduces generation when the extra load slows the game.
+Show FPS displays game FPS followed by successful DXGI presents per second. Interpolation
+adds latency and can distort moving UI. Leave it off for timing-sensitive games.
+
 **Add game files** accepts `.xci`, `.nsp`, `.nsz`, `.xcz` and `.nup`. For Switch archives, select
 one base game together with any update and add-on archives for it. Set **Console keys file** in
 **Settings** first, using your own console's keys. The launcher uses the same Peanuts importer as
@@ -69,6 +95,22 @@ and `spirv-val`, plus `spirv-cross` and `dxc` on PATH. A folder containing `dxil
 SPIR-V can be selected to use existing shader work. **Play** reuses the prepared data and DXIL on
 subsequent starts. D3D12 pipeline states that depend on the game's live render state can still be
 created during play. Saves use a separate folder.
+
+In the Windows launcher's **Display** tab, turn off **Dynamic resolution** to select a fixed
+**Render resolution**. Choices depend on the game version and console mode. Older prepared
+games may need a one-time update of the main module from the original source. This reuses
+the game data and shaders. Select **Off** under **Upscaler** to keep the game's own scaling.
+**FSR 1** can upscale the scene before the HUD in profiled games. Otherwise it scales the
+completed frame when the display is larger. **Sharpen upscaled image** is independent.
+
+Build with `-SpirvCross <spirv-cross.exe>` to include the AMD FSR 3.1 temporal passes. The launcher
+offers **FSR 3.1** for verified game versions and console modes on a compatible D3D12 device.
+The **Upscaling preset** choices **Quality**, **Balanced**, and **Performance** target approximately
+1.5×, 1.7×, and 2× output-to-input scale. Actual dynamic dimensions can vary. A fixed input
+resolution takes precedence over the preset. For a native 1080p scene with 1080p output,
+the launcher hides the temporal option. Run the host with
+`--fsr3-capability` to query the selected D3D12 device and `--test-fsr3` to check all three render
+presets, sRGB output and explicit history resets through the NVN command queue.
 
 Super Mario Bros. Wonder 1.2.1 uses the ASTC-enabled build. The Windows ARM64 validation
 covered the opening sequence, world map and first course. [Super Mario Bros. Wonder](dm/games/010015100B514000/README.md#windows-arm64-bring-up)

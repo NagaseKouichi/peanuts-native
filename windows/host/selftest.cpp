@@ -7,6 +7,10 @@
 #include "horizon.h"
 #include "linear_write_watch.h"
 #include "nvn_d3d12.h"
+#include "compact_positions.h"
+#include "packed_vertices.h"
+#include "projected_positions.h"
+#include "upload_cache.h"
 extern "C" {
 #include "nvn_tex.h"
 }
@@ -14,9 +18,11 @@ extern "C" {
 #include "sprite_preview.h"
 #include "selftest_bounded_constants_dxil.h"
 #include "selftest_compute_dxil.h"
+#include "selftest_read_storage_dxil.h"
 #include "selftest_write_image_dxil.h"
 #include "selftest_fragment_dxil.h"
 #include "selftest_feedback_dxil.h"
+#include "selftest_dimensions_dxil.h"
 #include "selftest_vertex_dxil.h"
 #include "selftest_color_dxil.h"
 
@@ -33,6 +39,7 @@ extern "C" {
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <future>
 #include <thread>
 #include <vector>
 
@@ -109,13 +116,18 @@ void test_service_ipc()
     };
     const auto call = [&](uint32_t handle, uint32_t command, std::initializer_list<uint32_t> args = {},
                           const char *path = nullptr, const char *destination = nullptr,
-                          bool read = false, bool pid = false, bool control = false, uint32_t output_size = 0x310) {
+                          bool read = false, bool pid = false, bool control = false, uint32_t output_size = 0x310,
+                          bool current_process = false) {
         message.fill(0);
         message[0] = control ? 5 : 4;
         size_t data = 2;
         if (pid) {
             message[2] = 1;
             data += 3;
+            if (current_process) {
+                message[2] = 3;
+                message[data++] = 0xffff8001;
+            }
         }
         const auto pointer = [&](char *out, const char *in) {
             std::strcpy(out, in);
@@ -183,6 +195,26 @@ void test_service_ipc()
            "reject a read beyond the RomFS image");
     expect(ipc.close(romfs) == 0, "close RomFS storage");
     std::puts("Windows RomFS bulk reads, unaligned offsets and range validation passed");
+    expect(call(sm, 1, {0x6c707061, 0x454f7465}) == 0, "open appletOE");
+    const auto manager = message[3];
+    expect(call(manager, 0, {0, 0}, nullptr, nullptr, false, true, false, 0, true) == 0, "application proxy");
+    const auto proxy = message[3];
+    expect(call(proxy, 20) == 0, "application functions");
+    const auto functions = message[3];
+    expect(call(functions, 123) == 0 && message[8] == UINT32_MAX, "direct launch has no previous program");
+    expect(call(functions, 27, {7, 0, 0x4000, 0, 0x2000, 0}) == 0, "ensure cache storage");
+    expect(call(fsp, 62) == 0, "open cache storage reader");
+    const auto reader = message[3];
+    expect(call(reader, 0, {}, nullptr, nullptr, true, false, false, 0x60) == 0 &&
+           message[8] == 1 && buffers.entry[0x38] == 7, "read cache index");
+    expect(call(reader, 0, {}, nullptr, nullptr, true, false, false, 0x60) == 0 && !message[8],
+           "cache reader reaches end");
+    expect(call(fsp, 51, {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5}) == 0x202, "cache indices are distinct");
+    expect(call(fsp, 51, {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x70005}) == 0, "open indexed cache");
+    const auto cache = message[3];
+    expect(call(cache, 2, {}, "/assets") == 0 && call(cache, 10) == 0, "commit cache directory");
+    for (auto handle : {cache, reader, functions, proxy, manager}) expect(ipc.close(handle) == 0, "close cache test handles");
+    std::puts("Windows direct launch and indexed cache storage passed");
     const std::initializer_list<uint32_t> device_save{1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3};
     expect(call(fsp, 51, device_save) == 0, "open writable device save");
     const auto save = message[3];
@@ -254,6 +286,17 @@ void test_linear_watch()
     ok = ok && !watch.unchanged(address + 4096, bytes - 4097, b) && !clean() && clean();
     watch.invalidate();
     ok = ok && !clean() && clean();
+    uint64_t left = 0, right = 0;
+    const auto first = [&] { return watch.unchanged(address, 65536, left); };
+    const auto last = [&] { return watch.unchanged(address + 65536, 65536, right); };
+    ok = ok && !first() && !last() && first() && last();
+    memory[65536] = 3;
+    ok = ok && !first() && !last() && first() && last();
+    memory[1] = 4;
+    ok = ok && last() && !first() && first();
+    ok = ok && !watch.unchanged(address + 1, 65536, left);
+    watch.invalidate();
+    ok = ok && !last();
     VirtualFree(const_cast<uint8_t *>(memory), 0, MEM_RELEASE);
     if (!ok) throw std::runtime_error("Linear texture write tracking missed a change");
     std::puts("Linear texture writes, overlapping ranges and invalidation passed");
@@ -438,8 +481,155 @@ void test_guest_to_d3d12()
     std::puts("ARM64 guest callbacks, thread-local state and end-to-end NVN replay passed");
 }
 
+void test_upload_cache()
+{
+    using Key = std::tuple<uint64_t, uint64_t, uint32_t>;
+    nvn_d3d12::UploadCache<Key, int> cache;
+    const Key outer{0, 65537, 0}, inner{1, 65536, 0}, converted{1, 65536, 1};
+    const Key before{65532, 4, 0}, after{65537, 4, 0};
+    cache.emplace(outer, 1);
+    cache.emplace(inner, 2);
+    cache.emplace(converted, 3);
+    cache.emplace(before, 4);
+    cache.emplace(after, 5);
+    cache.invalidate(65536, 1);
+    if (cache.lookup(outer) || cache.lookup(inner) || cache.lookup(converted) ||
+        !cache.lookup(before) || !cache.lookup(after))
+        throw std::runtime_error("NVN upload cache overlap mismatch");
+    cache.emplace(inner, 6);
+    cache.invalidate(0, 0);
+    if (!cache.lookup(inner) || *cache.lookup(inner) != 6 || cache.emplace(inner, 7) != 6)
+        throw std::runtime_error("NVN upload cache replacement mismatch");
+    cache.invalidate(1, UINT64_MAX);
+    if (cache.lookup(inner) || cache.lookup(after)) throw std::runtime_error("NVN broad write mismatch");
+    cache.emplace(outer, 8);
+    cache.clear();
+    if (cache.lookup(outer)) throw std::runtime_error("NVN stale segment upload");
+    const Key page{4096, 256, 0}, bank{4096, 2048, 0};
+    cache.emplace(page, 9);
+    cache.emplace(bank, 10);
+    cache.invalidate(4352, 16);
+    if (!cache.lookup(page) || cache.lookup(bank))
+        throw std::runtime_error("NVN constant page invalidated by a later row");
+    cache.invalidate(4351, 2);
+    if (cache.lookup(page)) throw std::runtime_error("NVN stale last constant row");
+}
+
+void test_packed_vertices()
+{
+    // Cover every field value, including both encodings of -1. Deliberately
+    // start unaligned, with a non-word stride and an incomplete final group.
+    constexpr size_t count = 1027, stride = 7;
+    std::array<std::byte, count * stride> input{};
+    std::array<float, count * 4> expected{}, output{};
+    for (unsigned i = 0; i < count; ++i) {
+        const unsigned x = i & 1023, y = (i + 3) & 1023, z = (i + 7) & 1023, w = i & 3;
+        const uint32_t word = x | (y << 10) | (z << 20) | (w << 30);
+        std::memcpy(input.data() + 1 + i * stride, &word, sizeof(word));
+        const auto rgb = [](int v) { return std::max(-1.f, (v >= 512 ? v - 1024 : v) / 511.f); };
+        expected[i * 4] = rgb(x);
+        expected[i * 4 + 1] = rgb(y);
+        expected[i * 4 + 2] = rgb(z);
+        expected[i * 4 + 3] = w >= 2 ? -1.f : static_cast<float>(w);
+    }
+    nvn_d3d12::unpack_rgb10a2_snorm(reinterpret_cast<std::byte *>(output.data()), input.data() + 1, stride, count);
+    if (std::memcmp(expected.data(), output.data(), sizeof(output)) != 0)
+        throw std::runtime_error("Packed vertex SNORM conversion mismatch");
+}
+
 void test_nvn_replay()
 {
+    {
+        using namespace nvn_d3d12;
+        const auto sizes = parse_gather_extents("8x64x32,9x128x64");
+        GatherMatch match{sizes};
+        match.observe(9, 128, 64);
+        match.observe(8, 32, 16);
+        if (match.complete()) throw std::runtime_error("Mismatched gather extent accepted");
+        match.observe(8, 64, 32);
+        if (!match.complete() || GatherMatch{sizes}.complete() ||
+            !parse_gather_extents("8x1x1,8x1x1").empty() || !parse_gather_extents("8x1x1,").empty())
+            throw std::runtime_error("Invalid gather variant selection");
+    }
+    test_packed_vertices();
+    test_upload_cache();
+    {
+        using namespace nvn_d3d12;
+        PositionTransform t{};
+        for (int axis = 0; axis < 3; ++axis) {
+            t.model[axis][axis] = t.view[axis][axis] = 1;
+        }
+        t.clip[0][0] = t.clip[1][1] = t.clip[2][3] = 1;
+        // At 8x8 the first triangle stays near the integer corner (4,4).
+        // The other spans a sample center. Preserve both copies in order.
+        ProjectedPositions::Point points[]{{0,0,0}, {.01f,0,0}, {0,.01f,0}, {.3f,0,0}, {0,.3f,0}};
+        const uint32_t order[]{0,3,4, 0,1,2, 4,3,0};
+        const std::array<uint32_t, 6> expected{0,3,4, 4,3,0};
+        ProjectedPositions mesh;
+        const uint16_t shorts[]{0,3,4, 0,1,2, 4,3,0, 65535};
+        const auto bytes = std::as_bytes(std::span(shorts));
+        const auto decoded = ProjectedPositions::decode(bytes.first(18), 2);
+        if (!std::ranges::equal(decoded, order) ||
+            !std::ranges::equal(ProjectedPositions::decode(std::as_bytes(std::span(order)), 4), order) ||
+            !std::ranges::equal(ProjectedPositions::decode(bytes.last(2), 2), std::array<uint32_t, 1>{65535}) ||
+            !ProjectedPositions::decode(bytes.first(17), 2).empty() ||
+            !mesh.build(points, decoded, t, 8, 8) || !std::ranges::equal(mesh.indices(), expected))
+            throw std::runtime_error("Incorrect projected index decoding");
+        if (!mesh.build(points, order, t, 8, 8) || !std::ranges::equal(mesh.indices(), expected) ||
+            mesh.reusable(t, 8, 9))
+            throw std::runtime_error("Incorrect projected triangle subset");
+        auto changed = t;
+        changed.clip[0][3] = .01f;
+        if (!mesh.reusable(changed, 8, 8))
+            throw std::runtime_error("Small projection displacement rejected");
+        changed.clip[0][3] = .02f;
+        if (mesh.reusable(changed, 8, 8))
+            throw std::runtime_error("Projection displacement beyond the sample margin");
+        changed = t;
+        changed.clip[2][3] = 0;
+        const uint32_t invalid[]{0,1,2, 0,1,5};
+        if (mesh.reusable(changed, 8, 8) || mesh.build(points, invalid, t, 8, 8) ||
+            !mesh.indices().empty() || mesh.reusable(t, 8, 8) ||
+            mesh.build(points, order, changed, 8, 8) ||
+            mesh.build(points, std::span(order).first(8), t, 8, 8))
+            throw std::runtime_error("Invalid projection or index range reused");
+        points[1][0] = std::numeric_limits<float>::quiet_NaN();
+        if (mesh.build(points, order, t, 8, 8))
+            throw std::runtime_error("Non-finite projection accepted");
+        std::puts("NVN projected triangle order and sample margins passed");
+    }
+    {
+        using nvn_d3d12::PositionBits;
+        nvn_d3d12::PositionReuse reuse;
+        for (unsigned f = 200; f < 279; ++f)
+            if (reuse.observe(f, f != 200) || reuse.observe(f, true))
+                throw std::runtime_error("Multiple slices advanced compact geometry reuse");
+        if (!reuse.observe(279, true) || reuse.observe(281, true) ||
+            reuse.observe(282, false) || reuse.first != 282)
+            throw std::runtime_error("Compact geometry did not track sustained reuse");
+        nvn_d3d12::CompactPositions mesh;
+        const PositionBits source[]{{0, 1, 2}, {0x80000000, 1, 2}, {0, 1, 2}, {0x7fc00001, 1, 2}};
+        const uint32_t order[]{2, 0, 3, 1, 3, 2};
+        const auto vertices = std::as_bytes(std::span(source));
+        const auto elements = std::as_bytes(std::span(order));
+        if (!mesh.build(vertices, elements) || mesh.vertices.size() != 3 ||
+            mesh.indices.size() != std::size(order))
+            throw std::runtime_error("Wrong compact position count");
+        for (size_t i = 0; i < std::size(order); ++i)
+            if (mesh.vertices.at(mesh.indices[i]) != source[order[i]])
+                throw std::runtime_error("Compaction changed vertex bits or primitive order");
+        if (mesh.build(vertices.first(vertices.size() - 1), elements) ||
+            mesh.build(vertices, elements.first(elements.size() - 1)))
+            throw std::runtime_error("Compaction accepted a truncated input");
+        std::vector<PositionBits> unique(65537);
+        std::vector<uint32_t> ids(unique.size());
+        for (uint32_t i = 0; i < unique.size(); ++i) unique[i].x = ids[i] = i;
+        const auto all = std::as_bytes(std::span(unique));
+        if (!mesh.build(all, std::as_bytes(std::span(ids).first(65536))) || mesh.indices.back() != UINT16_MAX ||
+            mesh.build(all, std::as_bytes(std::span(ids))))
+            throw std::runtime_error("Incorrect compact index limit");
+        std::puts("NVN position compaction preserves order, bits and index bounds");
+    }
     nvn_d3d12::Replay replay;
 #ifdef NVN_D3D12_ASTC
     // Register before other tests so the worker can stage both arrays while they run.
@@ -712,13 +902,39 @@ void test_nvn_replay()
 
     if (std::getenv("DM_D3D12_TEST_PRESENT")) {
         struct TestWindow {
-            HWND handle = CreateWindowExW(0, L"STATIC", L"DXGI self-test", WS_POPUP, 0, 0, 64, 64,
-                                          nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-            ~TestWindow() { if (handle) DestroyWindow(handle); }
+            // Keep pumping messages during consecutive flips and detach,
+            // as the launcher's window thread does.
+            std::promise<HWND> ready;
+            std::thread owner{[this] {
+                HWND window = CreateWindowExW(0, L"STATIC", L"DXGI self-test", WS_POPUP, 0, 0, 64, 64,
+                                              nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+                ready.set_value(window);
+                if (!window) return;
+                MSG message{};
+                while (GetMessageW(&message, nullptr, 0, 0) > 0)
+                    DispatchMessageW(&message);
+                DestroyWindow(window);
+            }};
+            HWND handle = ready.get_future().get();
+            ~TestWindow()
+            {
+                if (handle) PostThreadMessageW(GetWindowThreadProcessId(handle, nullptr), WM_QUIT, 0, 0);
+                owner.join();
+            }
         } window;
         if (!window.handle) throw std::runtime_error("Cannot create hidden DXGI test window");
         nvn_d3d12::GuestAccess access{};
         access.history_shader = [](std::string_view key, std::string_view stage) -> nvn_d3d12::GraphicsShader {
+            if (key == "0123456789abcdef" && stage == "cs") {
+                static const auto binding = [] {
+                    dmsh_vk_bind buffer{};
+                    buffer.kind = DMSH_VK_KIND_SBUF;
+                    buffer.count = 1;
+                    buffer.flags = DMSH_VK_BF_RW;
+                    return buffer;
+                }();
+                return {std::as_bytes(std::span(selftest_compute_dxil)), std::span(&binding, 1), {}, 0, {}, key};
+            }
             if (key == "0123456789abcdef" && stage == "vs")
                 return {std::as_bytes(std::span(selftest_vertex_dxil)), {}, {}, 0, {}, key};
             if (key == "fedcba9876543210" && stage == "ps")
@@ -738,7 +954,9 @@ void test_nvn_replay()
                 pixel(8, 8) != std::array<uint8_t, 4>{255, 0, 0, 255})
                 throw std::runtime_error("Game readback changed after DXGI presentation");
         }
-        replay.present(texture_serial, 0, true);
+        // Exercise a full-window blit on both back buffers, then detach
+        // with the last repeated copy still owned by the worker.
+        for (unsigned i = 0; i < 4; ++i) replay.present(texture_serial, 0, true);
         replay.detach_window();
         std::puts("DXGI copy, cropped blit, consecutive flips, game readback and detach passed");
 
@@ -915,6 +1133,29 @@ void test_nvn_replay()
         converted[2] != std::byte{0} || converted[3] != std::byte{255})
         throw std::runtime_error("NVN texture copy did not convert packed float to sRGB");
 
+    {
+        // A single-channel float target must drop green from the yellow texel.
+        auto single = transfer;
+        single.copy.src = &single.snapshots[0];
+        single.copy.dst = &single.snapshots[1];
+        single.snapshots[1].serial = 0x3f32;
+        single.snapshots[1].d.format = NVN_FORMAT_R32F;
+        single.snapshots[1].d.width = single.snapshots[1].d.height = 2;
+        single.copy.dr = {0, 0, 0, 2, 2, 1};
+        replay.submit(std::as_bytes(std::span(&single, 1)));
+        auto sample = conversion;
+        sample.snapshots[0] = single.snapshots[1];
+        sample.copy.src = &sample.snapshots[0];
+        sample.copy.dst = &sample.snapshots[1];
+        sample.copy.sr = {0, 0, 0, 2, 2, 1};
+        replay.submit(std::as_bytes(std::span(&sample, 1)));
+        const auto red = replay.read_color_target(sample.snapshots[1].serial);
+        if (red.size() < 4 || red[0] != std::byte{255} || red[1] != std::byte{0} ||
+            red[2] != std::byte{0} || red[3] != std::byte{255})
+            throw std::runtime_error("NVN R32F blit returned incorrect channels");
+        std::puts("NVN R32F render target and sampled blit passed");
+    }
+
     prog_t guest_program{};
     guest_program.serial = 7;
     const auto mapped = [](uint64_t address, uint64_t bytes) { return address != 0 && bytes != 0; };
@@ -965,6 +1206,24 @@ void test_nvn_replay()
         std::puts("NVN watched linear texture refresh and D3D12 pixel readback passed");
     }
     replay.set_guest_access({mapped, nullptr, nullptr, mapped});
+    {
+        std::array<uint32_t, 4> pool{1, 2, 3, 4};
+        const auto base = reinterpret_cast<uint64_t>(pool.data());
+        const struct {
+            op_hdr clear;
+            p_clear_buf fill;
+            op_hdr copy;
+            p_copy_b2b move;
+            op_hdr end;
+        } commands{{OP_CLEAR_BUF, 32}, {base + 4, 8, 42, 0},
+                   {OP_COPY_B2B, 32}, {base, base + 4, 12}, {OP_END, 8}};
+        nvn_d3d12::Replay pooled;
+        pooled.set_guest_access({mapped, nullptr, nullptr, mapped});
+        pooled.submit(std::as_bytes(std::span(&commands, 1)));
+        if (pool != std::array<uint32_t, 4>{1, 1, 42, 42})
+            throw std::runtime_error("NVN guest pool clear or overlapping copy failed");
+        std::puts("NVN guest pool clear and overlapping copy passed");
+    }
     prog_t guest_compute{};
     guest_compute.serial = 9;
     dmsh_vk_bind storage{};
@@ -1000,20 +1259,153 @@ void test_nvn_replay()
     guest_values = {9, 12, 15, 18};
     std::puts("Reflected NVN compute and guest storage readback passed");
 
+    if (const auto *watch = std::getenv("DM_D3D12_WATCH_INPUTS"); watch && std::string_view(watch) == "1") {
+        constexpr size_t bytes = 1u << 20;
+        const auto release = [](uint32_t *p) { VirtualFree(p, 0, MEM_RELEASE); };
+        std::unique_ptr<uint32_t, decltype(release)> memory(static_cast<uint32_t *>(VirtualAlloc(
+            nullptr, 2 * bytes, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE)), release);
+        if (!memory) throw std::runtime_error("Cannot allocate watched storage");
+        std::memset(memory.get(), 0, 2 * bytes);
+        auto *a = memory.get();
+        auto *b = a + bytes / sizeof(uint32_t);
+        constexpr size_t last = bytes / sizeof(uint32_t) - 1;
+        a[0] = 11;
+        a[last] = 13;
+        b[0] = 19;
+        b[last] = 31;
+        static LinearWriteWatch writes;
+        static unsigned hits;
+        hits = 0;
+        nvn_d3d12::GuestAccess access{mapped, nullptr, nullptr, mapped};
+        access.linear_unchanged = [](uint64_t address, uint64_t size, uint64_t &ticket) {
+            const bool clean = writes.unchanged(address, size, ticket);
+            if (clean) ++hits;
+            return clean;
+        };
+        auto input = storage;
+        input.flags = 0;
+        input.reg = input.binding = 1;
+        const std::array slots{storage, input};
+        prog_t reader{};
+        reader.serial = 10;
+        nvn_d3d12::Replay watched;
+        watched.set_guest_access(access);
+        watched.add_guest_graphics(reader.serial, {}, {},
+            {std::as_bytes(std::span(selftest_read_storage_dxil)), slots, {}});
+        watched.add_guest_graphics(guest_compute.serial, {}, {},
+            {std::as_bytes(std::span(selftest_compute_dxil)), std::span(&storage, 1), {}});
+        std::array<uint32_t, 2> result{};
+        struct {
+            op_hdr program;
+            p_bind_program bind;
+            op_hdr out;
+            p_bind_buf dst;
+            op_hdr in;
+            p_bind_buf src;
+            op_hdr dispatch;
+            p_dispatch groups;
+            op_hdr end;
+        } read{{OP_BIND_PROGRAM, 24}, {&reader, NVN_SHADER_STAGE_COMPUTE_BIT},
+               {OP_BIND_SSBO, 32}, {NVN_SHADER_STAGE_COMPUTE, 0, reinterpret_cast<uint64_t>(result.data()), sizeof(result)},
+               {OP_BIND_SSBO, 32}, {NVN_SHADER_STAGE_COMPUTE, 1, 0, bytes},
+               {OP_DISPATCH, 40}, {1, 1, 1, 0, 0}, {OP_END, 8}};
+        const auto check_storage = [&](uint32_t *src, unsigned expected_hits) {
+            result = {};
+            read.src.addr = reinterpret_cast<uint64_t>(src);
+            watched.submit(std::as_bytes(std::span(&read, 1)));
+            if (result[0] != src[0] || result[1] != src[last] || hits != expected_hits)
+                throw std::runtime_error("Incorrect watched storage contents or reuse count");
+        };
+        check_storage(a, 0);
+        check_storage(a, 1);
+        a[last] = 17;
+        check_storage(a, 1);
+        check_storage(b, 1);
+        check_storage(a, 1);
+        auto writer = guest_dispatch;
+        writer.storage_payload.addr = reinterpret_cast<uint64_t>(a);
+        writer.storage_payload.size = bytes;
+        watched.submit(std::as_bytes(std::span(&writer, 1)));
+        if (a[0] != 17) throw std::runtime_error("Incorrect watched storage writeback");
+        check_storage(a, 2);
+        std::puts("NVN watched storage reuse passed");
+    }
+
+    {
+        // The destination must see the first pair of dispatches even though
+        // a second pair updates the same source before the submission ends.
+        nvn_d3d12::Replay pooled;
+        pooled.set_guest_access({mapped, nullptr, nullptr, mapped});
+        // This independent replay tests storage snapshots. Only the main
+        // replay should append the shared compute recipe to the history.
+        pooled.add_guest_graphics(guest_compute.serial, {}, {},
+                                  {std::as_bytes(std::span(selftest_compute_dxil)), std::span(&storage, 1), {}});
+        auto source = guest_values;
+        std::array<uint32_t, 4> snapshot{};
+        auto dispatch = guest_dispatch;
+        dispatch.storage_payload.addr = reinterpret_cast<uint64_t>(source.data());
+        const struct {
+            op_hdr copy;
+            p_copy_b2b payload;
+            op_hdr end;
+        } copy{{OP_COPY_B2B, 32}, {dispatch.storage_payload.addr, reinterpret_cast<uint64_t>(snapshot.data()),
+                                   sizeof(snapshot)}, {OP_END, 8}};
+        const auto run = std::as_bytes(std::span(&dispatch, 1));
+        const std::array batch{run, std::as_bytes(std::span(&copy, 1)), run};
+        size_t index = 0;
+        pooled.submit_batch(batch, false, 0, index);
+        if (snapshot != std::array<uint32_t, 4>{15, 18, 21, 24} ||
+            source != std::array<uint32_t, 4>{21, 24, 27, 30})
+            throw std::runtime_error("NVN shader storage copy lost command ordering");
+        std::puts("NVN shader storage copy before source overwrite passed");
+    }
+
+    {
+        // Two adjacent ranges share one 64-byte alignment unit. Each
+        // dispatch adds three to the words starting at descriptor offset 0.
+        alignas(64) std::array<uint32_t, 12> words{};
+        prog_t aligned{};
+        aligned.serial = 0x4100;
+        nvn_d3d12::GraphicsShader shader{std::as_bytes(std::span(selftest_compute_dxil)),
+                                        std::span(&storage, 1), {}};
+        shader.ssbo_align = 64;
+        replay.add_guest_graphics(aligned.serial, {}, {}, shader);
+        auto first = guest_dispatch;
+        first.program_payload.prog = &aligned;
+        first.storage_payload.addr = reinterpret_cast<uint64_t>(words.data());
+        first.storage_payload.size = 32;
+        auto second = first;
+        second.storage_payload.addr += 32;
+        second.storage_payload.size = 16;
+        // Only the second dispatch reaches the payload beyond the padding.
+        second.second_dispatch_payload.x = 12;
+        const std::array batch{std::as_bytes(std::span(&first, 1)), std::as_bytes(std::span(&second, 1))};
+        size_t index = 0;
+        replay.submit_batch(batch, false, 0, index);
+        if (words != std::array<uint32_t, 12>{6, 6, 6, 6, 0, 0, 0, 0, 3, 3, 3, 3})
+            throw std::runtime_error("NVN aligned storage lost its offset or overwrote adjacent data");
+        replay.remove_guest_graphics(aligned.serial);
+        std::puts("NVN aligned storage offsets and adjacent range readback passed");
+    }
+
     {
         // Exercise multiple disjoint readback slices, a full shared page,
         // a dedicated buffer, and capacity reuse in both size directions.
-        std::array copies{guest_dispatch, guest_dispatch, guest_dispatch, guest_dispatch, guest_dispatch};
-        std::array<std::span<const std::byte>, 5> records;
-        std::array<std::vector<uint32_t>, 5> words;
+        // Cross a full batch of storage barriers and check its partial tail.
+        constexpr size_t count = 67;
+        std::array<decltype(guest_dispatch), count> copies;
+        copies.fill(guest_dispatch);
+        std::array<std::span<const std::byte>, count> records;
+        std::array<std::vector<uint32_t>, count> words;
         constexpr size_t sizes[][5]{{8, 16384, 16385, 7, 12}, {16384, 5, 16385, 19, 4}, {8, 16384, 16385, 7, 12}};
         constexpr uintptr_t queue = 0x402;
         for (unsigned round = 0; round < std::size(sizes); ++round) {
             const auto initial = [round](unsigned i) { return 100 * round + 20 * i + 1; };
             for (size_t i = 0; i < copies.size(); ++i) {
-                words[i].assign(sizes[round][i] + 1, initial(i));
+                const auto size = i < std::size(sizes[round]) ? sizes[round][i] : 4;
+                words[i].assign(size + 1, initial(i));
                 copies[i].storage_payload.addr = reinterpret_cast<uint64_t>(words[i].data());
-                copies[i].storage_payload.size = sizes[round][i] * sizeof(uint32_t);
+                copies[i].storage_payload.size = size * sizeof(uint32_t);
                 records[i] = std::as_bytes(std::span(&copies[i], 1));
             }
             size_t index = 0;
@@ -1053,12 +1445,13 @@ void test_nvn_replay()
     pool_t descriptors{};
     descriptors.mem = reinterpret_cast<uint8_t *>(&descriptor);
     const dpool_t texture_pool{&descriptors, 0, 1};
-    replay.set_guest_access({mapped, [](uintptr_t address, void *texture, void *view) {
+    const nvn_d3d12::GuestAccess texture_access{mapped, [](uintptr_t address, void *texture, void *view) {
         const auto *entry = reinterpret_cast<const TestTextureView *>(address);
         *static_cast<tex_t *>(texture) = entry->texture;
         *static_cast<view_t *>(view) = entry->view;
         return true;
-    }, nullptr, mapped});
+    }, nullptr, mapped};
+    replay.set_guest_access(texture_access);
     {
         std::array<uint8_t, 16> readback;
         readback.fill(0x7f);
@@ -1130,6 +1523,19 @@ void test_nvn_replay()
         throw std::runtime_error("D3D12 failed to read a 2D render target through a one-layer array view");
     if (guest_values[0] != 371 || guest_values[1] != 354)
         throw std::runtime_error("D3D12 constant buffer read crossed into a neighboring upload");
+    // Both source sizes share the same 256-byte CBV class. A shorter
+    // replacement must zero the old high bytes and leave its neighbor intact.
+    source_constants[0] = 0x1234562d;
+    replay.submit(dispatch_bytes);
+    if (guest_values[0] != 0x1234562d + 354 || guest_values[1] != 354)
+        throw std::runtime_error("D3D12 reused stale constant data");
+    auto short_constants = constant_test;
+    short_constants.source.size = 1;
+    replay.submit(std::as_bytes(std::span(&short_constants, 1)));
+    if (guest_values[0] != 0x2d + 354 || guest_values[1] != 354)
+        throw std::runtime_error("D3D12 reused stale constant padding");
+    source_constants[0] = 17;
+    replay.submit(dispatch_bytes);
     std::puts("Dynamically indexed NVN constants and one-layer array views passed");
 
     {
@@ -1146,6 +1552,70 @@ void test_nvn_replay()
             throw std::runtime_error("NVN RGB565 sampled the low red bits as blue");
         descriptor = saved;
         std::puts("NVN RGB565 sampled channel order passed");
+    }
+
+    {
+        const auto saved = descriptor;
+        std::array<uint8_t, 8> rg{0x81, 0x7f};
+        descriptor.texture = transfer.snapshots[0];
+        descriptor.texture.serial = 0x3f09;
+        descriptor.texture.d.format = NVN_FORMAT_RG8SN;
+        descriptor.texture.d.stride = 4;
+        descriptor.texture.mem = rg.data();
+        descriptor.texture.L.size = rg.size();
+        replay.submit(dispatch_bytes);
+        if (guest_values[0] != 17u + 99u - 255u || guest_values[1] != 99u - 255u)
+            throw std::runtime_error("NVN RG8SN lost the negative red channel");
+        descriptor.view.set_swizzle = 1;
+        descriptor.view.swz[0] = NVN_TEXTURE_SWIZZLE_G;
+        replay.submit(dispatch_bytes);
+        if (guest_values[0] != 371 || guest_values[1] != 354)
+            throw std::runtime_error("NVN RG8SN lost the positive green channel");
+        descriptor = saved;
+        std::puts("NVN RG8SN signed texture sampling passed");
+    }
+
+    {
+        // Exercise actual resource creation, including the integer aliases,
+        // packed formats and both BC6H encodings. Combined depth/stencil
+        // attachments have their own resource and plane views.
+        for (int f = NVN_FORMAT_R8; f <= NVN_FORMAT_BGRA8_SRGB; ++f) {
+            if (f == NVN_FORMAT_DEPTH24 || f == NVN_FORMAT_DEPTH24_STENCIL8 ||
+                f == NVN_FORMAT_DEPTH32F_STENCIL8 || f == NVN_FORMAT_BGR5 || f == NVN_FORMAT_A1BGR5 ||
+                (f >= NVN_FORMAT_RGBA_ASTC_4x4 && f <= NVN_FORMAT_RGBA_ASTC_12x12_SRGB)) continue;
+            try {
+                replay.add_texture(0x40000 + f, 0, f, 8, 8);
+            } catch (const std::exception &error) {
+                throw std::runtime_error("NVN sampled format " + std::to_string(f) + ": " + error.what());
+            }
+        }
+        const auto saved = descriptor;
+        std::array<uint32_t, 16> pixels{};
+        auto sample = [&](int format, uint32_t bits, int component, int expected) {
+            pixels[0] = bits;
+            descriptor.texture = transfer.snapshots[0];
+            descriptor.texture.serial = 0x50000 + format;
+            descriptor.texture.d.format = format;
+            descriptor.texture.d.stride = 32;
+            descriptor.texture.mem = reinterpret_cast<uint8_t *>(pixels.data());
+            descriptor.texture.L.size = sizeof(pixels);
+            descriptor.view.set_swizzle = component != NVN_TEXTURE_SWIZZLE_R;
+            descriptor.view.swz[0] = component;
+            replay.submit(dispatch_bytes);
+            if (guest_values[0] != uint32_t(116 + expected))
+                throw std::runtime_error("Incorrect sampled NVN format " + std::to_string(format) +
+                                         " value " + std::to_string(guest_values[0]));
+        };
+        sample(NVN_FORMAT_RGB10A2SN, 0x201, NVN_TEXTURE_SWIZZLE_R, -255);
+        sample(NVN_FORMAT_RGB32F, 0x3f800000, NVN_TEXTURE_SWIZZLE_R, 255);
+        sample(NVN_FORMAT_RGB8, 0xff, NVN_TEXTURE_SWIZZLE_R, 255);
+        sample(NVN_FORMAT_RGBA4, 0x000f, NVN_TEXTURE_SWIZZLE_R, 255);
+        sample(NVN_FORMAT_RGB5A1, 0x001f, NVN_TEXTURE_SWIZZLE_R, 255);
+        sample(NVN_FORMAT_BGRA8, 0xff0000, NVN_TEXTURE_SWIZZLE_R, 255);
+        sample(NVN_FORMAT_RGBA16SN, 0x8001, NVN_TEXTURE_SWIZZLE_R, -255);
+        sample(NVN_FORMAT_RG32F, 0xbf800000, NVN_TEXTURE_SWIZZLE_R, -255);
+        descriptor = saved;
+        std::puts("NVN sampled format registration and packed texture channels passed");
     }
 
     {
@@ -1324,17 +1794,118 @@ void test_nvn_replay()
     std::puts("NVN uniform updates refresh views at the same address within one submission");
 
     {
+        // Both views begin at the same guest address. Only the larger
+        // view contains source[16], and only that view overlaps the write.
+        std::array<uint32_t, 68> words{17};
+        words[64] = 11;
+        std::array<std::array<uint32_t, 4>, 6> results{};
+        std::array draws{constant_test, constant_test, constant_test,
+                         constant_test, constant_test, constant_test};
+        std::array<std::span<const std::byte>, 7> records{};
+        auto patch = uniform_update;
+        patch.address = reinterpret_cast<uint64_t>(&words[64]);
+        records[3] = std::as_bytes(std::span(&patch, 1));
+        for (size_t i = 0; i < draws.size(); ++i) {
+            auto &draw = draws[i];
+            draw.source.addr = reinterpret_cast<uint64_t>(words.data());
+            if (i == 1 || i == 5) draw.source.size = sizeof(words);
+            if (i == 2 || i == 4) draw.source.addr = draw.source.size = 0;
+            draw.storage.addr = reinterpret_cast<uint64_t>(results[i].data());
+            records[i + (i >= 3)] = std::as_bytes(std::span(&draw, 1));
+        }
+        size_t index = 0;
+        replay.submit_batch(records, false, 0, index);
+        constexpr uint32_t first[]{371, 371, 354, 371, 354, 371};
+        constexpr uint32_t second[]{354, 365, 354, 354, 354, 377};
+        for (size_t i = 0; i < results.size(); ++i)
+            if (results[i][0] != first[i] || results[i][1] != second[i])
+                throw std::runtime_error("Incorrect nested or null NVN constant buffer view");
+        std::puts("NVN nested and null constant buffer views passed");
+    }
+
+    {
+        // Read once to populate the cache, then update the first 16 bytes
+        // through storage and consume them before the submission fence.
+        auto writer = guest_dispatch;
+        writer.storage_payload.addr = constant_test.source.addr;
+        const std::span<const std::byte> write = std::as_bytes(std::span(&writer, 1));
+        const std::array records{dispatch_bytes, write, dispatch_bytes};
+        size_t index = 0;
+        replay.submit_batch(records, false, 0, index);
+        if (source_constants[0] != 23 || guest_values[0] != 377 || guest_values[1] != 354)
+            throw std::runtime_error("NVN uniform missed a prior shader storage write");
+        const std::array overwrite{write, update_bytes, dispatch_bytes};
+        index = 0;
+        replay.submit_batch(overwrite, false, 0, index);
+        if (source_constants[0] != 23 || guest_values[0] != 377 || guest_values[1] != 354)
+            throw std::runtime_error("NVN storage lost a subsequent uniform update");
+        source_constants = {17};
+        std::puts("NVN compute storage writes visible to subsequent uniform reads passed");
+        // Registered test buffers select a different copy path. Use the
+        // guest address space here, as in the Windows graphics bridge.
+        nvn_d3d12::Replay copies;
+        copies.set_guest_access(texture_access);
+        copies.add_color_target(texture_serial, width, height);
+        copies.add_graphics_program(&program, std::as_bytes(std::span(selftest_vertex_dxil)),
+                                    std::as_bytes(std::span(selftest_fragment_dxil)));
+        auto red = frame;
+        red.attachments.color[0] = &red.snapshots[0];
+        red.clear_payload = {0, 0xF, {1, 0, 0, 1}};
+        copies.submit(std::as_bytes(std::span(&red, 1)));
+        copies.add_guest_graphics(guest_compute.serial, {}, {},
+            {std::as_bytes(std::span(selftest_compute_dxil)), std::span(&storage, 1), {}});
+        copies.add_guest_graphics(bounded_constants.serial, {}, {},
+            {std::as_bytes(std::span(selftest_bounded_constants_dxil)), bindings, {}});
+        std::array<uint32_t, 4> producer{0, 17, 0, 0};
+        writer.storage_payload.addr = reinterpret_cast<uint64_t>(producer.data());
+        const struct {
+            op_hdr copy;
+            p_copy_b2b payload;
+            op_hdr end;
+        } patch{{OP_COPY_B2B, 32}, {writer.storage_payload.addr + 4, constant_test.source.addr, 4}, {OP_END, 8}};
+        const auto patch_bytes = std::as_bytes(std::span(&patch, 1));
+        const std::array copied{dispatch_bytes, write, patch_bytes, write, dispatch_bytes};
+        index = 0;
+        copies.submit_batch(copied, false, 0, index);
+        if (producer[1] != 29 || source_constants[0] != 23 || source_constants[1] ||
+            guest_values[0] != 377 || guest_values[1] != 354)
+            throw std::runtime_error("NVN storage copy mismatch: " + std::to_string(producer[1]) + " " +
+                std::to_string(source_constants[0]) + " " + std::to_string(source_constants[1]) + " " +
+                std::to_string(guest_values[0]) + " " + std::to_string(guest_values[1]));
+        // Feed a different GPU result through the same snapshot after the
+        // previous fence. A stale allocation would still expose 23.
+        producer[1] = 31;
+        source_constants = {17};
+        index = 0;
+        copies.submit_batch(copied, false, 0, index);
+        if (producer[1] != 43 || source_constants[0] != 37 ||
+            guest_values[0] != 391 || guest_values[1] != 354)
+            throw std::runtime_error("NVN reused uniform snapshot missed new storage contents");
+        source_constants = {17};
+        std::puts("NVN partial storage copy into cached uniform passed");
+    }
+
+    {
         prog_t feedback{};
         feedback.serial = 0xf2;
-        replay.add_guest_graphics(feedback.serial, {std::as_bytes(std::span(selftest_vertex_dxil)), {}, {}, 0},
+        // Query the same attachment before the pixel stage reads its contents.
+        auto size_view = sampled_view;
+        size_view.binding = 1;
+        nvn_d3d12::GraphicsShader vertex{std::as_bytes(std::span(selftest_dimensions_dxil)),
+                                         std::span(&size_view, 1), {}, 0};
+        vertex.dimensions_only = true;
+        replay.add_guest_graphics(feedback.serial, vertex,
             {std::as_bytes(std::span(selftest_feedback_dxil)), std::span(&sampled_view, 1), {}, 0});
         const struct {
             op_hdr set_pool;
             p_set_pool pool;
+            op_hdr bind_dimensions;
+            p_bind_tex1 dimensions;
             op_hdr bind_texture;
             p_bind_tex1 texture;
             op_hdr end;
         } inputs{{OP_SET_TEX_POOL, 16}, {&texture_pool},
+                 {OP_BIND_TEX1, 32}, {NVN_SHADER_STAGE_VERTEX, 0, 0, 0, 0},
                  {OP_BIND_TEX1, 32}, {NVN_SHADER_STAGE_FRAGMENT, 0, 0, 0, 0}, {OP_END, 8}};
         auto first = frame;
         first.attachments.color[0] = &first.snapshots[0];
@@ -1353,6 +1924,50 @@ void test_nvn_replay()
                 pixel(0, 0) != std::array<uint8_t, 4>{0, 0, 255, 255})
                 throw std::runtime_error("Stale D3D12 render feedback snapshot");
         }
+        if (std::getenv("DM_D3D12_TEST_FEEDBACK_PREDICATE")) {
+            const struct {
+                op_hdr reset;
+                uint64_t type;
+                op_hdr end;
+            } reset{{OP_RESET_COUNTER, 16}, NVN_COUNTER_TYPE_SAMPLES_PASSED, {OP_END, 8}};
+            struct Clip {
+                op_hdr set{OP_SCISSOR, 8 + sizeof(p_scissor)};
+                p_scissor rect;
+                op_hdr end{OP_END, 8};
+            };
+            const Clip corner{{OP_SCISSOR, 8 + sizeof(p_scissor)}, {0, 0, 1, 1}};
+            const Clip full{{OP_SCISSOR, 8 + sizeof(p_scissor)}, {0, 0, width, height}};
+            NVNcounterData coverage{};
+            const struct {
+                op_hdr report;
+                std::array<uint64_t, 2> payload;
+                op_hdr end;
+            } report{{OP_REPORT_COUNTER, 24}, {NVN_COUNTER_TYPE_SAMPLES_PASSED, reinterpret_cast<uint64_t>(&coverage)},
+                     {OP_END, 8}};
+            const auto start = std::as_bytes(std::span(&reset, 1)).subspan(0);
+            const auto finish = std::as_bytes(std::span(&report, 1)).subspan(0);
+            const std::array single{start, lists[0], lists[1], finish};
+            replay.submit_batch(single, false, 0, index);
+            const auto visible_samples = coverage.counter;
+            // Visible blue-to-red draw, then an empty draw, then red-to-green.
+            // A clear after the empty draw must replace the cached pixels.
+            auto last = second;
+            last.attachments.color[0] = &last.snapshots[0];
+            const std::array batch{start, lists[0], lists[1],
+                                   std::as_bytes(std::span(&corner, 1)).subspan(0), lists[2],
+                                   std::as_bytes(std::span(&full, 1)).subspan(0),
+                                   std::as_bytes(std::span(&last, 1)).subspan(0), finish};
+            replay.submit_batch(batch, false, 0, index);
+            if (!visible_samples || coverage.counter != 2 * visible_samples)
+                throw std::runtime_error("Feedback predicate changed the guest samples-passed total");
+            if (pixel(8, 8) != std::array<uint8_t, 4>{0, 255, 0, 255})
+                throw std::runtime_error("Incorrect feedback after an occluded draw");
+            last.clear_payload.mask = 15;
+            replay.submit_batch(batch, false, 0, index);
+            if (pixel(8, 8) != std::array<uint8_t, 4>{255, 0, 0, 255})
+                throw std::runtime_error("Feedback predicate skipped a clear");
+            std::puts("NVN feedback predicate visible, occluded and clear checks passed");
+        }
         // Skip a segment and change the source. A retained snapshot from
         // the blue clear must be overwritten before the first draw.
         replay.submit(std::as_bytes(std::span(&first.end, 1)));
@@ -1363,6 +1978,28 @@ void test_nvn_replay()
             throw std::runtime_error("Stale D3D12 feedback after skipped submission");
         std::puts("NVN feedback resets after a skipped submission");
         first.clear_payload = {0, 15, {0, 0, 1, 1}};
+        {
+            // Rebind the first attachment as a sampled, unwritten second
+            // slot. Only SV_Target0 is in this pixel shader's signature.
+            std::array<uint8_t, width * height * 4> output{};
+            auto mixed = first;
+            mixed.attachments.n = 2;
+            mixed.attachments.color[0] = &mixed.snapshots[0];
+            mixed.attachments.color[1] = &mixed.snapshots[1];
+            mixed.snapshots[1] = first.snapshots[0];
+            mixed.snapshots[0].serial = 0xf203;
+            replay.add_color_target(mixed.snapshots[0].serial, width, height,
+                                    std::as_writable_bytes(std::span(output)));
+            const std::array draws{lists[0], lists[1], std::as_bytes(std::span(&mixed, 1))};
+            index = 0;
+            replay.submit_batch(draws, false, 0, index);
+            const auto center = (8 * width + 8) * 4;
+            if (pixel(8, 8) != std::array<uint8_t, 4>{255, 0, 0, 255} ||
+                std::memcmp(output.data() + center, "\x00\xff\x00\xff", 4))
+                throw std::runtime_error("Incorrect D3D12 sampled color attachment with no pixel output");
+            replay.remove_color_target(mixed.snapshots[0].serial);
+            std::puts("NVN sampled attachment outside the pixel output signature passed");
+        }
         {
             auto depth_frame = first;
             depth_frame.attachments.color[0] = &depth_frame.snapshots[0];
@@ -1616,6 +2253,39 @@ void test_nvn_replay()
 
     {
         const auto saved = descriptor;
+        const auto prior = depth;
+        depth.snapshot.serial = 0x3f07;
+        depth.snapshot.mem = nullptr;
+        depth.snapshot.d.target = NVN_TEXTURE_TARGET_2D_ARRAY;
+        depth.snapshot.d.depth = 2;
+        depth.snapshot.d.format = NVN_FORMAT_DEPTH16;
+        nvn_tex_layout(&depth.snapshot.d, &depth.snapshot.L);
+        depth.clear = {OP_CLEAR_DS, sizeof(op_hdr) + sizeof(p_clear_ds)};
+        auto &view = depth.targets.dview;
+        view.set_layers = view.nlayers = 1;
+        for (unsigned layer : {1u, 0u}) {
+            view.min_layer = layer;
+            depth.value = {float(layer), 1, 0, 0};
+            replay.submit(depth_bytes);
+        }
+        descriptor.texture = depth.snapshot;
+        descriptor.view = view;
+        descriptor.view.set_target = 1;
+        descriptor.view.target = NVN_TEXTURE_TARGET_2D;
+        for (unsigned layer : {0u, 1u}) {
+            descriptor.view.min_layer = layer;
+            replay.submit(dispatch_bytes);
+            if (guest_values[0] != 116 + 255 * layer || guest_values[1] != 99 + 255 * layer)
+                throw std::runtime_error("D3D12 depth array layer clear or sampling failed");
+        }
+        replay.remove_color_target(depth.snapshot.serial);
+        descriptor = saved;
+        depth = prior;
+        std::puts("NVN independent depth array mip clears and sampling passed");
+    }
+
+    {
+        const auto saved = descriptor;
         depth.targets.has_dview = 0;
         depth.snapshot.serial = 0x3f05;
         depth.snapshot.mem = nullptr;
@@ -1664,6 +2334,19 @@ void test_nvn_replay()
         throw std::runtime_error("Reused timestamp page returned stale data");
     std::puts("NVN timestamp query and D3D12 readback passed");
 
+    uint32_t event_word = 99;
+    const struct {
+        op_hdr write;
+        p_wait_event set;
+        op_hdr add;
+        p_wait_event increment;
+        op_hdr end;
+    } signals{{OP_SIGNAL_EVENT, 24}, {&event_word, NVN_EVENT_SIGNAL_MODE_WRITE, UINT32_MAX},
+              {OP_SIGNAL_EVENT, 24}, {&event_word, NVN_EVENT_SIGNAL_MODE_ADD, 3}, {OP_END, 8}};
+    replay.submit(std::as_bytes(std::span(&signals, 1)));
+    if (event_word != 2) throw std::runtime_error("NVN event write and wrapping add lost command order");
+    std::puts("NVN event write and wrapping add passed");
+
     // Combined programs exercise the same pipeline key on a new NVN object.
     for (uint64_t serial : {101u, 102u}) {
         prog_t combined{};
@@ -1710,6 +2393,119 @@ void test_nvn_replay()
         if (pixel(8, 8) != std::array<uint8_t, 4>{255, 0, 0, 255} ||
             pixel(0, 0) != std::array<uint8_t, 4>{0, 0, 255, 255})
             throw std::runtime_error("Combined NVN shader stages produced incorrect pixels");
+        if (serial == 102) {
+            const struct {
+                op_hdr reset;
+                uint64_t type;
+                op_hdr end;
+            } reset{{OP_RESET_COUNTER, 16}, NVN_COUNTER_TYPE_SAMPLES_PASSED, {OP_END, 8}};
+            auto report = marker;
+            report.payload[0] = NVN_COUNTER_TYPE_SAMPLES_PASSED;
+            const auto read = std::as_bytes(std::span(&report, 1)).subspan(0);
+            const auto clear = std::as_bytes(std::span(&reset, 1)).subspan(0);
+            const std::array batch{clear, bytes.subspan(0), read};
+            size_t index = 0;
+            replay.submit_batch(batch, false, 0, index);
+            if (!timestamp.counter) throw std::runtime_error("NVN samples-passed report missed a visible draw");
+            const std::array empty{clear, read};
+            replay.submit_batch(empty, false, 0, index);
+            if (timestamp.counter) throw std::runtime_error("NVN counter reset retained an earlier draw");
+            std::puts("NVN samples-passed query and reset passed");
+            std::array<NVNcounterData, 2> counters{};
+            auto visible = report;
+            visible.payload[1] = reinterpret_cast<uint64_t>(counters.data());
+            struct {
+                op_hdr condition;
+                p_render_cond compare;
+                op_hdr draw;
+                decltype(frame.draw_payload) arguments;
+                op_hdr enable;
+                p_render_cond always;
+                op_hdr end;
+            } conditional{{OP_RENDER_COND, 24}, {0, 0, visible.payload[1]}, frame.draw, frame.draw_payload,
+                          {OP_RENDER_COND, 24}, {2, 0, 0}, {OP_END, 8}};
+            const std::array test{clear, bytes.subspan(0), std::as_bytes(std::span(&visible, 1)).subspan(0),
+                                  clear, std::as_bytes(std::span(&conditional, 1)).subspan(0), read};
+            for (int mode : {0, 1}) {
+                conditional.compare.mode = mode;
+                replay.submit_batch(test, false, 0, index);
+                if (!counters[0].counter || (timestamp.counter != 0) != (mode == 1))
+                    throw std::runtime_error("NVN conditional draw used the wrong visibility result");
+            }
+            std::puts("NVN equal and unequal visibility predicates passed");
+            if (std::getenv("DM_D3D12_TEST_FEEDBACK_PREDICATE")) {
+                auto probe = frame;
+                probe.attachments.color[0] = &probe.snapshots[0];
+                auto &z = probe.snapshots[1];
+                probe.attachments.depth = &z;
+                z = probe.snapshots[0];
+                z.d.target = NVN_TEXTURE_TARGET_2D;
+                z.d.depth = z.d.levels = 1;
+                z.d.format = NVN_FORMAT_DEPTH24_STENCIL8;
+                z.serial = 0xf204;
+                nvn_tex_layout(&z.d, &z.L);
+                const struct {
+                    op_hdr mask;
+                    int32_t kind;
+                    chmask_st value;
+                    op_hdr end;
+                } masked{{OP_BIND_STATE, 16}, 2, {0}, {OP_END, 8}};
+                struct {
+                    op_hdr state;
+                    int32_t kind;
+                    std::array<uint32_t, 2> data;
+                    uint32_t padding;
+                    op_hdr end;
+                } test_depth{{OP_BIND_STATE, 24}, 5, {}, 0, {OP_END, 8}};
+                ds_st depth_state{};
+                depth_state.dt = 1;
+                const std::array visibility{clear, std::as_bytes(std::span(&masked, 1)).subspan(0),
+                    std::as_bytes(std::span(&test_depth, 1)).subspan(0),
+                    std::as_bytes(std::span(&probe, 1)).subspan(0), read};
+                // The first two tests can share geometry across counter
+                // boundaries. The scissor must end reuse before the third.
+                const uint16_t indices[]{0, 1, 2};
+                const p_draw_idx triangle{NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_SHORT, 3,
+                    0, 0, 1, reinterpret_cast<uint64_t>(indices), 0, 0, 0, 0, 0};
+                std::array<NVNcounterData, 3> results{};
+                std::vector<std::byte> sequence;
+                const auto append = [&](const auto &record, size_t size) {
+                    const auto data = std::as_bytes(std::span(&record, 1)).first(size);
+                    sequence.insert(sequence.end(), data.begin(), data.end());
+                };
+                for (unsigned i = 0; i < results.size(); ++i) {
+                    append(reset, reset.reset.size);
+                    if (i == 2) {
+                        append(op_hdr{OP_SCISSOR, 8 + sizeof(p_scissor)}, sizeof(op_hdr));
+                        append(p_scissor{0, 0, 1, 1}, sizeof(p_scissor));
+                    }
+                    constexpr auto size = offsetof(p_draw_idx, ind);
+                    append(op_hdr{OP_DRAW_IDX, sizeof(op_hdr) + size}, sizeof(op_hdr));
+                    append(triangle, size);
+                    auto sample = report;
+                    sample.payload[1] = reinterpret_cast<uint64_t>(&results[i]);
+                    append(sample, sizeof(sample) - sizeof(op_hdr));
+                }
+                append(op_hdr{OP_END, 8}, sizeof(op_hdr));
+                const std::array repeated{visibility[1], visibility[2], visibility[3],
+                                          std::span<const std::byte>(sequence)};
+                for (const auto func : {NVN_DEPTH_FUNC_ALWAYS, NVN_DEPTH_FUNC_NEVER}) {
+                    depth_state.df = func;
+                    test_depth.data = std::bit_cast<std::array<uint32_t, 2>>(depth_state);
+                    replay.submit_batch(visibility, false, 0, index);
+                    if (timestamp.counter != (func == NVN_DEPTH_FUNC_ALWAYS ? counters[0].counter : 0) ||
+                        pixel(8, 8) != std::array<uint8_t, 4>{0, 0, 255, 255})
+                        throw std::runtime_error("Masked depth test changed color or sample count");
+                    for (auto &result : results) result.counter = UINT64_MAX;
+                    replay.submit_batch(repeated, false, 0, index);
+                    if (results[0].counter != timestamp.counter || results[1].counter != timestamp.counter ||
+                        results[2].counter != 0)
+                        throw std::runtime_error("Repeated depth queries lost a counter or scissor boundary");
+                }
+                replay.remove_color_target(z.serial);
+                std::puts("NVN masked depth visibility and color preservation passed");
+            }
+        }
         replay.remove_guest_graphics(serial);
     }
     frame.program_payload.prog = &program;
@@ -1773,6 +2569,45 @@ void test_nvn_replay()
             }
             frame.clear_payload = saved_clear;
             std::puts("NVN signed packed vertex mutation and restoration passed");
+            constexpr unsigned input_size = 65536;
+            const auto release = [](uint32_t *p) { VirtualFree(p, 0, MEM_RELEASE); };
+            std::unique_ptr<uint32_t, decltype(release)> geometry(static_cast<uint32_t *>(VirtualAlloc(
+                nullptr, input_size, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE)), release);
+            if (!geometry) throw std::runtime_error("Cannot allocate watched geometry");
+            nvn_d3d12::GuestAccess access{mapped, nullptr, nullptr, mapped};
+            static unsigned clean_inputs;
+            clean_inputs = 0;
+            access.linear_unchanged = [](uint64_t address, uint64_t size, uint64_t &ticket) {
+                static LinearWriteWatch watch;
+                const bool clean = watch.unchanged(address, size, ticket);
+                if (clean) ++clean_inputs;
+                return clean;
+            };
+            replay.set_guest_access(access);
+            inputs.binding = {0, input_size, reinterpret_cast<uint64_t>(geometry.get())};
+            frame.clear_payload = {0, 15, {0, 0, 1, 1}};
+            for (bool compressed : {false, true}) {
+                const va_st attr{compressed ? NVN_FORMAT_RGB10A2SN : NVN_FORMAT_RGBA8, 0, 0};
+                std::memcpy(&inputs.attributes.st[0], &attr, sizeof(attr));
+                bool initialized = false, previous = false;
+                for (bool match : {true, true, true, false, false, true}) {
+                    if (!initialized || match != previous) {
+                        for (unsigned i = 0; i < 3; ++i)
+                            geometry.get()[i] = !match ? 0 : compressed ? words[i] : (0xff7b5032u + i);
+                    }
+                    initialized = true;
+                    previous = match;
+                    index = 0;
+                    replay.submit_batch(batch, false, 0, index);
+                    const std::array<uint8_t, 4> expected{uint8_t(match ? 255 : 0), 0, uint8_t(match ? 0 : 255), 255};
+                    if (pixel(8, 8) != expected) throw std::runtime_error("Stale watched vertex data");
+                }
+            }
+            frame.clear_payload = saved_clear;
+            const auto *watch = std::getenv("DM_D3D12_WATCH_INPUTS");
+            if (watch && std::string_view(watch) == "1" && !clean_inputs)
+                throw std::runtime_error("No watched vertex data reused");
+            std::printf("NVN geometry updates and restoration passed (%u clean observations)\n", clean_inputs);
         }
         frame.program_payload.prog = &program;
         replay.remove_guest_graphics(color.serial);
@@ -1860,6 +2695,60 @@ void test_nvn_replay()
         throw std::runtime_error("D3D12 nested sRGB clear did not produce the expected encoded color");
     if (second_color[0] || second_color[1] != 255 || second_color[2] || second_color[3] != 255)
         throw std::runtime_error("D3D12 clear did not reach the second color attachment");
+    {
+        const uint16_t indices[]{1, 1, 1, 2, 3};
+        std::array<uint32_t, 5> args{3, 0, 2, UINT32_MAX, 0};
+        auto indirect = indexed;
+        indirect.indexed = {NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_SHORT, 0, 0, 0, 1,
+                            reinterpret_cast<uint64_t>(indices), reinterpret_cast<uint64_t>(args.data()), 0, 0, 0, 0};
+        const auto draw = std::as_bytes(std::span(&indirect, 1));
+        const auto reset = std::as_bytes(std::span(&nested, 1));
+        replay.submit(reset, false, guest_queue);
+        replay.submit(draw, false, guest_queue);
+        if (pixel(8, 8) != corner) throw std::runtime_error("Zero-instance indirect draw was not culled");
+        args[1] = 1;
+        replay.submit(draw, false, guest_queue);
+        if (pixel(8, 8) != std::array<uint8_t, 4>{255, 0, 0, 255})
+            throw std::runtime_error("Indirect first index or signed base vertex was lost");
+
+        // Two dispatches add six to each of the first four words. The
+        // fifth word stays in guest memory outside the writable binding.
+        for (unsigned i = 0; i < 4; ++i) args[i] -= 6;
+        auto writer = guest_dispatch;
+        writer.storage_payload.addr = indirect.indexed.ind;
+        const std::span<const std::byte> write = std::as_bytes(std::span(&writer, 1));
+        const std::array batch{write, reset, draw};
+        size_t index = 0;
+        replay.submit_batch(batch, false, guest_queue, index);
+        if (args[0] != 3 || pixel(8, 8) != std::array<uint8_t, 4>{255, 0, 0, 255})
+            throw std::runtime_error("Indirect draw missed compute-generated arguments");
+        std::puts("NVN indexed indirect draw, culling and GPU argument updates passed");
+    }
+    {
+        blend_st blend{};
+        blend.src_rgb = NVN_BLEND_FUNC_CONSTANT_ALPHA;
+        blend.dst_rgb = NVN_BLEND_FUNC_ZERO;
+        blend.src_a = NVN_BLEND_FUNC_ONE;
+        blend.dst_a = NVN_BLEND_FUNC_ZERO;
+        blend.eq_rgb = blend.eq_a = NVN_BLEND_EQUATION_ADD;
+        auto binding = blend_other;
+        std::memcpy(binding.payload.data(), &blend, sizeof(blend));
+        const struct {
+            decltype(binding) factors;
+            op_hdr bind;
+            int32_t kind;
+            color_st color;
+            op_hdr constant;
+            p_blend_color value;
+            decltype(indexed) commands;
+        } draw{binding, {OP_BIND_STATE, 16}, 1, {1, NVN_LOGIC_OP_COPY, NVN_ALPHA_FUNC_ALWAYS},
+               {OP_BLEND_COLOR, 24}, {{0, 0, 0, 0.25f}}, indexed};
+        replay.submit(std::as_bytes(std::span(&draw, 1)), false, guest_queue);
+        const auto result = pixel(8, 8);
+        if (result[0] < 136 || result[0] > 138 || result[1] || result[2] || result[3] != 255)
+            throw std::runtime_error("D3D12 constant alpha did not modulate RGB");
+        std::puts("NVN constant alpha RGB blending passed");
+    }
     replay.forget_queue(guest_queue);
 
     // Give the replacement the same shape but a new texture lifetime.
@@ -1948,6 +2837,20 @@ void test_nvn_replay()
         throw std::runtime_error("Revisited color target exposed retired pixels");
     std::puts("NVN color target reset after skipped submissions passed");
 
+    // A recycled color attachment may be read by a raw image copy before
+    // it is bound or explicitly cleared. The copy must see zeroes.
+    replay.remove_color_target(revisited);
+    const auto copy_first = revisited + 1;
+    replay.add_color_target(copy_first, width, height);
+    transfer.snapshots[0].serial = copy_first;
+    replay.submit(std::as_bytes(std::span(&transfer, 1)));
+    const auto initial_copy = replay.read_color_target(boundary.snapshots[0].serial);
+    if (initial_copy.size() != width * height * 4 ||
+        !std::all_of(initial_copy.begin(), initial_copy.end(), [](std::byte b) { return b == std::byte{}; }))
+        throw std::runtime_error("First image copy exposed retired color data");
+    replay.remove_color_target(copy_first);
+    std::puts("NVN first copy from recycled color target passed");
+
     // Retire a new external registration before it ever has a command
     // list. Its successor must still initialize the range after an abort.
     constexpr unsigned new_width = width + 3, new_height = height + 5;
@@ -2000,6 +2903,17 @@ int wmain(int argc, wchar_t **argv)
             run_sprite_preview(PreviewMode::offscreen);
         } else if (argc == 2 && mode == L"--test-present") {
             run_sprite_preview(PreviewMode::test_present);
+        } else if (argc == 2 && mode == L"--fsr3-capability") {
+            nvn_d3d12::Replay replay;
+            const auto *missing = replay.fsr3_unavailable();
+            std::puts(missing ? missing : "FSR 3.1 supported");
+            if (!missing) {
+                std::puts("FSR 3.1 scene camera supported");
+                std::puts("SGSR 2 scene camera supported");
+            }
+            return missing ? 1 : 0;
+        } else if (argc == 2 && mode == L"--test-fsr3") {
+            test_windows_fsr3();
         } else if (argc == 3 && mode == L"--launcher-input") {
             return windows_launcher_input(std::stoul(argv[2]));
         } else if (argc == 4 && mode == L"--test-dxil") {
@@ -2020,7 +2934,7 @@ int wmain(int argc, wchar_t **argv)
                 std::printf("Windows NSO returned %llu\n", static_cast<unsigned long long>(result));
             }
         } else {
-            throw std::invalid_argument("Use --preview, --self-test, --test-present, --test-dxil <vertex> <fragment>, or --run-game/--run-module <prefix> <heap-bytes> <tick-hz> [dependency-prefix ...]");
+            throw std::invalid_argument("Use --preview, --self-test, --test-present, --fsr3-capability, --test-dxil <vertex> <fragment>, or --run-game/--run-module <prefix> <heap-bytes> <tick-hz> [dependency-prefix ...]");
         }
         return 0;
     } catch (const std::exception &e) {

@@ -221,7 +221,7 @@ class ExternalRegistry(unittest.TestCase):
     def table_file(self, root, rows, gid=None, builds=('5e' * 16,)):   # a profile folder with a game.tsv (its build rows) and a patches.tsv
         d = root / (gid or self.gid); d.mkdir(parents=True, exist_ok=True)
         (d / 'game.tsv').write_text('modules\tmain sdk\n' + ''.join(f'build\tv{i}\t1.0.{i}\tmain={b}\tsdk={"7a" * 16}\n' for i, b in enumerate(builds)))
-        (d / 'patches.tsv').write_text('format\t1\n' + ''.join(r + '\n' for r in rows))
+        (d / 'patches.tsv').write_bytes(('format\t1\n' + ''.join(r + '\n' for r in rows)).encode('utf-8'))
         return d / 'patches.tsv'
 
     def test_table_file_beside_the_code(self):
@@ -277,7 +277,7 @@ class DataFile(unittest.TestCase):
         (self.d / 'game.tsv').write_text(f'# a profile\nmodules\tmain sdk\nbuild\tv0\t1.0.0\tmain={self.BID}\tsdk={self.SDK}\nnro_build\tv0\tnro0={self.NRO}\n')
 
     def read(self, rows, head='format\t1'):
-        (self.d / 'patches.tsv').write_text('\n'.join([head] + rows) + '\n', encoding='utf-8')
+        (self.d / 'patches.tsv').write_bytes(('\n'.join([head] + rows) + '\n').encode('utf-8'))
         return nso_match.read_patch_table(str(self.d / 'patches.tsv'))
 
     GOOD = [
@@ -408,6 +408,15 @@ FRAME_STEP = {'%s': frame_step}
             self.assertEqual(self.record(got['FRAME_STEP'][self.BID], base, state), self.record(want, base, state))
         self.assertEqual(self.record(want, 0x8000000, 0x9000000)[3], 1)
 
+    def test_native_render_scale_advertises_extended_view_stub(self):
+        rows = [row.format(b=self.BID) for row in self.STEP_ROWS]
+        rows[-1] = f'step_native_render_scale\t{self.BID}'
+        stub = self.read(rows)['FRAME_STEP'][self.BID]
+        self.assertEqual(self.record(stub, 0x8000000, 0x9000000)[3], 2)
+        rows[-1] = f'step_fixed_render_scale\t{self.BID}'
+        stub = self.read(rows)['FRAME_STEP'][self.BID]
+        self.assertEqual(self.record(stub, 0x8000000, 0x9000000)[3], 3)
+
     def test_malformed_step_rows_are_refused(self):
         b, ok = self.BID, [r.format(b=self.BID) for r in self.STEP_ROWS]
         bad = {
@@ -445,7 +454,7 @@ FRAME_STEP = {'%s': frame_step}
     def rows_files(self, rows=None, romfs=b'file\tx\n'):
         import hashlib
         (self.d / 'v').mkdir(exist_ok=True)
-        (self.d / 'v/main.tsv').write_text(self.ROWS_FILE if rows is None else rows, encoding='utf-8'); (self.d / 'v/romfs.tsv').write_bytes(romfs)
+        (self.d / 'v/main.tsv').write_bytes((self.ROWS_FILE if rows is None else rows).encode('utf-8')); (self.d / 'v/romfs.tsv').write_bytes(romfs)
         return [hashlib.sha256((self.d / f).read_bytes()).hexdigest() for f in ('v/main.tsv', 'v/romfs.tsv')]
 
     def test_variant_rows_read_the_rows_file_it_pins(self):
@@ -580,7 +589,7 @@ FRAME_STEP = {'%s': frame_step}
         with self.assertRaisesRegex(nso_match.TableError, 'without a step_reloc_block'): self.read([ok[0], ok[1], ok[4], ok[6]])
         with self.assertRaisesRegex(nso_match.TableError, 'two blocks'):
             import hashlib
-            (self.d / 'g.tsv').write_text('0x8010\td65f03c0\tret\n'); s2 = hashlib.sha256((self.d / 'g.tsv').read_bytes()).hexdigest()
+            (self.d / 'g.tsv').write_bytes(b'0x8010\td65f03c0\tret\n'); s2 = hashlib.sha256((self.d / 'g.tsv').read_bytes()).hexdigest()
             self.read(ok + [f'step_reloc_block\t{b}\tg.tsv\t{s2}\tsrc'])
 
     def test_malformed_reloc_files_are_refused(self):

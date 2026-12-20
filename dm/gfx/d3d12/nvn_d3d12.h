@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dmsh_abi_vk.h"
+#include "gather_extents.h"
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -9,6 +10,18 @@
 #include <vector>
 
 namespace nvn_d3d12 {
+
+bool block_target_view(int storage, int view);
+
+enum class Upscaler { off, fsr1, fsr31, hexagon, sgsr, sgsr2 };
+
+struct PresentInfo {
+    Upscaler upscaler = Upscaler::off;
+    unsigned render_width = 0, render_height = 0;
+    unsigned output_width = 0, output_height = 0;
+    bool lsfg = false, hvx_fg = false;
+    unsigned outputs = 1;
+};
 
 struct PresentCrop {
     int x = 0, y = 0, width = 0, height = 0;
@@ -27,6 +40,13 @@ struct GraphicsShader {
     bool nvn2 = false;
     bool alpha_test = false;
     std::span<const std::byte> read_only_storage{}, read_only_storage_alpha{};
+    uint16_t ssbo_align = 0;
+    bool unit_point_size = false;
+    bool dimensions_only = false;
+    unsigned projection_row = 0;
+    std::span<const std::byte> feedback_tiles{};
+    std::span<const std::byte> gather_code{};
+    std::span<const GatherExtent> gather_extents{};
 };
 
 struct GuestAccess {
@@ -82,8 +102,9 @@ public:
     void forget_queue(uintptr_t queue);
     void attach_window(void *hwnd, uint32_t width, uint32_t height);
     void detach_window();
-    void present(uint64_t color_serial, unsigned interval = 1, bool lower_left = false,
-                 PresentCrop crop = {});
+    const char *fsr3_unavailable() const noexcept;
+    PresentInfo present(uint64_t color_serial, unsigned interval = 1, bool lower_left = false,
+                        PresentCrop crop = {});
     std::vector<std::byte> read_color_target(uint64_t serial);
 
 private:

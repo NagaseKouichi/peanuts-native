@@ -21,6 +21,18 @@ No game-specific rewriter cuts, SDK cuts or host branches are needed for the tes
 
 ## Rendering and shaders
 
+**Resolved on Windows ARM64 (1.1.0).** Walking south to the castle guards with Japanese selected showed only ruby text. Vertex shader `4872bec9a5567f8b` reads 96 bytes per glyph. The three ruby glyphs started on a 64-byte boundary and the sixteen body glyphs started 32 bytes past one. Replaying the save after the [storage view fix](../../../docs/reference/rendering.md#aligned-shader-storage-views-on-windows) restored both lines and their ruby text.
+
+**Resolved on Windows ARM64 (1.1.0).** After the prologue movie, the launcher recorded decoder shutdown followed by an unsupported `nvnCommandBufferDrawElementsIndirect` call from `main+0x27b234c` and exit code 42. With indexed indirect drawing implemented, the next playtest reached a submission that required signed RG8 textures. The player reached the town square with both fixes.
+
+**Resolved on Windows ARM64 (1.1.0).** Town paving and roofs remained dark after the throne room fix. Pixel shader `58ace7a8f146647a` nests the face test inside another mask and `8f7b05f59866e4c4` uses a temporary. A replay from the town save showed pale paving, green grass and sunlit roof tiles beside the fountain after rebuilding the affected shaders.
+
+**Resolved in translation on Windows ARM64 (1.1.0).** A survey found 2,130 base shaders using the front-facing mask. Shader `61305e9a5452fa0c` also stores its bit pattern in a float temporary and later converts the signed bits to a numeric value. Its rebuilt DXIL uses an unsigned boolean conversion with an explicit sign. The specific draw was verified by disassembly only.
+
+**Resolved on Windows ARM64 (1.1.0).** In the throne room, the base color of the tiles was intact. Pixel shader `6d58576d9a8f0354` reversed the floor normals. Preserving the face predicate restored blue-gray tiles, light on the steps and warm torch reflections.
+
+**Resolved on Windows ARM64 (1.1.0).** The floor rift beside the throne showed its luminous rim with the floor visible inside. The 1,136-byte camera buffer used by `ProjectionMask.bfsha` still held identity rows 33 and 34 on the CPU. The projected coordinates missed the mask entirely. With the GPU-written matrix visible to the draw, the 1024-by-576 projection target went from zero to 56,941 nonzero bytes in the stationary test. Walking alongside the rift showed the dark interior, suspended masonry and particles.
+
 **Playable on Windows ARM64 (1.1.0).** Tested on Adreno 8cx Gen 3. A fresh save ran the opening, reached Suthorn Ruins, accepted movement, jump and sword inputs, and wrote File 1's autosave. A second launch played the title movie, displayed the save and its thumbnail, and reloaded it into controllable gameplay. The tested save showed a 1970 timestamp in the menu. The Windows importer rewrites all four modules and translates 9,858 base SPIR-V modules to DXIL. The first area was tested; later areas remain unverified.
 
 A Windows handheld reload with the corrected VI crop showed the scene and HUD across the 1280×720 window client. During gameplay, the game's WASAPI session reported a peak of 0.211 and nonzero output in 200 out of 200 samples at unity session volume.
@@ -146,6 +158,16 @@ The development build is `01008CF01BAAC000_build/` beside the NSPs, with runs an
 - Later gameplay and iOS runtime validation remain open.
 
 ## Found on this game
+
+- [Aligned shader storage views on Windows](../../../docs/reference/rendering.md#aligned-shader-storage-views-on-windows)
+
+- [Signed two-channel textures on Windows](../../../docs/reference/rendering.md#signed-two-channel-textures-on-windows)
+
+- [Indexed indirect draws on Windows](../../../docs/reference/rendering.md#indexed-indirect-draws-on-windows)
+
+- [Front-facing normals inverted in DXIL](../../../docs/reference/shaders.md#front-facing-normals-inverted-in-dxil)
+
+- The throne room rift uses [uniform reads after shader storage writes on Windows](../../../docs/reference/rendering.md#windows-uniform-reads-miss-prior-shader-storage-writes).
 
 - Stable rendering exposed the cost of [synchronous temporary resource release](../../../docs/reference/rendering.md#sampled-astc-textures-on-windows).
 - Repeated layer sampling exercises [temporary copies of sampled NVN array slices](../../../docs/reference/rendering.md#temporary-copies-of-sampled-nvn-array-slices-on-windows).

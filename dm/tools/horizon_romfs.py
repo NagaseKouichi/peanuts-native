@@ -88,7 +88,7 @@ def write_romfs(package, root, image):
             image.seek(align(image.tell(), 16))
             start = image.tell()
             with package.open(node) as source:
-                shutil.copyfileobj(source, image, 4 << 20)
+                shutil.copyfileobj(source, image, min(size + 1, 4 << 20))
             if image.tell() - start != size:
                 raise ValueError(f'incomplete RomFS file: {path}')
             entry = Entry(raw_name, parent.offset, file_end, data_offset=start - DATA_START, size=size)

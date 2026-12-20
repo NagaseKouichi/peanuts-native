@@ -66,12 +66,14 @@ def profile_info(title, updates, addon_count):
     profile = REPO / 'dm/games' / title / 'game.tsv'
     if not profile.is_file():
         raise ValueError(f'{title} has no Peanuts game profile')
-    rows = (line.split('\t') for line in profile.read_text(encoding='utf-8').splitlines() if line and not line.startswith('#'))
+    rows = [line.split('\t') for line in profile.read_text(encoding='utf-8').splitlines() if line and not line.startswith('#')]
     values = {row[0]: row[1:] for row in rows}
+    versions = [0, *sorted(updates)]
+    native = ['windows_d3d12_preset', f'v{versions[-1]}', 'native_view'] in rows
     return {
-        'id': title, 'name': values.get('name', [title])[0], 'versions': [0, *sorted(updates)],
+        'id': title, 'name': values.get('name', [title])[0], 'versions': versions,
         'modules': ' '.join(values.get('modules', ['main', 'sdk'])).split(), 'dlc_count': addon_count,
-        'mode': 'docked' if values.get('op_mode', ['handheld'])[0] in ('console', 'docked') else 'handheld',
+        'mode': 'docked' if native or values.get('op_mode', ['handheld'])[0] in ('console', 'docked') else 'handheld',
     }
 
 
@@ -87,8 +89,11 @@ def default_work(source, title):
 def image(root, destination):
     if not root.is_dir():
         raise ValueError(f'RomFS folder is missing: {root}')
+    # Resolve the package once. Reopening each virtual path through pathlib
+    # repeats package stat and selector lookup for both size and content.
+    package = horizon_romfs.nup.resolve(root)
     with destination.open('wb') as output:
-        count = horizon_romfs.write_romfs(Tree(), root, output)
+        count = horizon_romfs.write_romfs(*(package or (Tree(), root)), output)
     print(f'Packed {count} files into {destination.name}', flush=True)
 
 
@@ -150,6 +155,18 @@ def build_shaders(staging, source, updates, version, main_fs, exefs, addons, env
         if not shaders:
             raise ValueError('The shader build produced no loose SPIR-V files')
         selection = ['--nvn-base-modules']
+        for build, key in profile.values('windows_feedback_tiles'):
+            if build == f'v{version}':
+                selection += ['--feedback-tiles', key]
+        for build, key, extents in profile.values('windows_gather_extents'):
+            if build == f'v{version}':
+                selection += ['--gather-extents', key, extents]
+        for build, *spec in profile.values('windows_affine_instances'):
+            if build == f'v{version}':
+                selection += ['--affine-instances', *spec]
+        for build, *spec in profile.values('windows_integer_filter'):
+            if build == f'v{version}':
+                selection += ['--integer-filter', *spec]
         pairs = profile.table('shader_pairs.tsv')
         if pairs.is_file():
             selection += ['--shader-pairs', str(pairs)]
@@ -337,6 +354,148 @@ D3D12_PIPELINED_DEFAULTS = {
     'DM_D3D12_RETIRE_UPLOADS': '2',
 }
 
+D3D12_DENSE_DEFAULTS = {
+    **D3D12_PIPELINED_DEFAULTS,
+    'DM_HORIZON_MAIN_SPARE': '1', 'DM_HORIZON_WORKER_SPARE': '1', 'DM_HORIZON_WORKER_POOL': '1',
+    'DM_HORIZON_WRITE_WATCH': '1', 'DM_D3D12_WATCH_INPUTS': '1',
+    'DM_D3D12_PLACE_SAMPLED': '1',
+    'DM_D3D12_RETAIN_SAMPLED_VIEWS': '1',
+    'DM_D3D12_RETAIN_TARGETS': '2', 'DM_D3D12_REUSE_LAYERED_TARGETS': '1',
+    'DM_D3D12_RETAIN_FEEDBACK': '1', 'DM_D3D12_RETAIN_PACKED': '2',
+    'DM_D3D12_GROUP_FEEDBACK': '1', 'DM_D3D12_GPU_PREDICATION': '1',
+    'DM_D3D12_PREDICATE_FEEDBACK': '1',
+    'DM_D3D12_PROJECT_POSITIONS': '1',
+    'DM_D3D12_SPLIT_STORAGE_COPY': '1',
+    'DM_D3D12_MAPPED_STORAGE': '1',
+    'DM_D3D12_CACHE_GUEST_PAGES': '1',
+    'DM_D3D12_MATCH_FEEDBACK_LAYOUT': '1',
+    'DM_D3D12_OVERLAP_REGISTRATION': '1',
+    'DM_D3D12_EARLY_SUBMIT': 'adaptive6', 'DM_D3D12_SPACE_SUBMITS': '1',
+    'DM_D3D12_BURST_SUBMIT': '0',
+}
+
+
+def resolution_modes(title):
+    if not title:
+        return {}
+    try:
+        profile = game.load(title)
+    except (OSError, ValueError, SystemExit):
+        return {}
+    return profile_resolutions(profile)
+
+
+def profile_resolutions(profile):
+    choices = {}
+    for revision, mode, label, scale in profile.values('windows_resolution'):
+        choices.setdefault((revision, mode), {})[label] = scale
+    return choices
+
+
+def fixed_view_main(root, settings, title, version, profile):
+    """Upgrade the main module of an older prepared pack without rebuilding shaders or RomFS."""
+    old = root / 'nso' / 'main.fixups.tsv'
+    expected = profile.builds().get(version, {}).get('main')
+
+    def ready(path):
+        if not path.is_file() or not expected:
+            return False
+        lines = path.read_text(encoding='utf-8').splitlines()
+        return '# FIXED_VIEW\t1' in lines and f'# BUILD_ID\t{expected}' in lines
+
+    if ready(old):
+        return old.parent / 'main'
+    destination = root / 'fixed-view-nso'
+    if not ready(destination / 'main.fixups.tsv'):
+        source = Path(settings['source'])
+        if settings.get('archives'):
+            digest = windows_import.fingerprint(build_key(settings)['archives'])
+            source = root.parent.parent / 'windows-imports' / f'{title}-{digest}.nup'
+        if not source.exists() or not expected:
+            raise ValueError('Prepare the game again to enable fixed resolution.')
+        app, updates, _ = pack_dump.scan(source)
+        if app != int(title, 16):
+            raise ValueError('The selected source does not match this game.')
+        exefs = pack_dump.version_part(source, updates, int(settings['version']), 'exefs')
+        print('Updating the main module for fixed resolution...', flush=True)
+        with tempfile.TemporaryDirectory(dir=root) as temporary:
+            raw = Path(temporary) / 'main'
+            with (exefs / 'main').open('rb') as original, raw.open('wb') as copy:
+                shutil.copyfileobj(original, copy)
+            staged = raw.parent / 'nso'
+            staged.mkdir()
+            subprocess.run([sys.executable, '-X', 'utf8', str(REPO / 'dm/tools/patch_nso.py'), str(raw),
+                            str(staged), 'main', '--target', 'windows'], env=dict(os.environ, DM_GAME=title), check=True)
+            if not ready(staged / 'main.fixups.tsv'):
+                raise ValueError('The selected build does not support fixed resolution.')
+            staged.rename(destination)
+    return destination / 'main'
+
+
+def fsr3_display_modes(title, *, scene=True):
+    if not title:
+        return set()
+    try:
+        profile = game.load(title)
+    except (OSError, ValueError, SystemExit):
+        return set()
+    modes = {tuple(row) for row in profile.values('windows_fsr3') if len(row) == 2}
+    if not scene:
+        modes.difference_update(tuple(row[:2]) for row in profile.values('windows_fsr3_scene'))
+    return modes
+
+
+def sgsr2_display_modes(title):
+    if not title:
+        return set()
+    try:
+        profile = game.load(title)
+    except (OSError, ValueError, SystemExit):
+        return set()
+    modes = {tuple(row) for row in profile.values('windows_fsr3') if len(row) == 2}
+    return modes.intersection(tuple(row[:2]) for row in profile.values('windows_fsr3_scene') if len(row) == 9)
+
+
+def temporal_capabilities(host):
+    try:
+        result = subprocess.run([str(host), '--fsr3-capability'], capture_output=True, timeout=8,
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        lines = result.stdout.splitlines() if result.returncode == 0 else []
+        return (b'FSR 3.1 supported' in lines, b'FSR 3.1 scene camera supported' in lines,
+                b'SGSR 2 scene camera supported' in lines)
+    except (OSError, subprocess.TimeoutExpired):
+        return False, False, False
+
+
+def fsr3_capabilities(host):
+    return temporal_capabilities(host)[:2]
+
+
+def probe_fsr3(host, *, scene=False):
+    supported, camera = fsr3_capabilities(host)
+    return supported and (not scene or camera)
+
+
+def upscale_sharpening(settings):
+    value = settings.get('upscale_sharpening')
+    if isinstance(value, bool):
+        return value
+    # Earlier FSR 1 builds stored the RCAS toggle as a quality preset.
+    return settings.get('upscaler') != 'fsr1' or settings.get('upscale_quality') != 'performance'
+
+
+def hexagon_available(host):
+    """Only offer the v68 module on a host with the matching FastRPC service."""
+    if os.name != 'nt' or not Path(host).name or not (Path(host).parent / 'libpeanuts_sr_skel.so').is_file():
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SYSTEM\CurrentControlSet\Services\qcadsprpc') as key:
+            image, _ = winreg.QueryValueEx(key, 'ImagePath')
+            return Path(image).name.lower() == 'qcadsprpc8280.sys'
+    except OSError:
+        return False
+
 
 def launch_spec(settings, work, host):
     manifest = work / 'windows-build.json'
@@ -355,8 +514,35 @@ def launch_spec(settings, work, host):
         # host restores it before accepting requests on that save mount.
         if not (save / f'{kind}.nx-old').exists():
             (save / kind).mkdir(exist_ok=True)
+    upscaler = settings.get('upscaler', 'off')
+    profile = game.load(build['id'])
+    version = f"v{settings['version']}"
+    scene = next((row for row in profile.values('windows_fsr3_scene')
+                  if len(row) == 9 and row[:2] == [version, settings.get('mode', 'handheld')]), None)
+    options = profile_resolutions(profile).get((version, settings.get('mode', 'handheld')), {})
+    resolution = settings.get('resolution', next(iter(options), None))
+    fixed = options.get(resolution) if settings.get('dynamic_resolution') is False else None
+    if fixed == 'native' and scene and upscaler in ('fsr3', 'sgsr2'):
+        upscaler = 'off'
+    if upscaler == 'sgsr2':
+        if not scene or (version, settings.get('mode', 'handheld')) not in sgsr2_display_modes(build['id']) or not temporal_capabilities(host)[2]:
+            print('SGSR 2 scene reconstruction unavailable. Using FSR 1.', flush=True)
+            upscaler = 'fsr1'
+    if upscaler == 'fsr3':
+        if (version, settings.get('mode', 'handheld')) not in fsr3_display_modes(build['id']):
+            upscaler = 'fsr1'
+        elif not (probe_fsr3(host, scene=True) if scene else probe_fsr3(host)):
+            print('FSR 3.1 is unavailable on this device. Using FSR 1.', flush=True)
+            upscaler = 'fsr1'
+    quality = settings.get('upscale_quality', 'quality')
+    if upscaler not in ('fsr3', 'sgsr2') or quality not in ('quality', 'balanced', 'performance'):
+        quality = 'quality'
     env = dict(os.environ, DM_GAME=build['id'], DM_HORIZON_ROMFS=str(root / 'romfs.bin'),
-               DM_HORIZON_SAVE=str(save), DM_OPMODE='1' if settings.get('mode') == 'docked' else '0')
+               DM_HORIZON_SAVE=str(save), DM_OPMODE='1' if settings.get('mode') == 'docked' else '0',
+               DM_WINDOWS_BORDERLESS='1' if settings.get('display_mode') == 'borderless' else '0',
+               DM_WINDOWS_SHOW_FPS='1' if settings.get('show_fps') is True else '0',
+               DM_WINDOWS_UPSCALER=upscaler if upscaler in ('fsr1', 'fsr3', 'sgsr', 'sgsr2', 'hexagon') else 'off',
+               DM_WINDOWS_UPSCALE_QUALITY=quality, DM_WINDOWS_UPSCALE_SHARPENING=str(int(upscale_sharpening(settings))))
     for variable, value in {
         'DM_LANG': settings.get('language'), 'DM_FONT_DIR': settings.get('fonts'),
         'DM_HORIZON_SHADER_INFO': settings.get('shader_info') or (root / 'dmsh_vk.lib' if (root / 'dmsh_vk.lib').is_file() else None),
@@ -373,17 +559,86 @@ def launch_spec(settings, work, host):
     else:
         dxil = root / 'dxil' if (root / 'dxil').is_dir() else Path(settings['shaders'])
     env['DM_HORIZON_DXIL'] = str(dxil)
-    profile = game.load(build['id'])
+    if profile.get('fps_step_elapsed', '0') == '1':
+        env.setdefault('DM_FPS_ELAPSED_STEP', '1')
+        env.setdefault('DM_FPS_TARGET', profile.get('fps_target', '0'))
     engine_limits = [row for row in profile.values('fps_lock')
                      if len(row) == 6 and row[1] == 'extra_vsyncs_u8' and row[2].startswith('@')]
     if engine_limits:
         env['DM_FPS_LOCK_ROWS'] = ';'.join(','.join(row) for row in engine_limits)
         env.setdefault('DM_FPS_TARGET', profile.get('fps_target', '0'))
-    version = f"v{settings['version']}"
     presets = profile.values('windows_d3d12_preset')
+    main_override = None
+    fixups = root / 'nso' / 'main.fixups.tsv'
+    default_native = [version, 'native_view'] in presets and env['DM_OPMODE'] == '1'
+    native_view = ((default_native or fixed == 'native') and fixups.is_file() and
+                   '# NATIVE_VIEW\t1' in fixups.read_text(encoding='utf-8').splitlines())
+    if upscaler == 'hexagon':
+        if not hexagon_available(host):
+            raise ValueError('Hexagon SR requires the SC8280X FastRPC driver and the v68 module beside the host')
+        env['ADSP_LIBRARY_PATH'] = str(host.resolve().parent)
+    env.pop('DM_D3D12_FSR3_SCENE', None)
+    env.pop('DM_D3D12_FSR1_SCENE', None)
+    env.pop('DM_D3D12_FPS_SCENE', None)
+    if scene and (upscaler in ('fsr1', 'fsr3', 'sgsr', 'sgsr2', 'hexagon') or settings.get('show_fps')) and fixed != 'native':
+        # Observe the same profiled resolve when the game handles its own scaling.
+        key = {'sgsr2': 'DM_D3D12_FSR3_SCENE', 'fsr3': 'DM_D3D12_FSR3_SCENE', 'fsr1': 'DM_D3D12_FSR1_SCENE',
+               'sgsr': 'DM_D3D12_FSR1_SCENE', 'hexagon': 'DM_D3D12_FSR1_SCENE'}.get(upscaler, 'DM_D3D12_FPS_SCENE')
+        env[key] = '/'.join(scene[2:4]) + ',' + '/'.join(scene[4:6])
+        for direct in profile.values('windows_fsr3_direct'):
+            if len(direct) == 4 and direct[:2] == scene[:2]:
+                env[key] += ',' + '/'.join(direct[2:])
+        if upscaler in ('fsr3', 'sgsr2'):
+            env['DM_RENDER_SCALE'] = scene[6 + ('quality', 'balanced', 'performance').index(quality)]
+    if fixed:
+        # Existing native-view packs can already draw at the display size.
+        # Only rebuild older stubs when fractional fixed scaling is requested
+        # or the original package lacks native-view support entirely.
+        if fixed.startswith('fixed:') or (fixed == 'native' and not native_view):
+            main_override = fixed_view_main(root, settings, build['id'], version, profile)
+        env['DM_RENDER_SCALE'] = fixed
+    elif options and settings.get('dynamic_resolution') is True and upscaler not in ('fsr3', 'sgsr2'):
+        env['DM_RENDER_SCALE'] = '1'
+    if default_native:
+        if native_view:
+            env.setdefault('DM_RENDER_SCALE', 'native')
+        elif 'DM_RENDER_SCALE' not in env:
+            print('Prepare the game again to enable native scene resolution.', flush=True)
     if [version, 'pipelined'] in presets:
-        for name, value in D3D12_PIPELINED_DEFAULTS.items():
+        defaults = D3D12_DENSE_DEFAULTS if [version, 'dense'] in presets else D3D12_PIPELINED_DEFAULTS
+        for name, value in defaults.items():
             env.setdefault(name, value)
+        # Scheduling uses draw counts. Keep attachment-specific substitutions
+        # below restricted to the exact dimensions they were validated on.
+        schedule_scene = env.get('DM_RENDER_SCALE') == 'native' or (
+            options and (fixed or settings.get('dynamic_resolution') is True or upscaler in ('fsr3', 'sgsr2')))
+        if defaults is D3D12_DENSE_DEFAULTS and schedule_scene:
+            env.setdefault('DM_D3D12_OVERLAP_PRESENT', '1')
+        if (env.get('DM_RENDER_SCALE') == 'native' and env.get('DM_D3D12_PREDICATE_FEEDBACK') == '1'
+                and any(build == version for build, _ in profile.values('windows_feedback_tiles'))):
+            env.setdefault('DM_D3D12_FEEDBACK_TILES', '1')
+        if env.get('DM_RENDER_SCALE') == 'native' and env.get('DM_D3D12_PREDICATE_FEEDBACK') == '1':
+            for revision, vertex, fragment in profile.values('windows_feedback_visibility'):
+                if revision == version and all(re.fullmatch('[0-9a-f]{16}', key) for key in (vertex, fragment)):
+                    env.setdefault('DM_D3D12_FEEDBACK_VISIBILITY', f'{vertex} {fragment}')
+                    break
+        if (env.get('DM_RENDER_SCALE') == 'native' and env.get('DM_D3D12_PROJECT_POSITIONS') == '1'
+                and env.get('DM_D3D12_WATCH_INPUTS') == '1'):
+            for revision, vertex, fragment in profile.values('windows_feedback_triangle'):
+                if revision == version and all(re.fullmatch('[0-9a-f]{16}', key) for key in (vertex, fragment)):
+                    env.setdefault('DM_D3D12_FEEDBACK_TRIANGLE', f'{vertex} {fragment}')
+                    break
+            if env.get('DM_D3D12_FEEDBACK_TRIANGLE', '0') != '0':
+                for revision, vertex, fragment in profile.values('windows_feedback_triangle_xyz'):
+                    if revision == version and all(re.fullmatch('[0-9a-f]{16}', key) for key in (vertex, fragment)):
+                        env.setdefault('DM_D3D12_FEEDBACK_TRIANGLE_XYZ', f'{vertex} {fragment}')
+                        break
+        if schedule_scene and env.get('DM_D3D12_EARLY_SUBMIT') == 'adaptive6':
+            plans = [row[1:] for row in profile.values('windows_submit_draws') if row[0] == version]
+            if plans and all(len(plan) == 7 for plan in plans):
+                schedule = ' '.join(value for plan in plans for value in plan)
+                if env.setdefault('DM_D3D12_SUBMIT_DRAWS', schedule) == schedule:
+                    env.setdefault('DM_D3D12_PREFIX_PROGRESS', '1')
         if [version, 'async_game'] in presets:
             env.setdefault('DM_D3D12_ASYNC_GAME', '1')
     for version, microseconds in profile.values('windows_mutex_spin_us'):
@@ -417,7 +672,9 @@ def launch_spec(settings, work, host):
                DM_HORIZON_PROGRAM_ID=hex(int(profile.get('program_id', build['id']), 16)))
     frequency = '31250000' if build['id'].startswith('04') else '19200000'
     main, *dependencies = (str(root / 'nso' / name) for name in build['modules'])
-    return [str(host), '--run-game', main, hex(heap), frequency, *dependencies], env
+    import windows_lsfg
+    windows_lsfg.configure(env, settings, work, host)
+    return [str(host), '--run-game', str(main_override or main), hex(heap), frequency, *dependencies], env
 
 
 def main():

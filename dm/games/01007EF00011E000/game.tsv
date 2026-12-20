@@ -12,6 +12,7 @@ program_id	01007EF00011E000
 name	The Legend of Zelda: Breath of the Wild
 # The 3D views' base size, docked then handheld (README.md, Render scale): what DM_RENDER_SCALE scales, shown in pixels by a front end
 render_base	1600x900 1280x720
+windows_resolution	v1114112	docked	720p	0.8
 ipa	ZeldaBreathOfTheWild.ipa
 app_category	public.app-category.adventure-games
 # the virtual gamepad starts in the 3D layout (D-pad, right stick, L3 / R3): the right stick turns the camera

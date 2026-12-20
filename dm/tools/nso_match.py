@@ -403,6 +403,8 @@ def frame_step_program(ops, blocks=None):
             elif k in ('b', 'bl'): ctx.emit(B(ctx.here(), at[op[1]] if isinstance(op[1], str) else op[1]) | (0x80000000 if k == 'bl' else 0))
             elif k == 'put': ctx.put(op[1], [B(op[1] + 4 * i, at[x]) if isinstance(x, str) else x for i, x in enumerate(op[2])], op[3])
             elif k == 'render_scale': ctx.render_scale = 1
+            elif k == 'native_render_scale': ctx.render_scale = 2
+            elif k == 'fixed_render_scale': ctx.render_scale = 3
             elif k == 'reloc_block':
                 ws = next(wi); start = next(si)
                 assert ctx.here() == start, f'frame step block: at {ctx.here():#x}, not {start:#x}'
@@ -486,6 +488,8 @@ def read_patch_table(path, builds=None, modules=None):
             fmt = True; continue
         want = {'cut': 5, 'obs': 5, 'capability': 2, 'variant_cut': 6, 'match': (2, 4), 'match_function': 2, 'match_cut': 4, 'variant_rows': 5, 'variant_pin': 3,
                 'step_site': 3, 'step_label': 2, 'step_word': 3, 'step_adrp': 4, 'step_b': 3, 'step_put': 4, 'step_render_scale': 1,
+                'step_native_render_scale': 1,
+                'step_fixed_render_scale': 1,
                 'step_bl': 3, 'step_reloc_block': 4, 'step_reloc_alias': 3, 'step_reloc_site': 5, 'rule': (2, 3)}
         if k == 'binding':
             if not c: bad(n, 'binding without fields')
@@ -589,9 +593,9 @@ def read_patch_table(path, builds=None, modules=None):
                     elif re.fullmatch(r'[0-9a-f]{8}', x): items.append(int(x, 16))
                     else: bad(n, f'put word {x!r}: b:<label> or 8 lower-case hex digits')
                 st['puts'] += 1; st['ops'].append(('put', o, tuple(items), reason(n, c[3])))
-            elif k == 'step_render_scale':
+            elif k in ('step_render_scale', 'step_native_render_scale', 'step_fixed_render_scale'):
                 if st['scale']: bad(n, 'step_render_scale repeated')
-                st['scale'] = True; st['ops'].append(('render_scale',))
+                st['scale'] = True; st['ops'].append((k[5:],))
             elif k == 'step_reloc_block':
                 rel, digest = c[1], c[2]
                 if not re.fullmatch(r'[0-9A-Za-z_][0-9A-Za-z_.-]*(?:/[0-9A-Za-z_][0-9A-Za-z_.-]*)*', rel) or '..' in rel.split('/'):

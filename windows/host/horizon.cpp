@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <exception>
 #include <iterator>
 #include <map>
@@ -698,6 +699,37 @@ public:
         return slept;
     }
 
+    // ClockSnapshot uses the same steady source and epoch as the shared
+    // time page. Network fields remain empty on an offline host.
+    uint32_t snapshot(uint8_t *out) const noexcept
+    {
+        const auto tick = ticks();
+        const uint64_t steady = tick / rate_ +
+            (tick % rate_ * 1000000000 + epoch_fraction_ns_ * rate_) / (rate_ * 1000000000);
+        const std::time_t seconds = epoch_seconds_ + steady;
+        std::tm utc{};
+        if (gmtime_s(&utc, &seconds)) return 0xcc01;
+        std::memset(out, 0, 0xd0);
+        std::memcpy(out, &epoch_seconds_, 8);
+        std::memcpy(out + 0x10, source_id_.data(), 16);
+        std::memcpy(out + 0x40, &seconds, 8);
+        const uint16_t year = utc.tm_year + 1900;
+        std::memcpy(out + 0x50, &year, 2);
+        out[0x52] = utc.tm_mon + 1;
+        out[0x53] = utc.tm_mday;
+        out[0x54] = utc.tm_hour;
+        out[0x55] = utc.tm_min;
+        out[0x56] = utc.tm_sec;
+        std::memcpy(out + 0x60, &utc.tm_wday, 4);
+        std::memcpy(out + 0x64, &utc.tm_yday, 4);
+        std::memcpy(out + 0x68, "UTC", 4);
+        std::memcpy(out + 0x90, &steady, 8);
+        std::memcpy(out + 0x98, source_id_.data(), 16);
+        std::memcpy(out + 0xa8, "Etc/UTC", 8);
+        out[0xcd] = 1;
+        return 0;
+    }
+
     void write_time_page(std::byte *page) const noexcept
     {
         struct TimePoint { uint64_t value; std::array<uint64_t, 2> source; };
@@ -817,6 +849,7 @@ public:
     ~Invocation();
     uint64_t run(bool game);
     LONG handle(EXCEPTION_POINTERS &exception) noexcept;
+    uint32_t clock_snapshot(uint8_t *out) const noexcept { return clock_.snapshot(out); }
     static unsigned guest_get_shared_fonts(int *count, SharedFontData *out, int capacity, uint64_t language) noexcept;
     static unsigned guest_font_load_state(uint32_t type) noexcept;
     static const void *guest_font_address(uint32_t type) noexcept;
@@ -945,6 +978,36 @@ private:
 };
 
 thread_local Invocation *active;
+
+uint32_t standard_snapshot(uint8_t *out) noexcept
+{
+    if (!active || !windows_guest_writable(reinterpret_cast<uint64_t>(out), 0xd0)) return 0xcc01;
+    return active->clock_snapshot(out);
+}
+
+uint64_t snapshot_seconds(const uint8_t *snapshot, size_t offset) noexcept
+{
+    uint64_t value;
+    std::memcpy(&value, snapshot + offset, sizeof(value));
+    return value;
+}
+
+bool snapshot_span(uint64_t *out, const uint8_t *a, const uint8_t *b) noexcept
+{
+    size_t offset = 0x90;
+    if (std::memcmp(a + 0x98, b + 0x98, 16)) {
+        offset = 0x48;
+        if (!snapshot_seconds(a, offset) || !snapshot_seconds(b, offset)) return false;
+    }
+    *out = (snapshot_seconds(b, offset) - snapshot_seconds(a, offset)) * 1000000000;
+    return true;
+}
+
+uint64_t snapshot_user_change(const uint8_t *a, const uint8_t *b) noexcept
+{
+    if (std::memcmp(a + 0x10, b + 0x10, 16) || (a[0xcc] && b[0xcc])) return 0;
+    return (snapshot_seconds(b, 0) - snapshot_seconds(a, 0)) * 1000000000;
+}
 thread_local uint32_t current_guest_handle = main_thread_handle;
 struct GuestTiming {
     bool enabled = GetEnvironmentVariableW(L"DM_HORIZON_TIMING", nullptr, 0) != 0;
@@ -2269,8 +2332,8 @@ void Invocation::svc(uint32_t number, uint64_t *r, uint64_t caller) noexcept
             unsupported(number);
         if (guest_timing.wait_chain) {
             QueryPerformanceCounter(&end);
-            trace_wait_chain(duration > 0 ? "sleep" : "yield", start.QuadPart, 0, end.QuadPart, 0,
-                             duration > 0 ? duration : 0);
+            trace_wait_chain(duration > 0 ? "sleep" : hint ? "yield-hint" : "yield",
+                             start.QuadPart, 0, end.QuadPart, 0, duration);
         }
         break;
     }
@@ -2564,6 +2627,12 @@ static uint64_t invoke_nso(std::span<const std::filesystem::path> prefixes, uint
     if (game) {
         const auto graphics = windows_graphics_imports();
         host_imports.assign(graphics.begin(), graphics.end());
+        host_imports.push_back({"_ZN2nn4time13ClockSnapshot29CreateWithStandardSystemClockEPS1_",
+                                reinterpret_cast<uint64_t>(standard_snapshot)});
+        host_imports.push_back({"_ZN2nn4time20CalculateSpanBetweenEPNS_8TimeSpanERKNS0_13ClockSnapshotES5_",
+                                reinterpret_cast<uint64_t>(snapshot_span)});
+        host_imports.push_back({"_ZN2nn4time48CalculateStandardUserSystemClockDifferenceByUserERKNS0_13ClockSnapshotES3_",
+                                reinterpret_cast<uint64_t>(snapshot_user_change)});
         const auto accounts = windows_account_imports();
         host_imports.insert(host_imports.end(), accounts.begin(), accounts.end());
         const auto settings = windows_settings_imports();

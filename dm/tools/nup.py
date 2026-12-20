@@ -60,11 +60,16 @@ else:
     def pread(fd, n, offset, /):   # PEANUTS(upstream-candidate): the same positional-only contract as os.pread.
         out = []
         with _seek_lock:
-            os.lseek(fd, offset, os.SEEK_SET)
-            while n > 0:
-                b = os.read(fd, min(n, 1 << 30))
-                if not b: break
-                out.append(b); n -= len(b)
+            # A duplicate of the caller's descriptor shares its file position.
+            position = os.lseek(fd, 0, os.SEEK_CUR)
+            try:
+                os.lseek(fd, offset, os.SEEK_SET)
+                while n > 0:
+                    b = os.read(fd, min(n, 1 << 30))
+                    if not b: break
+                    out.append(b); n -= len(b)
+            finally:
+                os.lseek(fd, position, os.SEEK_SET)
         return b''.join(out)
 
 
@@ -281,13 +286,16 @@ class Nup:
         """The child of directory node k named name, or None"""
         if not isinstance(k, int): return dict(self.children(k)).get(name)
         if k >= self.nd: raise NotADirectoryError(errno.ENOTDIR, 'not a directory', self.path)
-        want = os.fsencode(name); kids = self._dir_kids(k)
-        lo, hi = 0, len(kids)
+        # Slicing the child tuple for each lookup makes a directory walk
+        # quadratic when the caller opens every file by name.
+        want = os.fsencode(name); kids = self.kids
+        _, _, first, count, _ = DIR.unpack_from(self.toc, self.o_dir + DIR.size * k)
+        lo, hi = first, first + count
         while lo < hi:
             mid = (lo + hi) // 2
             if self.name(kids[mid]) < want: lo = mid + 1
             else: hi = mid
-        return kids[lo] if lo < len(kids) and self.name(kids[lo]) == want else None
+        return kids[lo] if lo < first + count and self.name(kids[lo]) == want else None
 
     def find(self, inner, start: str | int | tuple[str, int]=''):   # PEANUTS(upstream-candidate): virtual package roots are ('pkg', index).
         """The node of a path inside the container ('' its root; 'update/458752/romfs/a/b', 'base/exefs/main'); FileNotFoundError when there is none"""

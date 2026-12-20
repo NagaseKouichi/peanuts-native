@@ -41,7 +41,8 @@ private:
                          launch_parameter, launch_parameter_accessor, add_on_content, account_manager,
                          account_save, device_save, hid, hid_resource, hid_memory, audio_renderer_manager, audio_device,
                          vibration_list, save_file, account_save_readonly, device_save_readonly, save_directory,
-                         apm_manager, apm_session, pctl_factory, pctl_service_uninitialized, pctl_service };
+                         apm_manager, apm_session, pctl_factory, pctl_service_uninitialized, pctl_service,
+                         cache_reader, cache_storage };
     struct SaveTransaction;
     struct SaveFile { void *handle = nullptr; uint32_t mode = 0; SaveTransaction *transaction = nullptr; };
     struct SaveDirectory;
@@ -102,6 +103,8 @@ private:
     std::map<uint64_t, Storage> addons_;
     uint64_t addon_base_ = 0;
     std::unique_ptr<SaveTransaction> account_save_, device_save_;
+    std::wstring cache_prefix_;
+    std::map<uint16_t, std::unique_ptr<SaveTransaction>> caches_;
 };
 
 std::span<const HostImport> windows_account_imports() noexcept;

@@ -361,6 +361,13 @@ On Windows, `guest_audio.cpp` selects the raw-buffer or span command-generation 
 
 ## Codecs
 
+### Hardware Opus requests on Windows
+
+- **Symptom:** The guest requests a hardware Opus decoder during audio startup on Windows.
+- **Cause:** The SDK hardware decoder needs a console service that is unavailable on Windows.
+- **Fix:** Call the loaded SDK's software decoder exports for sizing, initialization, queries, reset, decoding and finalization. Reserve separate space for the software decoder object in the reported work buffer so it cannot overlap codec state.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
 ### Hardware Opus decoders built on the SDK's software decoders
 
 - **Symptom:** an abort in `sm::Initialize` under the hardware Opus decoder's C interface; for the multi-stream one, under `nn::codec::GetHardwareOpusMultiStreamDecoderWorkBufferSize(int, int, int, int, int)` (at `nnMain`, CRI's Opus streams). An abort in `sf::hipc::InitializeHipcServiceResolution` under `codec::GetHardwareOpusDecoderWorkBufferSize(int, int)` (`main+0x31f8e8`, early in `nnMain`). A game that builds `HardwareOpusMultiStreamDecoder` with the imported constructor and then calls it through its vtable.
@@ -402,8 +409,8 @@ On Windows, `guest_audio.cpp` selects the raw-buffer or span command-generation 
 
 - **Symptom:** the light limiter crashed on a null state pointer (`ApplyLightLimiterEffect`, `sdk+0x228494`).
 - **Cause:** an effect's "needs init" parameter state is set only in the update where the game flags it new; the next update copies the game's value over it. Mario updates twice in a row at start-up; with a real audio device the first frame came after both.
-- **Fix:** the `AudioRenderSystem::Update` hook renders a catch-up frame first when nothing was rendered since the last update, for a renderer opened with effects ([below](#a-renderer-opened-without-effects-is-not-held)). The Windows SDK 16 hook queues the resulting PCM for the WASAPI worker and serializes SDK command generation against the update.
-- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md).
+- **Fix:** the `AudioRenderSystem::Update` hook renders a catch-up frame first when nothing was rendered since the last update, for a renderer opened with effects ([below](#a-renderer-opened-without-effects-is-not-held)). On Windows both raw and Span command layouts pass through the outer Update hook. Serialize command generation against the update, retain each layout's sink ID and queue the resulting PCM for the WASAPI worker.
+- **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md) and [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
 - **Check:** `DM_AUDREN_TRACE=1` logs every update with the number of frames rendered since the previous one.
 
 ### A renderer opened without effects is not held

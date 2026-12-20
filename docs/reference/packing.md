@@ -37,6 +37,13 @@
 - **Fix:** the NSP script checks the environment before packing anything: `check_native_python` stops under Rosetta (`sysctl.proc_translated`), and `check_prereqs` starts the translator once with `--source-sha` and stops with its first message line (`check_translator`). It also checks glslang and, for an iPhone build, the iOS SDK (`check_ios_sdk`, before the Metal check, whose message would blame the Metal toolchain). `own_compilers.py` no longer asks a Mac-only shader build (`DMSH_TARGETS=mac`) for the iOS Metal compiler. `tool_lock.py` records `--source-sha`'s failure instead of its empty stdout (`xlate_embedded`: `does not run (<first message line>)`), so `dmsh_build.py` run directly and `--update-lock` stop with the same message as the NSP script, without the lock and rebuild lines. The tool checks used to be in `dmsh_chain.py`, which is part of the chain version and of every shader's cache key, so that fix rebuilt every library; they now live in `tool_lock.py`, outside both, and a change to them rebuilds nothing.
 - **Found on:** NX2Apple builds ([LNPANDY/NX2Apple#31](https://github.com/LNPANDY/NX2Apple/issues/31), item 3; [PR #477](https://github.com/seedds/nxnative/pull/477), [PR #487](https://github.com/seedds/nxnative/pull/487)); reproduced with `arch -x86_64`. Applies to every game.
 
+### Windows RomFS packing slows down in large directories
+
+- **Symptom:** Preparing a NUP spends minutes writing a small fraction of the RomFS image.
+- **Cause:** Each file lookup copied all the child indices of its parent directory before a binary search. Windows also resolved the package path again for every file size and open operation.
+- **Fix:** Search the parent range in the shared child tuple. Pass the resolved package and root directly to the Horizon image writer and size the copy buffer to the file for small entries. The NUP tests compare the image with one built from plain folders.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
 ### A pack made on Windows keeps most of the PC's threads idle
 
 <!-- PEANUTS(upstream-candidate) -->
@@ -142,6 +149,15 @@
 - **Cause:** the NSP's own table (PFS0) lists the meta NCA as longer than the file: 19968 bytes from 114960. The 9152 bytes from there to the end fit a 6656-byte meta NCA, a ticket and a certificate (704 and 1792 bytes), the layout of the other region's file; that is read from the sizes in the log, not checked with the file. `nx_nca.c` `nx_nca_open_store` (the cut-off check of #697) took the table's size as the NCA's, so a file whose table overstates its last NCA was refused as cut off, though nothing of the NCA is missing. Eden reads only the parts of the NCA it needs and does not check the table's sizes.
 - **Fix:** when an entry runs past the file's end, `nx_nca_open_store` reads the NCA's header (which must be in the file) and takes the NCA at its header's own size (`0x208`), when that fits in the file and those bytes hash to the NCA's name (a console's NCA is named by the first half of its SHA-256). Anything else (a header past the end, a size that does not fit, bytes that do not hash to the name, a name that is not an NCA ID) is a cut-off file as before. An entry that fits in its file is read as before. Tests: `dm/peanuts/import/tests/verify_test.c` (an update whose meta NCA's entry runs past the end imports, and is refused as cut off with one byte of that NCA changed), `nsp_test.c`.
 - **Found on:** [NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS (US)](../../dm/games/0100D2D0190A4000/README.md#found-on-this-game): a player's DLC Pack 5 (0100D2D0190A500B) on 0.1.10 (issue #1408). Applies to every game's base, update or DLC file whose table overstates an NCA.
+
+## Windows launcher
+
+### Activity view falls behind during tracing
+
+- **Symptom:** The launcher stops responding to input or continues displaying trace lines long after the game exits.
+- **Cause:** Each line triggered a separate Tk text insertion and scroll. The event callback kept draining the queue while the host added more lines.
+- **Fix:** Combine consecutive log messages, flush before handling another event and return to Tk after at most 512 messages. A backlogged queue gets another callback after 1 ms. A hidden Tk text widget processed 100,001 lines in 4.15 seconds with exact text and final status preserved.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#found-on-this-game).
 
 ## Launcher metadata
 

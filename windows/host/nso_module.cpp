@@ -27,6 +27,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
+extern "C" int dm_movie_playing(void);
+
 namespace {
 
 constexpr uint64_t guest_page = 0x1000, key_size = 0x4000;
@@ -227,8 +229,34 @@ struct NsoModule::FrameClock {
     double measured_seconds = 0, published_seconds = 0;
 };
 
+// The elapsed-step stub accumulates simulated seconds in the shared
+// FPS_STATE page. Sample it independently of the host-driven clock.
+struct NsoModule::ElapsedTrace {
+    uint64_t *counter;
+    std::chrono::steady_clock::time_point last{};
+    double previous = 0;
+    unsigned frames = 0;
+
+    void record() noexcept
+    {
+        if (frames++ % 120) return;
+        const auto now = std::chrono::steady_clock::now();
+        const auto seconds = std::bit_cast<double>(std::atomic_ref(*counter).load(std::memory_order_relaxed));
+        if (frames > 1) {
+            const double elapsed = std::chrono::duration<double>(now - last).count();
+            std::printf("[timing] Elapsed step at present %u: %.4f s wall, %.4f s game over 120 intervals\n",
+                        frames, elapsed, seconds - previous);
+        }
+        previous = seconds;
+        last = now;
+    }
+};
+
 void NsoModule::record_presented_frame() noexcept
 {
+    if (elapsed_trace_) elapsed_trace_->record();
+    if (movie_flag_)
+        std::atomic_ref(*movie_flag_).store(dm_movie_playing(), std::memory_order_relaxed);
     for (auto *field : frame_limits_) {
         const std::atomic_ref value(*field);
         if (value.load(std::memory_order_relaxed) != frame_limit_value_)
@@ -367,6 +395,49 @@ NsoModule::NsoModule(const std::filesystem::path &prefix, uint64_t teb_tls_offse
         if (front_patches) {
             copy(allocation_, front_len);
             if (tail) copy(base_ + back, tail);
+        }
+        // The rewriter emits this page only for a build with FRAME_STEP sites.
+        // The view-size stub reads scale even when the original clock is selected.
+        if (const auto state = get("FPS_STATE_OFF")) {
+            if (prefix.filename() != L"main" || state != key + key_size ||
+                !fits(state, key_size, tail ? back : image_size))
+                throw std::runtime_error("Invalid Windows NSO frame step page");
+            const std::span page(base_ + state, key_size);
+            float scale = 1.f;
+            if (const auto *value = std::getenv("DM_RENDER_SCALE"); get("RENDER_SCALE") && value && *value) {
+                if (!std::strcmp(value, "native")) {
+                    if (!get("NATIVE_VIEW"))
+                        throw std::runtime_error("Prepare the game again to enable native view dimensions");
+                    scale = -1.f;
+                    std::printf("[graphics] Native view extents requested\n");
+                } else {
+                    const bool fixed = std::strncmp(value, "fixed:", 6) == 0;
+                    if (fixed && !get("FIXED_VIEW"))
+                        throw std::runtime_error("Prepare the game again to enable fixed view scaling");
+                    if (fixed) value += 6;
+                    const auto end = value + std::strlen(value);
+                    const auto parsed = std::from_chars(value, end, scale);
+                    if (parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(scale) ||
+                        scale < 0.5f || scale > 1.f)
+                        throw std::runtime_error("Invalid Windows render scale");
+                    std::printf("[graphics] %s scale factor %.6g\n", fixed ? "Fixed view" : "View", scale);
+                    if (fixed) scale = -scale;
+                }
+            }
+            write(page, 0x10, scale);
+            const auto *elapsed = std::getenv("DM_FPS_ELAPSED_STEP");
+            const auto *target = std::getenv("DM_FPS_TARGET");
+            if (!frame_plan && elapsed && !std::strcmp(elapsed, "1") && target &&
+                (!std::strcmp(target, "30") || !std::strcmp(target, "60"))) {
+                write(page, 0, *target == '3' ? 30.0f : 60.0f);
+                write(page, 0x3c, uint32_t{1});
+                movie_flag_ = reinterpret_cast<uint32_t *>(page.data() + 4);
+                if (std::getenv("DM_HORIZON_TIMING")) {
+                    elapsed_trace_ = std::make_unique<ElapsedTrace>();
+                    elapsed_trace_->counter = reinterpret_cast<uint64_t *>(page.data() + 0x18);
+                }
+                std::printf("[timing] Enabled elapsed frame step at %s FPS\n", target);
+            }
         }
         // A direct extra-vsyncs row belongs to the game's controller, which
         // still chooses its own update and present interval on the next frame.

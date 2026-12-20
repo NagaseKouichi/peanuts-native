@@ -4,6 +4,13 @@ The NSO rewriter (`dm/tools/patch_nso.py`) and its per-build tables (`dm/tools/s
 
 ## Disassembler dependencies
 
+### Windows frame step page remains zero
+
+- **Symptom:** A rewritten main reads a zero view scale and never selects elapsed time.
+- **Cause:** Windows loaded the patched sites without initializing the corresponding `FPS_STATE_OFF` page.
+- **Fix:** Check that the page follows the thread keys and lies before executable patches. Initialize the scale to 1.0 even with timing disabled. For profiles selecting elapsed time, set the requested clock and update the movie flag at present. Only a build with matching step sites emits the page. A `step_native_render_scale` stub also accepts -1 at offset 0x10 for the view's original dimensions. Its Windows fixups advertise `NATIVE_VIEW` so an older scale-only stub never receives this value.
+- **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
+
 ### Capstone API version
 
 - **Symptom:** `NameError: name 'CS_ARCH_ARM64' is not defined` at the start of `patch_nso.py`; now `[RED] Capstone 6.… is unsupported` from the NSP script or `patch_nso.py`.

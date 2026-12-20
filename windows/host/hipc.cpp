@@ -448,6 +448,16 @@ HorizonIpc::HorizonIpc() : language_(system_language())
         if (!directory_is_local(save_root)) throw std::runtime_error("DM_HORIZON_SAVE must name a local directory");
         account_save_ = std::make_unique<SaveTransaction>(save_root + L"\\account");
         device_save_ = std::make_unique<SaveTransaction>(save_root + L"\\device");
+        cache_prefix_ = save_root + L"\\cache-";
+        for (const auto &entry : std::filesystem::directory_iterator(save_root)) {
+            const auto name = entry.path().filename().wstring();
+            if (!name.starts_with(L"cache-") || name.size() <= 6 || name.size() > 11 ||
+                name.find_first_not_of(L"0123456789", 6) != std::wstring::npos) continue;
+            const auto index = std::stoul(name.substr(6));
+            if (index <= UINT16_MAX && name == L"cache-" + std::to_wstring(index) &&
+                directory_is_local(entry.path().wstring()))
+                caches_.emplace(index, std::make_unique<SaveTransaction>(entry.path().wstring()));
+        }
     }
     if (const auto path = environment_path(L"DM_HORIZON_ROMFS"); !path.empty()) romfs_.open(path.c_str());
     if (const auto title = environment_path(L"DM_GAME"); title.size() == 16 &&
@@ -734,14 +744,15 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
     const bool account_save = service == Service::account_save || service == Service::account_save_readonly;
     const bool device_save = service == Service::device_save || service == Service::device_save_readonly;
     const bool read_only_save = service == Service::account_save_readonly || service == Service::device_save_readonly;
-    auto *transaction = account_save ? account_save_.get() : device_save ? device_save_.get() : nullptr;
+    auto *transaction = account_save ? account_save_.get() : device_save ? device_save_.get() :
+                        service == Service::cache_storage ? save_file->transaction : nullptr;
     if (input_buffer && service != Service::logger && service != Service::audio_device && service != Service::save_file)
         return unsupported;
     if (output_buffer && service != Service::random && service != Service::romfs_storage &&
         service != Service::launch_parameter_accessor && service != Service::audio_device && service != Service::save_file &&
-        service != Service::add_on_content && service != Service::save_directory)
+        service != Service::add_on_content && service != Service::save_directory && service != Service::cache_reader)
         return unsupported;
-    if (input_path && !account_save && !device_save && service != Service::hid &&
+    if (input_path && !transaction && service != Service::hid &&
         service != Service::audio_device)
         return unsupported;
     if (!tipc && (cm + 4 > end || m[cm] != sfci))
@@ -751,12 +762,13 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
     const auto token = tipc ? 0 : m[cm + 3];
     const auto args = tipc ? data : cm + 4;
     if (input_pointer_pair && !((service == Service::hid && command == 206) ||
-                                ((account_save || device_save) && (command == 5 || command == 6))))
+                                (transaction && (command == 5 || command == 6))))
         return unsupported;
     if (trace)
         std::fprintf(stderr, " [HIPC type %u service %u cmd %u]", type, static_cast<unsigned>(service), command);
     uint32_t result = unsupported, moved = 0, copied = 0, child = 0;
     uint64_t output = 0;
+    const std::array<uint64_t, 2> cache_result{1, 0}; // User space, no additional space needed.
     UtcCalendar calendar{};
     HidInput::Vibration vibration_reply{};
     const void *output_data = &output;
@@ -830,6 +842,7 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
             if (auto *clone = find(moved)) {
                 clone->initialized = initialized;
                 clone->storage = storage;
+                if (service == Service::cache_storage || service == Service::cache_reader) clone->file = *save_file;
                 clone->directory = *save_directory;
                 clone->domain = session->domain;
                 if (clone->domain) ++clone->domain->references;
@@ -1142,6 +1155,40 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
             result = 0;
             break;
         }
+    } else if (service == Service::application_functions && !tipc && command == 27 &&
+               args + 6 <= end && m[args] <= UINT16_MAX && !cache_prefix_.empty()) {
+        // EnsureCacheStorage. Each index owns its own filesystem and journal.
+        const auto index = static_cast<uint16_t>(m[args]);
+        try {
+            if (const auto it = caches_.find(index); it != caches_.end()) result = it->second->ensure();
+            else {
+                auto cache = std::make_unique<SaveTransaction>(cache_prefix_ + std::to_wstring(index));
+                result = cache->ensure();
+                if (!result) caches_.emplace(index, std::move(cache));
+            }
+            output_data = cache_result.data();
+            output_size = sizeof(cache_result);
+        } catch (const std::bad_alloc &) { result = no_sessions; }
+    } else if (service == Service::file_system && !tipc && command == 62 && initialized) {
+        result = open_object(Service::cache_reader);
+    } else if (service == Service::cache_reader && !tipc && command == 0 && output_buffer) {
+        // SaveDataInfo records. The reader cursor is the next possible index.
+        constexpr size_t stride = 0x60;
+        if (!memory.writable(memory.context, buffer_address, buffer_size)) result = 0xcc01;
+        else {
+            for (const auto &[index, cache] : caches_) {
+                if (index < save_file->mode || output >= buffer_size / stride) continue;
+                auto *record = reinterpret_cast<uint8_t *>(buffer_address + output * stride);
+                std::memset(record, 0, stride);
+                record[8] = 1;
+                record[9] = 5;
+                std::memcpy(record + 0x38, &index, sizeof(index));
+                save_file->mode = uint32_t(index) + 1;
+                ++output;
+            }
+            output_size = sizeof(output);
+            result = 0;
+        }
     } else if (service == Service::file_system && !tipc && (command == 51 || command == 53) &&
                initialized && args + 11 <= end) {
         const auto space = m[args] & 0xff;
@@ -1149,7 +1196,20 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
         if (trace) std::fprintf(stderr, " [save space %u type %u]", space, type);
         const bool account = type == 1 && std::memcmp(local_user.data(), &m[args + 4], sizeof(local_user)) == 0;
         auto *save = account ? account_save_.get() : device_save_.get();
-        if (space == 1 && (account || type == 3) && save) {
+        if (space == 1 && type == 5 && command == 51) {
+            const auto cache = caches_.find(static_cast<uint16_t>(m[args + 10] >> 16));
+            result = 0x202;
+            if (cache != caches_.end()) {
+                try {
+                    result = cache->second->mount();
+                    if (!result) result = open_object(Service::cache_storage);
+                    if (!result) {
+                        auto &file = domain ? session->domain->files[child - 1] : find(moved)->file;
+                        file.transaction = cache->second.get();
+                    }
+                } catch (const std::bad_alloc &) { result = no_sessions; }
+            }
+        } else if (space == 1 && (account || type == 3) && save) {
             try {
                 result = save->mount();
                 if (!result) {
@@ -1488,6 +1548,11 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
         application_running_ = true; // NotifyRunning
         output_size = sizeof(uint8_t);
         output = application_running_;
+        result = 0;
+    } else if (service == Service::application_functions && !tipc && command == 123) {
+        // GetPreviousProgramIndex returns -1 for a direct launch from HOME.
+        output = UINT32_MAX;
+        output_size = sizeof(uint32_t);
         result = 0;
     } else if (service == Service::application_functions && !tipc && command == 130) {
         // SDK 21's SetupGpuErrorHandler obtains this event during applet startup.

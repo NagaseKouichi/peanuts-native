@@ -36,6 +36,18 @@ CONSOLE_FIELDS = (
 
 
 class Launcher:
+    WINDOWED = 'Windowed'
+    BORDERLESS = 'Borderless fullscreen'
+    SPATIAL_UPSCALER = 'FSR 1'
+    SGSR_UPSCALER = 'Snapdragon GSR 1 (SGSR)'
+    HEXAGON_UPSCALER = 'Hexagon NPU (HVX, experimental)'
+    TEMPORAL_UPSCALER = 'FSR 3.1'
+    SGSR2_UPSCALER = 'SGSR 2 (experimental)'
+    UPSCALE_OFF = 'Off'
+    UPSCALE_QUALITY = 'Quality'
+    UPSCALE_BALANCED = 'Balanced'
+    UPSCALE_PERFORMANCE = 'Performance'
+
     def __init__(self, root, state_file, host, importer=None):
         self.root, self.state_file = root, state_file
         self.state = json.loads(state_file.read_text(encoding='utf-8')) if state_file.is_file() else {'games': []}
@@ -45,6 +57,12 @@ class Launcher:
         self.bridge = None
         self.bridge_generation = 0
         self.previous_pad = 0
+        self.fsr3_device = None
+        self.sgsr2_device = None
+        self.fsr3_modes = set()
+        self.sgsr2_modes = set()
+        self.resolution_modes = {}
+        self.fsr3_scene = True
         self.process = None
         self.reading = False
         self.inbox = queue.Queue()
@@ -55,6 +73,19 @@ class Launcher:
             self.console['importer'].set(str(importer.resolve()))
         self.language = tk.StringVar(value=LANGUAGES[0])
         self.mode = tk.StringVar(value='handheld')
+        self.display_mode = tk.StringVar(value=self.WINDOWED)
+        self.lsfg_dll = tk.StringVar(value=self.state.get('lsfg_dll', ''))
+        self.frame_generation = tk.StringVar(value='Off')
+        self.lsfg_mult = tk.StringVar(value='2x')
+        self.lsfg_flow = tk.StringVar(value='Auto')
+        self.lsfg_target = tk.StringVar(value='Auto')
+        self.lsfg_dynamic = tk.BooleanVar(value=True)
+        self.show_fps = tk.BooleanVar(value=False)
+        self.dynamic_resolution = tk.BooleanVar(value=True)
+        self.resolution = tk.StringVar(value='1080p')
+        self.upscaler = tk.StringVar(value=self.UPSCALE_OFF)
+        self.upscale_quality = tk.StringVar(value=self.UPSCALE_QUALITY)
+        self.upscale_sharpening = tk.BooleanVar(value=True)
         self.version = tk.StringVar(value='0')
         self.realtime = tk.BooleanVar(value=False)
         self.realtime_versions = set()
@@ -124,12 +155,58 @@ class Launcher:
         self.tabs.pack(fill='both', expand=True)
         game = ttk.Frame(self.tabs, padding=13)
         preferences = ttk.Frame(self.tabs, padding=13)
-        output = ttk.Frame(self.tabs, padding=13)
+        display = ttk.Frame(self.tabs, padding=13)
+        self.activity_tab = output = ttk.Frame(self.tabs, padding=13)
         self.tabs.add(game, text='Game')
         self.tabs.add(preferences, text='Settings')
+        self.tabs.add(display, text='Display')
+        fg = ttk.Frame(self.tabs, padding=13)
+        self.tabs.add(fg, text='Frame generation')
+        fg.columnconfigure(1, weight=1)
+        self.choice(fg, 0, 'Frame generation', self.frame_generation, ('Off', 'LSFG', 'Hexagon HVX (experimental)'))
+        self.path_row(fg, 1, 'Lossless.dll', self.lsfg_dll, 'file', filetypes=(('Lossless Scaling', '*.dll'),))
+        self.choice(fg, 2, 'Maximum multiplier', self.lsfg_mult, ('2x', '3x', '4x'))
+        flow_box = self.choice(fg, 3, 'LSFG flow resolution', self.lsfg_flow, ('Auto', '25%', '50%', '75%', '100%'))
+        self.choice(fg, 4, 'Output target (FPS)', self.lsfg_target, ('Auto', '60', '90', '120'))
+        ttk.Checkbutton(fg, text='Dynamic frame generation', variable=self.lsfg_dynamic).grid(
+            row=5, column=0, columnspan=3, sticky='w', pady=5)
+        hint = tk.StringVar()
+        def update_generation(*_):
+            hvx = self.frame_generation.get() == 'Hexagon HVX (experimental)'
+            flow_box.configure(state='disabled' if hvx else 'readonly')
+            hint.set('HVX uses 256 x 144 flow and adds one frame of delay. No DLL required. '
+                     'Choose a GPU upscaler or turn off upscaling.' if hvx else
+                     'Auto targets the display refresh rate. Generated frames can increase input latency.')
+        self.frame_generation.trace_add('write', update_generation)
+        update_generation()
+        ttk.Label(fg, textvariable=hint, wraplength=420).grid(row=6, column=0, columnspan=3, sticky='w')
         self.tabs.add(output, text='Activity')
         game.columnconfigure(1, weight=1)
         preferences.columnconfigure(1, weight=1)
+        display.columnconfigure(1, weight=1)
+        self.choice(display, 0, 'Window mode', self.display_mode, (self.WINDOWED, self.BORDERLESS))
+        ttk.Checkbutton(display, text='Show FPS', variable=self.show_fps).grid(
+            row=1, column=0, columnspan=3, sticky='w', pady=5)
+        self.dynamic_box = ttk.Checkbutton(display, text='Dynamic resolution', variable=self.dynamic_resolution)
+        self.dynamic_box.grid(row=2, column=0, columnspan=3, sticky='w', pady=5)
+        self.resolution_box = self.choice(display, 3, 'Render resolution', self.resolution, ())
+        self.fixed_row = display.grid_slaves(row=3)
+        self.upscaler_box = self.choice(display, 4, 'Upscaler', self.upscaler,
+                                       (self.UPSCALE_OFF, self.SPATIAL_UPSCALER, self.SGSR_UPSCALER))
+        self.upscale_quality_box = self.choice(display, 5, 'Upscaling preset', self.upscale_quality,
+                                               (self.UPSCALE_QUALITY, self.UPSCALE_BALANCED, self.UPSCALE_PERFORMANCE))
+        self.upscale_resolution_row = display.grid_slaves(row=5)
+        self.upscale_sharpening_box = ttk.Checkbutton(display, text='Sharpen upscaled image',
+                                                      variable=self.upscale_sharpening)
+        self.upscale_sharpening_box.grid(row=6, column=0, columnspan=3, sticky='w', pady=5)
+        self.native_hint = ttk.Label(display, text='Temporal upscaling requires a lower scene resolution. Select 720p or enable dynamic resolution.',
+                                     wraplength=430)
+        self.native_hint.grid(row=7, column=0, columnspan=3, sticky='w', pady=5)
+        self.dynamic_resolution.trace_add('write', self.update_upscalers)
+        self.resolution.trace_add('write', self.update_upscalers)
+        self.upscaler.trace_add('write', self.update_upscale_controls)
+        self.version.trace_add('write', self.update_upscalers)
+        self.mode.trace_add('write', self.update_upscalers)
         self.version_box = self.choice(game, 0, 'Version', self.version, ('0',))
         self.choice(game, 1, 'Language', self.language, LANGUAGES)
         self.choice(game, 2, 'Console mode', self.mode, ('handheld', 'docked'))
@@ -260,10 +337,33 @@ class Launcher:
             var.set(game.get(key, ''))
         self.version_box.configure(values=tuple(str(v) for v in game.get('versions', [0])))
         self.realtime_versions = library.realtime_versions(game.get('id'))
+        self.fsr3_modes = library.fsr3_display_modes(game.get('id'), scene=self.fsr3_scene)
+        self.sgsr2_modes = library.sgsr2_display_modes(game.get('id'))
+        self.resolution_modes = library.resolution_modes(game.get('id'))
         self.realtime.set(bool(game.get('realtime')))
         self.version.set(str(game.get('version', 0)))
         self.language.set(game.get('language') or LANGUAGES[0])
         self.mode.set(game.get('mode', 'handheld'))
+        self.display_mode.set(self.BORDERLESS if game.get('display_mode') == 'borderless' else self.WINDOWED)
+        self.show_fps.set(game.get('show_fps') is True)
+        # Older docked profiles used native output unless temporal scaling was selected.
+        native = any('native' in choices.values() for choices in self.resolution_modes.values())
+        self.dynamic_resolution.set(game.get('dynamic_resolution', not native or game.get('upscaler') in ('fsr3', 'sgsr2')))
+        self.resolution.set(game.get('resolution', '720p' if self.dynamic_resolution.get() else '1080p'))
+        self.upscaler.set({'fsr1': self.SPATIAL_UPSCALER, 'fsr3': self.TEMPORAL_UPSCALER,
+                            'sgsr2': self.SGSR2_UPSCALER, 'sgsr': self.SGSR_UPSCALER, 'hexagon': self.HEXAGON_UPSCALER}.get(game.get('upscaler'), self.UPSCALE_OFF))
+        self.upscale_quality.set({'performance': self.UPSCALE_PERFORMANCE, 'balanced': self.UPSCALE_BALANCED}
+                                 .get(game.get('upscale_quality') if game.get('upscaler') in ('fsr3', 'sgsr2') else None,
+                                      self.UPSCALE_QUALITY))
+        self.frame_generation.set(game.get('frame_generation', 'Off'))
+        self.lsfg_mult.set(str(game.get('lsfg_mult', 2)) + 'x')
+        flow = game.get('lsfg_flow', 0)
+        self.lsfg_flow.set(f'{flow}%' if flow else 'Auto')
+        self.lsfg_target.set(str(game.get('lsfg_target') or 'Auto'))
+        self.lsfg_dynamic.set(game.get('lsfg_dynamic', True))
+        self.upscale_sharpening.set(library.upscale_sharpening(game))
+        self.update_upscalers()
+        self.update_upscale_controls()
         if game and self.process is None:
             work = Path(game['work']) if game.get('work') else library.default_work(Path(game['source']), game['id'])
             ready = work / 'windows-build.json'
@@ -276,16 +376,73 @@ class Launcher:
         else:
             self.realtime_box.pack_forget()
 
+    def update_upscalers(self, *_):
+        key = (f'v{self.version.get()}', self.mode.get())
+        choices = self.resolution_modes.get(key, {})
+        self.dynamic_box.grid() if choices else self.dynamic_box.grid_remove()
+        fixed = choices and not self.dynamic_resolution.get()
+        self.resolution_box.configure(values=tuple(choices))
+        if choices and self.resolution.get() not in choices:
+            self.resolution.set(next(iter(choices)))
+        for widget in self.fixed_row:
+            widget.grid() if fixed else widget.grid_remove()
+        native = fixed and choices.get(self.resolution.get()) == 'native'
+        candidate = key in self.fsr3_modes and not native
+        if native and key in self.fsr3_modes and self.fsr3_device:
+            self.native_hint.grid()
+        else:
+            self.native_hint.grid_remove()
+        values = [self.UPSCALE_OFF, self.SPATIAL_UPSCALER, self.SGSR_UPSCALER]
+        if library.hexagon_available(self.host.get()):
+            values.append(self.HEXAGON_UPSCALER)
+        elif self.upscaler.get() == self.HEXAGON_UPSCALER:
+            self.upscaler.set(self.UPSCALE_OFF)
+        if candidate and self.fsr3_device:
+            values.append(self.TEMPORAL_UPSCALER)
+        elif self.upscaler.get() == self.TEMPORAL_UPSCALER and (not candidate or self.fsr3_device is False):
+            self.upscaler.set(self.UPSCALE_OFF if native else self.SPATIAL_UPSCALER)
+        sg_candidate = key in self.sgsr2_modes and not native
+        if sg_candidate and self.sgsr2_device:
+            values.append(self.SGSR2_UPSCALER)
+        elif self.upscaler.get() == self.SGSR2_UPSCALER and (not sg_candidate or self.sgsr2_device is False):
+            self.upscaler.set(self.UPSCALE_OFF if native else self.SPATIAL_UPSCALER)
+        self.upscaler_box.configure(values=values)
+        self.update_upscale_controls()
+
+    def update_upscale_controls(self, *_):
+        mode = self.upscaler.get()
+        for widget in self.upscale_resolution_row:
+            if mode in (self.TEMPORAL_UPSCALER, self.SGSR2_UPSCALER) and (self.dynamic_resolution.get() or
+                    (f'v{self.version.get()}', self.mode.get()) not in self.resolution_modes):
+                widget.grid()
+            else:
+                widget.grid_remove()
+        self.upscale_sharpening_box.state(['disabled' if mode == self.UPSCALE_OFF else '!disabled'])
+
     def capture(self):
         if self.index is None:
             return
         game = self.games[self.index]
+        if self.resolution_modes:
+            game.update(dynamic_resolution=self.dynamic_resolution.get(), resolution=self.resolution.get())
         game.update({key: var.get().strip() for key, var in self.fields.items()})
         game.update(version=int(self.version.get()), mode=self.mode.get(), realtime=self.realtime.get(),
+                    display_mode='borderless' if self.display_mode.get() == self.BORDERLESS else 'windowed',
+                    show_fps=self.show_fps.get(),
+                    upscaler={self.SPATIAL_UPSCALER: 'fsr1', self.TEMPORAL_UPSCALER: 'fsr3',
+                              self.SGSR2_UPSCALER: 'sgsr2', self.SGSR_UPSCALER: 'sgsr', self.HEXAGON_UPSCALER: 'hexagon'}.get(self.upscaler.get(), 'off'),
+                    upscale_quality=self.upscale_quality.get().lower(),
+                    frame_generation=self.frame_generation.get(),
+                    lsfg_mult=int(self.lsfg_mult.get().rstrip('x')),
+                    lsfg_flow=int(self.lsfg_flow.get().rstrip('%').replace('Auto', '0')),
+                    lsfg_target=int(self.lsfg_target.get().replace('Auto', '0')),
+                    lsfg_dynamic=self.lsfg_dynamic.get(),
+                    upscale_sharpening=self.upscale_sharpening.get(),
                     language='' if self.language.get() == LANGUAGES[0] else self.language.get())
 
     def persist(self):
         self.capture()
+        self.state['lsfg_dll'] = self.lsfg_dll.get().strip()
         self.state['host'] = self.host.get().strip()
         self.state['console'] = self.console_settings()
         library.save_json(self.state_file, self.state)
@@ -304,7 +461,7 @@ class Launcher:
         if self.index is None or self.process is not None or self.reading:
             return
         self.capture()
-        game = dict(self.games[self.index])
+        game = dict(self.games[self.index], lsfg_dll=self.lsfg_dll.get().strip())
         work = Path(game['work']) if game['work'] else library.default_work(Path(game['source']), game['id'])
         host = Path(self.host.get()).resolve()
         try:
@@ -321,7 +478,7 @@ class Launcher:
             return
         self.buttons()
         self.status.set(f'{"Preparing" if command == "prepare" else "Checking game data and shaders for"} {game["name"]}…')
-        self.tabs.select(2)
+        self.tabs.select(self.activity_tab)
 
         def read(process):
             try:
@@ -341,9 +498,17 @@ class Launcher:
             self.bridge.terminate()
         self.bridge_generation += 1
         self.previous_pad = 0
+        self.fsr3_device = None
+        self.sgsr2_device = None
+        self.update_upscalers()
         host = Path(self.host.get()).resolve()
         if not host.is_file():
             return
+
+        def probe(generation):
+            self.inbox.put(('fsr3', generation, library.temporal_capabilities(host)))
+
+        threading.Thread(target=probe, args=(self.bridge_generation,), daemon=True).start()
         try:
             self.bridge = subprocess.Popen([str(host), '--launcher-input', str(os.getpid())], stdout=subprocess.PIPE,
                                            stderr=subprocess.DEVNULL, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -413,11 +578,24 @@ class Launcher:
         self.write_log(message + '\n')
 
     def events(self):
-        while True:
+        # A frame trace can produce thousands of lines per second. Scroll
+        # once per batch and let Tk handle input even while the queue grows.
+        lines = []
+        delay = 1
+        for _ in range(512):
             try:
                 kind, *data = self.inbox.get_nowait()
             except queue.Empty:
+                delay = 25
                 break
+            if kind == 'log':
+                lines.append(data[0])
+                if data[0].strip() == 'Starting game':
+                    self.status.set('Playing game…')
+                continue
+            if lines:
+                self.write_log(''.join(lines))
+                lines.clear()
             if kind == 'add':
                 self.reading = False
                 self.add_game(*data)
@@ -425,12 +603,13 @@ class Launcher:
                 self.reading = False
                 self.fail(data[0])
                 self.buttons()
-            elif kind == 'log':
-                self.write_log(data[0])
-                if data[0].strip() == 'Starting game':
-                    self.status.set('Playing game…')
             elif kind == 'pad' and data[0] == self.bridge_generation:
                 self.navigate(data[1])
+            elif kind == 'fsr3' and data[0] == self.bridge_generation:
+                self.fsr3_device, self.fsr3_scene, self.sgsr2_device = data[1]
+                title = self.games[self.index].get('id') if self.index is not None else None
+                self.fsr3_modes = library.fsr3_display_modes(title, scene=self.fsr3_scene)
+                self.update_upscalers()
             elif kind == 'done':
                 self.process = None
                 command, code = data
@@ -439,7 +618,9 @@ class Launcher:
                 self.buttons()
                 if code == 0 and command == 'prepare':
                     self.play.focus_set()
-        self.root.after(25, self.events)
+        if lines:
+            self.write_log(''.join(lines))
+        self.root.after(delay, self.events)
 
     def close(self):
         if self.process is not None or self.reading:

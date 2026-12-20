@@ -6,6 +6,7 @@
 #include <bcrypt.h>
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -148,6 +149,9 @@ public:
                     throw std::runtime_error("Invalid shader binding metadata entry");
                 shader.vertex_inputs = entry.vin_mask;
                 shader.vertex_types = entry.vin_types;
+                if (header.ssbo_align && (header.ssbo_align & (header.ssbo_align - 1)))
+                    throw std::runtime_error("Invalid shader storage alignment");
+                shader.ssbo_align = header.ssbo_align;
                 shader.alpha_test = (entry.flags & DMSH_VK_F_ALPHA_TEST) != 0;
                 shader.bindings.resize(entry.bind_count);
                 shader.constants.resize(entry.c1_len);
@@ -191,8 +195,30 @@ void GuestShaders::load_manifest()
         if (line.empty() || line.front() == '#') continue;
         std::istringstream tokens(line);
         std::string name, stage, source_hash, dxil_hash;
-        if (tokens >> name >> stage >> source_hash >> dxil_hash)
-            entries.insert_or_assign(std::move(name), ManifestEntry{std::move(stage), std::move(dxil_hash)});
+        if (tokens >> name >> stage >> source_hash >> dxil_hash) {
+            std::string usage;
+            tokens >> usage;
+            unsigned row = 0;
+            constexpr std::string_view prefix = "projection-row=";
+            if (usage.starts_with(prefix)) {
+                const auto end = usage.data() + usage.size();
+                const auto result = std::from_chars(usage.data() + prefix.size(), end, row);
+                if (result.ec != std::errc{} || result.ptr != end || row < 3 || row > 4092) row = 0;
+            }
+            unsigned small = 0;
+            constexpr std::string_view page = "cb-page=";
+            if (usage.starts_with(page)) {
+                const auto end = usage.data() + usage.size();
+                const auto result = std::from_chars(usage.data() + page.size(), end, small);
+                if (result.ec != std::errc{} || result.ptr != end || small > UINT16_MAX) small = 0;
+            }
+            std::string extra;
+            if (row) tokens >> extra;
+            const bool pair = stage == "vs-unit" && (usage == "cb-pair=1,2" || extra == "cb-pair=1,2");
+            entries.insert_or_assign(std::move(name), ManifestEntry{std::move(stage), std::move(dxil_hash),
+                usage == "dimensions-only", row, small, pair, usage.starts_with("gather=")
+                    ? std::make_unique<std::string>(usage.substr(7)) : nullptr});
+        }
     }
     if (manifest.bad()) throw std::runtime_error("Cannot read dxil.tsv");
     root_ = root;
@@ -258,7 +284,10 @@ const GuestDxil &GuestShaders::load_key(const std::string &key)
     GuestDxil result{};
     result.key = key;
     result.point_coord = base->second.stage == "ps-point";
-    result.stage = result.point_coord ? "ps" : base->second.stage;
+    result.unit_point_size = base->second.stage == "vs-unit";
+    result.stage = result.point_coord ? "ps" : result.unit_point_size ? "vs" : base->second.stage;
+    result.dimensions_only = result.stage == "vs" && base->second.dimensions_only;
+    if (result.stage == "vs") result.projection_row = base->second.projection_row;
     read_dxil(filename, base->second, result.code);
     const auto read_variant = [&](std::string_view suffix, std::string_view stage, std::vector<std::byte> &code) {
         const auto name = key + std::string(suffix);
@@ -273,6 +302,13 @@ const GuestDxil &GuestShaders::load_key(const std::string &key)
         read_variant(".lower-left.point.dxil", "vs", result.point_lower_left_code);
         read_variant(".point-geometry.dxil", "gs", result.point_geometry);
     } else if (result.stage == "ps" && !result.point_coord) {
+        const auto gather = manifest_.find(key + ".gather.dxil");
+        if (gather != manifest_.end() && gather->second.gather) {
+            result.gather_extents = nvn_d3d12::parse_gather_extents(*gather->second.gather);
+            if (!result.gather_extents.empty()) read_variant(".gather.dxil", "ps", result.gather_code);
+        }
+        if (const auto *tiles = _wgetenv(L"DM_D3D12_FEEDBACK_TILES"); tiles && std::wstring_view(tiles) == L"1")
+            read_variant(".tiles.dxil", "ps", result.feedback_tiles);
         read_variant(".readonly.dxil", "ps", result.read_only_storage);
         if (!result.read_only_storage.empty())
             read_variant(".readonly.alpha.dxil", "ps", result.read_only_storage_alpha);
@@ -282,5 +318,12 @@ const GuestDxil &GuestShaders::load_key(const std::string &key)
             binding_table_ = std::make_unique<ShaderBindingTable>(metadata);
     }
     if (binding_table_) binding_table_->load(std::stoull(key, nullptr, 16), result);
+    // The on-disk ABI reserves bytes for shared spills. Annotate only the
+    // private Windows copy of a guest CBV after validating its DXIL.
+    for (auto &b : result.bindings) {
+        if (b.kind == DMSH_VK_KIND_CBUF)
+            b.bytes = !b.set && b.count == 1 && b.binding &&
+                (b.binding == base->second.small_constant || (base->second.small_pair && b.binding <= 2)) ? 256 : 0;
+    }
     return shaders_.try_emplace(key, std::move(result)).first->second;
 }
