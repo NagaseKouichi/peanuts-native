@@ -2977,6 +2977,9 @@ private:
     std::multimap<uint64_t, Buffer> available_shader_storage_;
     static constexpr uint64_t storage_page_size = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
     static constexpr size_t max_idle_storage = 256;
+    // Retain up to 32 MiB on demand. Bursts above 256 mapped pages
+    // otherwise recreate and map the excess every frame on UMA.
+    static constexpr size_t max_idle_mapped_storage = 512;
     const bool pool_storage_ = [] {
         const auto *value = std::getenv("DM_D3D12_POOL_STORAGE");
         return value && std::string_view(value) == "1";
@@ -10966,7 +10969,7 @@ void Replay::Device::publish_segment(int64_t completed, uint64_t frame)
         const auto size = storage.storage_bytes();
         storage.guest = {};
         if (storage.mapped_upload) {
-            if (try_mapped_storage_ && mapped_storage_.size() < max_idle_storage)
+            if (try_mapped_storage_ && mapped_storage_.size() < max_idle_mapped_storage)
                 mapped_storage_.push_back({std::move(storage.gpu), storage.mapped_upload});
         } else if (pool_storage_ && size <= storage_page_size) {
             if (small_storage_.size() < max_idle_storage)

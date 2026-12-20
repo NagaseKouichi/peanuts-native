@@ -184,7 +184,8 @@ The replay on Vulkan, D3D12 and OpenGL, with historical Metal notes. Each entry:
 - **Symptom** — Small CPU snapshots require a GPU copy followed by a state transition before shader access.
 - **Cause** — The ordinary upload heap cannot bind as a UAV, so replay copies each range into a default heap.
 - **Fix** — With pooled storage and `DM_D3D12_MAPPED_STORAGE=1`, check UMA support and try a write-combined custom L0 buffer. Copy the CPU bytes at the aligned view's prefix and keep the original GPU readback for shader writes. Reuse the mapped page only after its segment fence. Keep GPU-produced ranges, larger snapshots and unsupported devices on the copy path. Disable further attempts if allocation or mapping fails.
-- **Check** — Run the Windows pipeline history test with its pooled and mapped variants. Check partial copies, modified storage, and reuse across segments.
+- **Pool sizing** — Retain up to 512 mapped 64 KiB pages on demand (32 MiB). With only 256 slots, larger steady workloads repeatedly created and mapped the excess pages after each segment. The ordinary copy pool still retains at most 256 pages.
+- **Check** — Run the Windows pipeline history test with its pooled and mapped variants. Check partial copies, modified storage, and reuse across segments. For a steady workload above 256 mapped pages, check that new storage allocations fall after warmup while the upload count stays unchanged.
 - **Found on** — [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
 
 ### Windows orders consecutive reads of raw storage buffers

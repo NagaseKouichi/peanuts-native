@@ -98,6 +98,21 @@ Game-specific findings. The general host changes they led to are listed under [F
 
 ## Windows ARM64
 
+**Mapped storage near the sword, verified on 1.4.3.** On Snapdragon 8cx
+Gen 3 with the system Adreno driver 30.0.3611.3300, load a copy of the
+first playable save after the cave at fixed docked 1080p with LSFG 2x.
+Alternate the original and expanded [mapped storage pool](../../../peanuts-docs/reference/rendering.md#windows-stages-small-storage-uploads-on-unified-memory)
+in 120-frame windows (ABBA BAAB BAAB ABBA) over frames 2641–4560.
+At 317.2 uploads per frame in both modes, new storage allocations fell
+from 59.85 to 0.32 per frame and upload time from 5.049 to 0.289 ms.
+Game FPS rose from 29.31 to 39.89. All eight pairs improved.
+
+The integrated build completed 4560 presents without a crash. Over the
+same 1920-frame interval it averaged 38.92 game FPS, zero new storage
+allocations and 0.273 ms of upload time per frame. Game time advanced
+49.3256 seconds in 49.3286 wall seconds. These rates exclude generated
+frames.
+
 **Exit near the sword, resolved on Windows.** Loading the first playable
 save after the cave sequence on 1.4.3 reproduced exit 42. The draw had
 input mask 271, depth testing enabled, filled polygons and cull mode 3.
