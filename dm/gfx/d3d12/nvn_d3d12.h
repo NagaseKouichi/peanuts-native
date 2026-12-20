@@ -63,6 +63,9 @@ struct GuestAccess {
     GraphicsShader (*history_shader)(std::string_view key, std::string_view stage) = nullptr;
     // Called around a native pipeline build, including on prewarm threads.
     void (*pipeline_creation)(bool active) noexcept = nullptr;
+    // All guest commands in this queue submission have been recorded.
+    // GPU access and guest writeback may still be pending.
+    void (*queue_recorded)() = nullptr;
 };
 
 // Synchronous replay of one bounded, linear NVN command stream. During this

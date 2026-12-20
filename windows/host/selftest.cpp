@@ -2419,6 +2419,25 @@ void test_nvn_replay()
             size_t index = 0;
             replay.submit_batch(batch, false, 0, index);
             if (!timestamp.counter) throw std::runtime_error("NVN samples-passed report missed a visible draw");
+            if (std::getenv("DM_D3D12_TEST_DISPATCH_RUN")) {
+                constexpr uintptr_t queue = 0x407;
+                const auto samples = timestamp.counter;
+                std::array<std::span<const std::byte>, 605> warm;
+                warm.fill(bytes);
+                replay.submit_batch(warm, false, queue, index);
+                std::array<uint32_t, 4> values{};
+                auto dispatch = guest_dispatch;
+                dispatch.storage_payload.addr = reinterpret_cast<uint64_t>(values.data());
+                std::vector<std::span<const std::byte>> work{clear};
+                work.insert(work.end(), 56, bytes);
+                work.insert(work.end(), 7, std::as_bytes(std::span(&dispatch, 1)));
+                work.push_back(bytes);
+                work.push_back(read);
+                replay.submit_batch(work, false, queue, index);
+                replay.forget_queue(queue);
+                if (timestamp.counter != 57 * samples || values != std::array<uint32_t, 4>{42, 42, 42, 42})
+                    throw std::runtime_error("NVN dispatch split lost samples or storage writes");
+            }
             const std::array empty{clear, read};
             replay.submit_batch(empty, false, 0, index);
             if (timestamp.counter) throw std::runtime_error("NVN counter reset retained an earlier draw");

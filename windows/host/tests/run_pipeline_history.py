@@ -36,6 +36,8 @@ def run():
             env.pop('DM_D3D12_ASYNC_GAME', None)
             if coverage:
                 env.update(DM_D3D12_TEST_FEEDBACK_PREDICATE='1', DM_D3D12_GROUP_FEEDBACK='1',
+                           DM_D3D12_TEST_DISPATCH_RUN='1', DM_D3D12_EARLY_SUBMIT='adaptive6',
+                           DM_D3D12_PREFIX_PROGRESS='1', DM_D3D12_SUBMIT_DRAWS='600 10 20 200 340 440 550',
                            DM_D3D12_PREDICATE_FEEDBACK='1', DM_HORIZON_TIMING='1', DM_D3D12_HITCH_TIMING='1')
             if predict:
                 env.update(DM_D3D12_PREDICT_GRAPHICS='1', DM_HORIZON_TIMING='1', DM_D3D12_HITCH_TIMING='1')
@@ -101,6 +103,8 @@ def run():
             raise RuntimeError('Expected three future states including the new color and depth pass')
         first, state = check('learn')
         log, _ = check('feedback-coverage', coverage=True)
+        if 'dispatch split at draw 56' not in log:
+            raise RuntimeError('Missing mid-compute submission')
         if 'NVN masked depth visibility and color preservation passed' not in log:
             raise RuntimeError('Missing masked depth visibility checks')
         if ('NVN feedback predicate visible, occluded and clear checks passed' not in log or

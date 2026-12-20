@@ -504,6 +504,36 @@ constexpr unsigned space_second_submit(unsigned previous, unsigned first, unsign
     return first + (previous - first) / 2;
 }
 
+// After an early final split, leave room for two useful batches before
+// the scheduled endpoint. Avoid a tiny list after either recent split.
+constexpr unsigned recovery_split(unsigned submitted, unsigned previous, unsigned last)
+{
+    const auto start = std::max(submitted, previous);
+    if (start >= last || last - start < 240) return 0;
+    return std::max(submitted + 64, previous + 32);
+}
+
+static_assert(recovery_split(200, 320, 640) == 352);
+static_assert(recovery_split(400, 320, 640) == 464);
+static_assert(recovery_split(401, 320, 640) == 0);
+static_assert(recovery_split(100, 420, 640) == 0);
+static_assert(recovery_split(640, 320, 640) == 0);
+
+constexpr unsigned recovery_end(unsigned first, unsigned last)
+{
+    // Late in a long pass, recording the next batch of compute work
+    // can outlast the first recovery list. Submit a shorter batch if
+    // there is still room for at least 96 draws before the old endpoint.
+    if (first >= 560 && first < last && last - first >= 144) return first + 48;
+    return last;
+}
+
+static_assert(recovery_end(559, 896) == 896);
+static_assert(recovery_end(560, 703) == 703);
+static_assert(recovery_end(560, 704) == 608);
+static_assert(recovery_end(604, 896) == 652);
+static_assert(recovery_end(897, 896) == 896);
+
 constexpr bool upload_burst(unsigned limit, unsigned submitted, unsigned uploads)
 {
     return limit == 2 && submitted == 2 && uploads >= 16;
@@ -2696,22 +2726,79 @@ private:
     // Start with a small prefix, then leave more encoding work in the
     // tail once the GPU has enough draws to overlap recording.
     static constexpr std::array dense_submit_draws{64u, 192u, 300u, 448u, 520u, 780u};
-    // A storage copy can need a separate list after the last scheduled prefix.
-    static constexpr size_t max_prefixes = dense_submit_draws.size() + 1;
+    // Reserve the storage copy boundary even if the GPU exhausts the
+    // scheduled prefixes early and we split the remaining work twice.
+    static constexpr size_t normal_prefixes = dense_submit_draws.size() + 1;
+    static constexpr size_t max_prefixes = normal_prefixes + 2;
+    unsigned recovery_draw_ = 0, recovery_splits_ = 0;
     std::array<ComPtr<ID3D12GraphicsCommandList>, max_prefixes> spare_lists_;
     ComPtr<ID3D12Fence> fence_;
     // Observe queue progress without advancing the guest completion fence.
     ComPtr<ID3D12Fence> prefix_fence_;
     uint64_t prefix_mark_ = 0;
     unsigned last_prefix_draw_ = 0, advanced_prefixes_ = 0;
+    unsigned dispatch_draw_ = 0, dispatch_run_ = 0;
+    bool dispatch_submitted_ = false;
+    bool dispatch_prefix_due()
+    {
+        // Draw thresholds stall during long compute runs. Feed the GPU
+        // once from the middle of a dense segment, leaving a final split.
+        if (dispatch_submitted_ || !prefix_fence_ || prefix_limit_ != dense_submit_draws.size() ||
+            prefixes_submitted_ < 2 || prefixes_submitted_ + 1 >= prefix_limit_ ||
+            prefix_draws_ - last_prefix_draw_ < 32)
+            return false;
+        if (dispatch_draw_ != prefix_draws_) {
+            dispatch_draw_ = prefix_draws_;
+            dispatch_run_ = 0;
+        }
+        // Ordinary sample queries can resume on the next draw. Keep
+        // feedback queries, predication and physical bindings intact.
+        if (++dispatch_run_ != 13 || physical_map_.gpu || predicated_ ||
+            (query_open_ && feedback_query_group_ && feedback_query_group_ == feedback_group_ &&
+             samples_.end == feedback_query_))
+            return false;
+        dispatch_submitted_ = true;
+        return true;
+    }
     bool prefix_consumed()
     {
         // Poll at most once per 16 draws. Avoid short lists when the GPU
-        // catches up immediately, and keep the normal submission limit.
+        // catches up immediately.
         if (!prefix_fence_ || !prefixes_submitted_ || prefix_draws_ % 16 ||
             prefix_draws_ - last_prefix_draw_ < 48 || prefix_fence_->GetCompletedValue() != prefix_mark_)
             return false;
         ++advanced_prefixes_;
+        return true;
+    }
+    bool draw_prefix_due()
+    {
+        // Closing the list ends the active query and forces full copies
+        // for the next feedback reader. Keep short groups together, but
+        // bound the delay when many draws share the same attachments.
+        if (feedback_query_group_ && feedback_query_group_ == feedback_group_ &&
+            query_open_ && samples_.end == feedback_query_ && prefix_draws_ - feedback_query_draw_ < 24)
+            return false;
+        if (prefixes_submitted_ < prefix_limit_) {
+            if (prefix_draws_ >= prefix_thresholds_[prefixes_submitted_]) return true;
+            // A large upload in the first half of a long opening list
+            // can leave the queue idle. Keep cheap visibility draws together.
+            if (!prefixes_submitted_ && prefix_draws_ == 64 && prefix_fence_ &&
+                prefix_thresholds_[0] == 128 && prefix_thresholds_[1] >= 256 &&
+                timing_.upload - segment_upload_start_ >= (1u << 20))
+                return true;
+            if (!prefix_consumed()) return false;
+            // A burst of cheap draws can spend the last progress signal
+            // hundreds of draws before the planned split. Cover the gap
+            // with one intermediate list and the original final split.
+            if (prefixes_submitted_ + 1 == dense_submit_draws.size()) {
+                const auto previous = prefix_thresholds_[prefix_thresholds_.size() - 2];
+                recovery_draw_ = recovery_split(prefix_draws_, previous, prefix_thresholds_.back());
+            }
+            return true;
+        }
+        if (!recovery_draw_ || prefix_draws_ < recovery_draw_) return false;
+        ++recovery_splits_;
+        recovery_draw_ = recovery_splits_ == 1 ? recovery_end(prefix_draws_, prefix_thresholds_.back()) : 0;
         return true;
     }
     ComPtr<IDXGISwapChain3> swap_;
@@ -2926,6 +3013,7 @@ private:
         return value && std::string_view(value) == "1";
     }();
     unsigned uploads_at_prefix_ = 0;
+    uint64_t segment_upload_start_ = 0;
     unsigned prefix_limit_ = 0, prefixes_submitted_ = 0, prefix_draws_ = 0;
     decltype(ReplayState::segment_draws) segment_draws_{};
     decltype(ReplayState::average_draws) average_draws_{};
@@ -3435,6 +3523,8 @@ private:
     const bool test_feedback_ = std::getenv("DM_D3D12_TEST_FEEDBACK_PREDICATE") != nullptr;
     uint64_t feedback_group_ = 1;
     size_t feedback_query_ = 0;
+    uint64_t feedback_query_group_ = 0;
+    unsigned feedback_query_draw_ = 0;
     bool feedback_resolved_ = false;
     Buffer feedback_predicate_;
     static constexpr UINT tile_count = 16;
@@ -3448,11 +3538,12 @@ private:
         uint64_t indices;
         int count;
         uint64_t group;
-        bool consumed = false;
+        bool consumed = false, hidden = false;
     };
+    std::vector<std::pair<uint64_t, size_t>> tile_queries_;
     static constexpr size_t max_tile_writers = 64;
-    // Switching pipelines for small meshes cost more than their flag
-    // updates in moving-camera tests. This affects cost, never coverage.
+    // Unconsumed small meshes rarely pay for a pipeline switch. A hidden
+    // group can also save the per-tile copies, even for small meshes.
     static constexpr int min_tile_writer_indices = 32 * 1024;
     std::vector<TileWriter> tile_writers_, previous_tile_writers_;
     bool tile_support_ = false;
@@ -4009,7 +4100,7 @@ D3D12_GPU_VIRTUAL_ADDRESS Replay::Device::input_buffer(uint64_t address, uint64_
     constexpr size_t capacity = 64u << 20;
     D3D12_GPU_VIRTUAL_ADDRESS gpu = 0;
     bool reused = false;
-    if (watch_inputs_ && guest_access_.linear_unchanged && size >= 65536 && size <= capacity) {
+    if (watch_inputs_ && guest_access_.linear_unchanged && size >= (16u << 10) && size <= capacity) {
         auto [it, fresh] = watched_inputs_.try_emplace(key);
         auto &input = it->second;
         const auto aligned = (size + 15) & ~uint64_t(15);
@@ -4560,7 +4651,7 @@ void Replay::Device::copy(const p_copy_b2b &command)
         // outputs. Uniform snapshots can then combine it with adjacent CPU
         // bytes, and the final fence publishes the exact destination range.
         if (split_storage_copy_ && storage && !counter && !event && !physical_map_.gpu &&
-            !predicated_ && prefixes_submitted_ < spare_lists_.size() &&
+            !predicated_ && prefixes_submitted_ < normal_prefixes + recovery_splits_ &&
             command.size <= storage_page_size && !((command.src | command.dst | command.size) & 3) &&
             std::ranges::none_of(shader_storage_, [&](const auto &entry) {
                 return overlaps(entry.first, entry.second.guest.size(), command.dst);
@@ -4576,6 +4667,7 @@ void Replay::Device::copy(const p_copy_b2b &command)
                     invalidate_uploads(command.dst, command.size);
                     // The same-list path produced incorrect lighting even with
                     // a UAV barrier. Order the consumer on the direct queue.
+                    recovery_draw_ = 0;
                     submit_prefix();
                     if (tracing_frame()) std::fprintf(stderr, "[nvn] Submitted GPU storage copy\n");
                     return;
@@ -6636,7 +6728,8 @@ std::span<const uint32_t> Replay::Device::project_positions(
     const ReplayState &state, const GraphicsShader &vertex)
 {
     const unsigned stride = cmd.itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? 2 : 4;
-    if (!input_page_.resource || range.size > (4u << 20) || cmd.ibuf % stride || cmd.count % 3 ||
+    if (!input_page_.resource || range.size < (64u << 10) || range.size > (4u << 20) ||
+        cmd.ibuf % stride || cmd.count % 3 ||
         state.region.viewport.n != 1 || !guest_access_.linear_unchanged) return {};
     const auto &vp = state.region.viewport.v[0];
     if (vp[0] != 0 || vp[1] != 0 || vp[2] < 1 || vp[3] < 1 || vp[2] > 4096 || vp[3] > 4096 ||
@@ -6737,7 +6830,7 @@ void Replay::Device::prepare_projection()
 uint64_t Replay::Device::compact_positions(const p_draw_idx &cmd, const NVNbufferRange &range,
                                            D3D12_VERTEX_BUFFER_VIEW &view)
 {
-    if (!input_page_.resource || range.size > (4u << 20) || cmd.ibuf % 4) return 0;
+    if (!input_page_.resource || range.size < (64u << 10) || range.size > (4u << 20) || cmd.ibuf % 4) return 0;
     const uint64_t bytes = uint64_t(cmd.count) * 4;
     const auto index_gpu = input_buffer(cmd.ibuf, bytes);
     const auto base = input_page_.resource->GetGPUVirtualAddress();
@@ -7382,6 +7475,13 @@ bool Replay::Device::bind_guest_resources(const GuestBindings &layout,
         state.region.viewport.n == 1 && state.region.viewport.v[0][2] == sgsr_width_ &&
         state.region.viewport.v[0][3] == sgsr_height_;
     std::map<ColorTarget *, ID3D12Resource *> sampled_feedback;
+    // Multiple bindings can read the same mip chain with different SRVs.
+    // Limit reuse to ordinary textures within this draw or dispatch.
+    struct LayerCopy {
+        ID3D12Resource *source, *copy;
+        uint64_t serial;
+        unsigned slice, base, levels, plane;
+    } last_layer{};
     std::vector<ID3D12Resource *> draw_storage;
     std::vector<NVNbufferRange> storage_writes;
     const auto sample_attachment = [&](ColorTarget &source, bool feedback) {
@@ -7925,28 +8025,35 @@ bool Replay::Device::bind_guest_resources(const GuestBindings &layout,
                 if (slices > 1) {
                     // A Texture2D shader expects a non-array SRV. Copy the
                     // selected layer so its view keeps the original mip count.
-                    auto shape = image->GetDesc();
-                    shape.Width = std::max<uint64_t>(1, shape.Width >> base_level);
-                    shape.Height = std::max(1u, shape.Height >> base_level);
-                    shape.DepthOrArraySize = 1;
-                    shape.MipLevels = static_cast<UINT16>(levels);
-                    shape.Flags = D3D12_RESOURCE_FLAG_NONE;
-                    auto *layer = prepare_sampled_slice(shape);
-                    const auto before = sampled_attachment && sampled_attachment->gpu.Get() == image
-                        ? sampled_attachment->state : D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
-                    transition(image, before, D3D12_RESOURCE_STATE_COPY_SOURCE);
-                    for (unsigned mip = 0; mip < levels; ++mip) {
-                        D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
-                        src.pResource = image;
-                        src.SubresourceIndex = (plane * slices + first_slice) * object.d.levels + base_level + mip;
-                        dst.pResource = layer;
-                        dst.SubresourceIndex = plane * levels + mip;
-                        list_->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+                    if (ordinary_texture && last_layer.source == ordinary_texture &&
+                        last_layer.serial == object.serial && last_layer.slice == first_slice &&
+                        last_layer.base == base_level && last_layer.levels == levels && last_layer.plane == plane) {
+                        image = last_layer.copy;
+                    } else {
+                        auto shape = image->GetDesc();
+                        shape.Width = std::max<uint64_t>(1, shape.Width >> base_level);
+                        shape.Height = std::max(1u, shape.Height >> base_level);
+                        shape.DepthOrArraySize = 1;
+                        shape.MipLevels = static_cast<UINT16>(levels);
+                        shape.Flags = D3D12_RESOURCE_FLAG_NONE;
+                        auto *layer = prepare_sampled_slice(shape);
+                        const auto before = sampled_attachment && sampled_attachment->gpu.Get() == image
+                            ? sampled_attachment->state : D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
+                        transition(image, before, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                        for (unsigned mip = 0; mip < levels; ++mip) {
+                            D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
+                            src.pResource = image;
+                            src.SubresourceIndex = (plane * slices + first_slice) * object.d.levels + base_level + mip;
+                            dst.pResource = layer;
+                            dst.SubresourceIndex = plane * levels + mip;
+                            list_->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+                        }
+                        transition(image, D3D12_RESOURCE_STATE_COPY_SOURCE, before);
+                        transition(layer, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+                        last_layer = {ordinary_texture, layer, object.serial, first_slice, base_level, levels, plane};
+                        image = layer;
+                        if (timing_.profile_gpu) ++timing_.sampled_slice_copies;
                     }
-                    transition(image, D3D12_RESOURCE_STATE_COPY_SOURCE, before);
-                    transition(layer, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
-                    image = layer;
-                    if (timing_.profile_gpu) ++timing_.sampled_slice_copies;
                     desc.Texture2D.MostDetailedMip = 0;
                     remember = nullptr;
                 }
@@ -8094,6 +8201,8 @@ bool Replay::Device::bind_guest_resources(const GuestBindings &layout,
             if (large >= (test_feedback_ ? 1u : 3u)) {
                 end_occlusion();
                 feedback_query_ = samples_.end;
+                feedback_query_group_ = feedback_group_;
+                feedback_query_draw_ = prefix_draws_;
                 if (writes_tiles && std::ranges::all_of(sampled_feedback, [](const auto &entry) {
                         return entry.first->width(0) == 1920 && entry.first->height(0) == 1080;
                     })) tile_group_ = feedback_group_;
@@ -8156,6 +8265,11 @@ void Replay::Device::dispatch_guest(const p_dispatch &command, GuestProgram &pro
         throw std::runtime_error("Unsupported NVN dispatch dimensions or indirect arguments");
     if (!command.x || !command.y || !command.z) return;
 
+    if (dispatch_prefix_due()) {
+        if (timing_.trace_hitches && presented_frames_ % 120 == 0)
+            std::printf("[timing] dispatch split at draw %u\n", prefix_draws_);
+        submit_prefix();
+    }
     const auto &shader = program.compute;
     auto &bindings = program.compute_bindings;
     if (!program.compute_pipeline) {
@@ -9085,7 +9199,7 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
         const unsigned slot = std::countr_zero(streams);
         const auto attr = std::bit_cast<va_st>(key.attributes[0]);
         const bool wide = cmd.itype == NVN_INDEX_TYPE_UNSIGNED_INT && cmd.count >= 65536;
-        // Keep both inputs in the write-watched range (at least 64 KiB).
+        // Preserve the 64 KiB mesh minimum independently of raw upload reuse.
         const bool short_list = project && cmd.itype == NVN_INDEX_TYPE_UNSIGNED_SHORT && cmd.count >= 32768;
         if (cmd.prim == NVN_DRAW_PRIMITIVE_TRIANGLES && (wide || short_list) &&
             cmd.count <= 262144 && !cmd.base_vertex && !key.strip_cut &&
@@ -9114,9 +9228,10 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
     const auto &compiled = pipeline->second;
     const auto writer = compiled.unmarked && indexed && tile_writers_.size() < max_tile_writers
         ? read_draw<p_draw_idx>(payload) : p_draw_idx{};
-    const bool track_writer = writer.count >= min_tile_writer_indices;
+    const bool track_writer = writer.count > 0;
     const bool unmarked = track_writer && std::ranges::any_of(previous_tile_writers_, [&](const auto &old) {
-        return old.indices == writer.ibuf && old.count == writer.count && !old.consumed;
+        return old.indices == writer.ibuf && old.count == writer.count &&
+               (old.hidden || (!old.consumed && old.count >= min_tile_writer_indices));
     });
     if (unmarked) list_->SetPipelineState(compiled.unmarked.Get());
     else if (!compiled.gather) list_->SetPipelineState(compiled.normal.Get());
@@ -9423,6 +9538,8 @@ bool Replay::Device::copy_predicated_snapshot(ColorTarget &target, ID3D12Resourc
         // before the last writer. In that case take the full copy.
         if (!query_open_ || samples_.end != feedback_query_) return false;
         end_occlusion();
+        if (!tile_writers_.empty() && tile_writers_.back().group == feedback_group_)
+            tile_queries_.emplace_back(feedback_group_, feedback_query_);
         if (tile_group_ == feedback_group_) {
             transition(feedback_tiles_, D3D12_RESOURCE_STATE_PREDICATION);
         } else {
@@ -10162,8 +10279,7 @@ void Replay::Device::replay(std::span<const std::byte> records, ReplayState &sta
                     // A single long pass can span multiple submission
                     // thresholds. Split before encoding the next draw so
                     // its complete binding state goes on the new list.
-                    if (prefix_limit_ > 3 && prefixes_submitted_ < prefix_limit_ && !physical_map_.gpu &&
-                        (prefix_draws_ >= prefix_thresholds_[prefixes_submitted_] || prefix_consumed())) {
+                    if (prefix_limit_ > 3 && !physical_map_.gpu && draw_prefix_due()) {
                         submit_prefix();
                         repeat.bindings = nullptr;
                     }
@@ -10682,8 +10798,14 @@ void Replay::Device::begin_segment()
     }
     timing_.pass_draws = 0;
     prefixes_submitted_ = 0;
+    recovery_draw_ = recovery_splits_ = 0;
+    dispatch_draw_ = dispatch_run_ = 0;
+    dispatch_submitted_ = false;
+    feedback_query_group_ = 0;
+    tile_queries_.clear();
     prefix_draws_ = 0;
     last_prefix_draw_ = 0;
+    segment_upload_start_ = timing_.upload;
     segment_started_ = timing_.now();
     ++timing_.submits;
     begin();
@@ -10852,6 +10974,9 @@ void Replay::Device::finish_segment(uintptr_t defer_queue)
     timing_.encode += encoded - segment_started_;
     const bool defer = async_game_ && swap_ && defer_queue && buffers_.empty() && descriptors_.empty() &&
                        !samples_.end && pending_events_.empty();
+    // Intermediate readbacks also end segments. Only the final one can
+    // release callers waiting for replay to finish reading the commands.
+    if (defer_queue && guest_access_.queue_recorded) guest_access_.queue_recorded();
     execute(true, false, defer);
     const auto completed = timing_.now();
     timing_.submit_wait += completed - encoded;
@@ -10994,6 +11119,13 @@ void Replay::Device::publish_segment(int64_t completed, uint64_t frame)
             std::memcpy(target.rgba.data() + row * row_bytes, src + row * layout.RowPitch, row_bytes);
         D3D12_RANGE no_write{};
         target.readback->Unmap(0, &no_write);
+    }
+    // Use completed queries only to choose next frame's shader. Copies
+    // still depend on the current query or fall back to a full refresh.
+    for (auto [group, slot] : tile_queries_) {
+        if (static_cast<const uint64_t *>(occlusion_pages_[slot / 64].mapped)[slot % 64]) continue;
+        for (auto &writer : tile_writers_)
+            if (writer.group == group) writer.hidden = true;
     }
     for (auto slot : visibility_samples_) {
         const auto count = static_cast<const uint64_t *>(occlusion_pages_[slot / 64].mapped)[slot % 64];
@@ -11576,6 +11708,7 @@ PresentInfo Replay::Device::present(uint64_t serial, unsigned interval, bool low
     const auto graphics_end = timing_.now();
     // Keep software pacing for guest intervals that the display cannot supply.
     pace_present(dxgi_pacing ? 0 : interval);
+    lsfg_.guest_interval = interval;
     const auto present_start = timing_.now();
     if (worker && defer) {
         dispatch_present(repeat);

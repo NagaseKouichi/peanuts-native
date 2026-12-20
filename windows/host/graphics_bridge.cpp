@@ -19,6 +19,7 @@ extern "C" {
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -495,27 +496,58 @@ std::unique_ptr<nvn_d3d12::Replay> renderer;
 
 // While submit_batch holds graphics_lock, the current submission sees a
 // stable descriptor table. Capture next-frame registrations by value and
-// publish them before releasing graphics_lock. Finalization and replacement
-// still take graphics_lock, so they cannot retire resources in flight.
+// publish them before releasing graphics_lock. A finalized texture can
+// leave its serial here after recording. Only the submitter retires its
+// D3D12 resources, under graphics_lock and after draining pending work.
 struct SubmissionUpdates {
     struct Target { uint64_t serial; uint32_t width, height; };
     std::vector<Target> targets;
     std::vector<std::pair<uintptr_t, TextureDescriptor>> descriptors;
     std::mutex mutex;
     std::atomic<bool> accepting{false};
+    std::condition_variable recorded;
+    bool commands_done = false;
+    std::array<uint64_t, 64> retirements{};
+    size_t retired = 0;
 
-    void publish()
+    void finish_recording()
+    {
+        {
+            const std::lock_guard lock(mutex);
+            commands_done = true;
+        }
+        recorded.notify_all();
+    }
+
+    bool retire(uint64_t serial)
+    {
+        std::unique_lock lock(mutex);
+        recorded.wait(lock, [this] { return commands_done || !accepting; });
+        if (!accepting || retired == retirements.size()) return false;
+        retirements[retired++] = serial;
+        return true;
+    }
+
+    void publish(nvn_d3d12::Replay &replay)
     {
         {
             const std::lock_guard lock(mutex);
             accepting = false;
+            commands_done = false;
         }
+        // Empty submissions can close without recording any commands.
+        recorded.notify_all();
         // Only the submitter accesses the vectors while closed. As with
         // lazy targets, allocation failures surface as submission errors.
         for (const auto &target : targets)
-            renderer->add_color_target(target.serial, target.width, target.height);
+            replay.add_color_target(target.serial, target.width, target.height);
         for (const auto &[address, descriptor] : descriptors)
             texture_descriptors[address] = descriptor;
+        // A texture initialized and finalized during the same submit
+        // must be removed after its lazy target has been registered.
+        for (size_t i = 0; i < retired; ++i)
+            replay.remove_color_target(retirements[i]);
+        retired = 0;
         targets.clear();
         descriptors.clear();
     }
@@ -668,7 +700,8 @@ void initialize_graphics(void *, uint64_t size) noexcept
                 const auto &shader = shader_cache.load_key(std::string(key));
                 if (shader.stage != stage) throw std::runtime_error("Unexpected pipeline history shader stage");
                 return translated_shader(shader, false);
-            }, [](bool active) noexcept { display_layer.window.pipeline_creation(active); }});
+            }, [](bool active) noexcept { display_layer.window.pipeline_creation(active); },
+            [] { if (submission_updates.accepting) submission_updates.finish_recording(); }});
         std::printf("[nvn] Windows D3D12 device ready for guest graphics (%llu-byte guest pool)\n",
                     static_cast<unsigned long long>(size));
         std::fflush(stdout);
@@ -1328,6 +1361,11 @@ NVNboolean texture_initialize(NVNtexture *texture, const NVNtextureBuilder *buil
 void texture_finalize(NVNtexture *texture)
 {
     auto &state = *reinterpret_cast<tex_t *>(texture);
+    if (submission_updates.accepting && state.magic == MAGIC('T', 'E', 'X', 0) &&
+        submission_updates.retire(state.serial)) {
+        state = {};
+        return;
+    }
     const GraphicsGuard lock(__func__);
     if (renderer && state.magic == MAGIC('T', 'E', 'X', 0)) renderer->remove_color_target(state.serial);
     state = {};
@@ -2983,7 +3021,7 @@ void queue_submit(NVNqueue *queue, int count, const NVNcommandHandle *handles)
         if (overlap) submission_updates.accepting = true;
         renderer->submit_batch(batch, state.origin_ll != 0, reinterpret_cast<uintptr_t>(queue), list_index,
                                get_depth(state.dev) == NVN_DEPTH_MODE_NEAR_IS_MINUS_W);
-        if (overlap) submission_updates.publish();
+        if (overlap) submission_updates.publish(*renderer);
         if (count && state.submits++ == 0) {
             std::puts("[nvn] Submitted first guest NVN command list to D3D12");
             std::fflush(stdout);
@@ -3416,6 +3454,31 @@ extern "C" int nvn_host_signal_sync(void *sync)
 
 void test_windows_graphics_locks()
 {
+    {
+        SubmissionUpdates updates;
+        nvn_d3d12::Replay replay;
+        replay.add_color_target(1, 4, 4);
+        updates.accepting = true;
+        updates.targets.push_back({2, 4, 4});
+        updates.targets.push_back({3, 4, 4});
+        bool queued = false;
+        std::jthread caller([&] { queued = updates.retire(1); });
+        updates.finish_recording();
+        caller.join();
+        if (!queued || !updates.retire(2) || !replay.has_color_target(1))
+            throw std::runtime_error("NVN texture released before submission finished");
+        updates.publish(replay);
+        if (replay.has_color_target(1) || replay.has_color_target(2) || !replay.has_color_target(3) ||
+            updates.retire(3))
+            throw std::runtime_error("Incorrect NVN texture retirement order");
+        updates.accepting = true;
+        std::jthread empty([&] { queued = updates.retire(3); });
+        updates.publish(replay);
+        empty.join();
+        if (queued || !replay.has_color_target(3))
+            throw std::runtime_error("Empty NVN submission accepted a retirement");
+        std::puts("NVN texture retirement after recording passed");
+    }
     constexpr unsigned workers = 4, rounds = 128;
     alignas(8) std::array<std::array<uint8_t, 64>, workers> memory{};
     unsigned submissions = 0;

@@ -98,6 +98,606 @@ Game-specific findings. The general host changes they led to are listed under [F
 
 ## Windows ARM64
 
+**Recovery from a display stall near the sword, measured on 1.4.3.**
+The docked scene rendered at 1920×1080. The 120 Hz desktop window
+and LSFG 2x output measured 1463×914 in both the 512-page baseline
+and the recovery tests. During a feedback experiment, the source
+stayed at 30 FPS from at least present 2640 through 3960, then returned
+to 42 FPS in the same view. The measured interval included the wait
+for two refreshes per output.
+
+In 16 windows of 120 frames starting at present 2641, force two
+refreshes for the first 30 frames, observe the next 80 and reset
+to one for the last ten. Alternate policies with ABBA BAAB BAAB ABBA
+and repeat in reverse. The original path spent 520 and 584 of 640
+observed source frames per run at interval two. Requiring spare time
+before [waiting another refresh](../../../peanuts-docs/reference/frame-rate.md#lsfg-on-d3d12)
+reduced these counts to four and two. The second run used the guest
+interval guard and logged one requested 60 Hz tick throughout.
+Source FPS during recovery went from 31.39 to 38.29 and from 30.68
+to 39.70. These rates measure recovery after an induced delay only.
+The two Present calls together took a median below 0.2 ms even
+while the display paced the source at 30 FPS.
+
+With the display and hidden-writer changes together, the timed build
+completed 4560 presents. Frames 2641–4560 averaged 41.27 game FPS
+and 82.54 output FPS. Mean P95 across 120-frame windows was 25.579 ms.
+Game time advanced 46.5206 seconds in 46.5219 wall seconds. Independent
+launches vary, so the recovery tests above isolate the pacing effect.
+
+After moving query history cleanup to segment start, rebuild and turn
+off extra timing. Frames 2641–6480 averaged 40.77 game FPS and 81.02
+output FPS, counting 3790 intermediate frames for 3840 real ones.
+Dynamic LSFG generated 115 and 75 frames in the first two windows,
+then 120 in each of the other 30. The slowest 120-frame average was
+38.09 game FPS. Both runs submitted non-silent audio and finished
+without a crash. These are submission rates, not scanout measurements.
+
+**Early submissions near the sword, measured on 1.4.3.** On the same
+route and settings as the mapped storage test below, 202 of 1920 frames
+had at least 1700 draws. In 79 of those frames the sixth submission came
+at draw 432. Across the 300 shortest and 300 longest measured intervals
+above the 24 ms hitch threshold, GPU gaps averaged 0.87 and 5.06 ms.
+Compare zero through three additional submissions in 20-frame windows
+over 2641–6480. Mean host intervals were 24.678, 24.479, 24.447 and
+24.455 ms. Keep [two additional submissions](../../../peanuts-docs/reference/rendering.md#cpu-recording-serializes-with-gpu-replay-on-windows)
+when the GPU runs ahead.
+
+In a separate run alternate the original and revised paths in 20-frame
+windows, reversing the order to balance the comparison. Exclude the first
+interval of each window. Over 96 pairs the mean interval between returns
+from the last LSFG present per game frame fell from 25.041 to 24.762 ms
+(paired standard error 0.034 ms), P95 from 28.235 to 27.225 ms and P99
+from 29.477 to 28.204 ms. Among pairs with at least 1700 draws on both
+sides, all 90 improved. These intervals exclude intermediate generated
+frames.
+
+With hitch timing the integrated build completed 4560 presents with
+non-silent audio. Frames 2641–4560 averaged 38.78 game FPS, with
+49.5101 wall and 49.5003 game seconds. The mean of the 120-frame
+P95 intervals fell from 31.896 ms in the earlier 512-page run to
+28.234 ms. Average FPS did not improve across these independent runs.
+
+**Feedback near the sword, open on 1.4.3.** After the submission change,
+sample every seventh frame over 2641–4560. Each of 275 samples had 28
+feedback intervals. Full-resolution groups starting with
+`fcd1a8d9b3189c36` and `87a1c260dcb0a94e` accounted for 0.875 and
+0.618 ms per sampled frame respectively. The six RGBA8 snapshots for
+`16421f996aa14fab`, `5733c5bf03d78005` and `bead5adb8a9b7f3d`
+accounted for another 1.153 ms. The intervals include transitions and
+predication. They do not establish which pixels changed between reads.
+
+**Feedback query lifetime near the sword, verified on 1.4.3.** Compare
+one old snapshot with its current full-resolution source every seventh
+frame, rotating the selected copy. At the second three-target refresh
+for `fcd1a8d9b3189c36`, all 51 sampled images matched after 18 draws.
+The preceding refresh had differences in all 51 comparisons. Keep the
+[GPU visibility check](../../../peanuts-docs/reference/rendering.md#occluded-draws-still-copy-full-windows-feedback-textures)
+for the current frame.
+
+An initial test exited before the first measured interval with Horizon
+Break 0xcc01. The same binary completed 6480 presents on retry. Over
+2641–6480, alternating 20-frame windows and excluding each first
+interval, keeping the query open increased feedback resolves from
+1.567 to 2 per frame. The mean interval between final LSFG returns
+fell from 24.445 to 24.358 ms (paired standard error 0.061 ms). With
+the order reversed the counts were 1.612 and 2, the means 25.152 and
+24.952 ms (standard error 0.048 ms) and P95 28.066 and 27.632 ms.
+
+The integrated build completed 4560 presents without a crash. With
+hitch timing, frames 2641–4560 averaged 38.43 game FPS. The mean
+120-frame P95 was 31.569 ms. Game time advanced 49.9601 seconds in
+49.9675 wall seconds with non-silent audio. This separate launch did
+not show a sustained FPS gain over the 512-page build. The paired
+tests above isolate the scheduling effect.
+
+**GPU queue timing near the sword, measured on 1.4.3.** Timestamp
+game segments and both LSFG lists on the same direct queue. Of 1919
+intervals from frame 2641 with a following game timestamp, 155 had
+timestamps inconsistent with queue order. Exclude those intervals.
+On the remaining 1764, median time from game end to LSFG start was
+0.786 ms, including the presentation blit. LSFG's first and second
+lists took 1.488 and 0.122 ms, with 0.010 ms between them. Median
+time from the second list to the next game start was 1.890 ms.
+These are independent medians.
+
+The 177 frames with at least 1700 draws averaged 3.051 ms between
+game lists, compared with 1.387 ms across all retained frames.
+In 37 heavy samples, CPU recording between draws 608 and 624 took
+a median 1.621 ms. In a second run with 201 heavy frames, dispatches
+cost a median 0.792 ms across the same range, including 0.425 ms in
+resource binding. The probe counted commands taking at least 15 µs.
+
+Across 275 separate samples, program `7771bf658a7b0b3f` dispatched
+44 times per frame. Storage preparation, binding and dispatch took
+0.767 ms together in the 27 heavy samples and 0.717 ms in the other
+248. The work occurs later in the heavy frames. This accounts for a
+shift in submission timing, not an increase of 44 dispatches.
+
+**First submission near the sword, measured on 1.4.3.** With 20-frame
+windows over frames 2641–6480, alternate the first split among draws
+128, 64, 96 and 192. Excluding first intervals, mean times between
+final presents were 25.064, 24.872, 24.909 and 25.195 ms. Among
+frames with at least 1700 draws, splitting at 192 saved 0.414 ms in
+paired comparisons. Delaying the first split to 192 for frames with
+under 512 KiB uploaded by draw 64 proved inconsistent. Over two runs
+that delay affected all 388 heavy candidate frames. Their paired
+means improved by 0.121 ms in one order and worsened by 0.188 ms in
+the other.
+
+Keep the original first split for light initial uploads. At 512 KiB or
+more, compare first splits at 128, 64, 80 and 96. Mean intervals were
+24.478, 24.360, 24.350 and 24.441 ms. A repeat at 80 saved 0.064 ms
+but raised P95 by 0.366 ms. At 64 the first split advanced in 1487
+of 1920 candidate frames. Mean intervals fell from 24.765 to 24.613 ms
+with 77 of 96 pairs improving. P95 rose from 28.259 to 28.287 ms.
+In reverse order the paired reduction was 0.098 ms (72 pairs improved)
+but P95 rose from 26.711 to 26.797 ms.
+
+**Late compute work near the sword, measured on 1.4.3.** If the first
+recovery submission reaches draw 560 with at least 144 draws remaining
+before the planned endpoint, compare waiting for that endpoint with
+submitting after another 48, 96 or 144 draws. In 20-frame windows
+over 2641–6480, among frames with at least 1700 draws, paired reductions
+were 0.278, 0.099 and 0.131 ms respectively.
+
+Alternate policies only when eligible, using ABBA BAAB BAAB ABBA
+on individual occurrences, then reverse the order. Shortening the
+second batch to 48 draws moved the average split from 896 to 665
+and 672. In 239 pairs, the mean interval between final presents fell
+from 24.964 to 24.738 ms (standard error 0.062 ms) and P95 rose from
+26.140 to 26.152 ms. In 224 reverse pairs the mean fell from 25.052
+to 24.856 ms (standard error 0.065 ms) and P95 from 26.272 to
+26.156 ms. Including the next frame, mean savings were 0.273 and
+0.237 ms. Only about one in eight frames qualified.
+
+Enabling both scheduling changes with the 512 KiB cutoff in 96
+pairs of 20-frame windows reduced the mean from 24.261 to 24.118 ms
+and P99 from 27.713 to 27.644 ms. P95 was 26.789 ms in both modes.
+
+**Selected upload threshold near the sword, verified on 1.4.3.**
+In two earlier traces, advancing the first split correlated with
+longer intervals at 512–768 KiB and shorter intervals at 1 MiB or
+more. Test the 1 MiB cutoff independently, keeping the late compute
+change enabled throughout. One launch ended before gameplay with
+Horizon Break 0xcc01. The same binary completed 6480 presents on a
+fresh save copy. The reverse run also completed 6480 presents.
+
+Over frames 2641–6480, compare the original first split at 128 with
+submitting at draw 64 when the segment has uploaded at least 1 MiB.
+Alternate in balanced 20-frame windows and exclude the first interval
+in each. In the forward run 423 of 1920 enabled frames qualified.
+Among qualifying frames in each of 96 pairs, 94 pairs improved with
+a mean reduction of 0.882 ms (standard error 0.043 ms). Reversing
+the order, 424 frames qualified and 86 pairs improved by an average
+of 0.628 ms across all pairs (standard error 0.056 ms).
+Including all frames after exclusions, mean intervals fell from
+23.613 to 23.426 ms and from 24.578 to 24.432 ms. P95 fell from
+24.842 to 24.738 ms and from 27.520 to 27.420 ms. P99 rose from
+25.394 to 25.542 ms in the first run and fell from 28.500 to
+28.396 ms in the second.
+
+The full rebuild with both scheduling changes completed 6,480
+presents in 153.38 s without a crash. Over frames 2641–6480 it
+averaged 41.01 real and 82.02 displayed FPS. The slowest 120-frame
+window averaged 40.76 real FPS. The mean of the window P95s was
+25.771 ms. Game time advanced 93.634 s in 93.639 s of wall time.
+The log recorded button events and non-silent audio submissions.
+Manual input feel and audio latency remain unchecked.
+
+For the shorter comparison window (2641–4560), the baseline,
+previous rebuild and this rebuild measured 38.92, 41.27 and 41.01
+real FPS with mean window P95s of 31.896, 25.579 and 25.784 ms.
+The independent runs show no further gain over the previous rebuild.
+The estimates for each scheduling change come from the paired
+measurements above. One threshold pilot stopped during startup
+with Horizon Break 0xcc01. The same binary passed on retry.
+The cause remains unknown.
+
+**Queue timing after both changes near the sword, 1.4.3.** Repeat
+the timestamp probe over frames 2641–4560. Of 1919 intervals with
+a following timestamp, 1837 respected queue order. Gaps between
+game lists averaged 1.627 ms overall and 3.043 ms for the 174 heavy
+frames. The 392 frames starting with 64 draws averaged 2.497 ms
+between lists, including 1.571 ms after the third list. For 210 of
+these frames the third and fourth submissions came at draws 224
+and 304, with a mean gap of 1.978 ms. The upload threshold selects
+different workloads, so comparing these gaps with the 128-draw
+group does not measure the cost of changing the first submission.
+
+For frames starting at 64 instead of the planned 128, try submitting
+the fourth list after 32 more draws. Across 96 pairs of 20-frame
+windows over 2641–6480, excluding the first interval of each window,
+mean time between final presents rose from 23.596 to 23.625 ms.
+P95 rose from 24.909 to 24.985 ms and P99 from 25.440 to 25.694 ms.
+The selected frames alone saved a paired 0.071 ms (standard error
+0.054 ms) but their P99 rose from 24.555 to 25.069 ms. Keep the
+existing fourth submission policy.
+
+**Compute runs near the sword, 1.4.3.** After deferring texture
+retirement, a separate GPU trace retained 1816 of 1919 intervals
+with consistent timestamps. Gaps between game lists averaged
+1.596 ms and reached a mean of 3.177 ms in the 185 frames with
+at least 1700 draws. A run of 48 compute dispatches held the
+draw count steady. In short trials, submitting after 4, 8 or 12
+dispatches with at least 32 draws on the list gave means of
+24.016, 23.994 and 23.987 ms against 24.254 ms without the split.
+
+Test the 12-dispatch split in opposite orders on the same save,
+native Docked 1080p with LSFG 2×. Each run paired 96 windows of
+40 frames per setting across frames 2641–10320, excluding the
+first interval in each window. Time between final presents fell
+from 23.811 to 23.460 ms and from 24.396 to 24.066 ms. The paired
+standard errors were 0.034 and 0.052 ms. P99 fell from 26.310 to
+25.807 ms and from 27.666 to 27.306 ms. Eligible frames saved
+0.494 and 0.521 ms on average. The second run still had 10 intervals
+of at least 33.333 ms with the split against 13 without it.
+
+The full build completed 10320 presents in 242.70 s without a crash,
+with five scripted inputs and non-silent audio. Over 2641–4560 it
+averaged 42.02 real and 83.07 displayed FPS with a mean window P95
+of 25.339 ms. Over 2641–10320 the same measures were 41.88, 83.52
+and 25.505 ms. Game time advanced 183.349 s in 183.393 s wall time.
+The longest interval was 116.37 ms including 83.84 ms in address
+waits at frame 2646.
+
+Repeat with the same executable. It completed 10320 presents in
+237.26 s without a crash. Frames 2641–4560 averaged 42.03 real and
+83.06 displayed FPS with a mean window P95 of 25.706 ms. Over
+2641–10320 the measures were 42.28, 84.30 and 25.275 ms. Game
+time advanced 181.627 s in 181.664 s wall time. The longest
+interval was 101.01 ms at frame 2716, including 68.41 ms in
+address waits. Both runs captured nonblank 1920×1080 frames.
+The captures do not establish pixel equivalence. The scripted
+inputs and non-silent audio do not test feel or audio latency.
+
+Repeat GPU timing separately. Among 1780 consistent intervals the
+mean gap sum fell to 1.296 ms. The 183 frames with at least 1700
+draws averaged 4.227 ms of gaps. In the two paired trials this
+heavy subset saved 0.200 ± 0.172 ms and lost 0.005 ± 0.058 ms
+respectively (mean difference ± standard error). There is no clear
+improvement for that subset.
+
+Across the retained intervals, the mean 24.371 ms from one game
+start to the next included 19.122 ms inside game lists and 1.617 ms
+inside LSFG lists. Besides the 1.296 ms between game lists, 2.337 ms
+remained outside both spans, including the presentation blit.
+That remainder cannot all be counted as idle time. Even the measured
+game list time alone exceeded the 16.67 ms budget for 60 real FPS.
+
+**Registration during the transition near the sword, 1.4.3.** Align
+the runs by the late registration of compute program
+`c5e65d5570fee294`. It occurred at frames 2558, 2646 and 2711
+in three full runs, with intervals of 115.22, 116.37 and 117.79 ms.
+In the main thread trace, texture finalization queued repeatedly
+behind program registration. In a separate trace, 45 registrations
+starting from 110 ms before to 30 ms after the marker's call began
+spent 91.185 ms loading and checking shaders and 0.207 ms adding
+programs to the renderer. The marker identifies the transition.
+It does not identify a single expensive shader.
+
+Compare the sum of time above 30 ms per logged frame from 20 frames
+before through 35 after that registration. Two controls measured
+103.06 and 21.50 ms. Serializing registration before the graphics
+lock gave 100.26 and 71.42 ms between those controls. Allowing
+texture retirement during shader loading gave 145.52 and 91.39 ms.
+Neither consistently helped.
+
+With separate locking for the shader cache the excess fell to
+0.56–13.96 ms in three runs. The marker moved to 62.70–66.39 s
+from 56.63–57.11 s in the controls. Taking the graphics lock only
+when publishing the program gave 2.69 and 0 ms excess, but reached
+the marker at 62.38 and 57.99 s. Retain the original locking.
+Reading DXIL with CreateFileW and ReadFile while retaining the same
+size and digest checks gave 65.07 and 66.10 ms excess, within the
+control range. Keep the stream reader.
+
+**Slow frames near the sword, open on 1.4.3.** On the original
+mapped pool with both scheduling changes, time the 6960 intervals
+between final DXGI returns over frames 2641–9600. Eleven exceeded
+33.333 ms. The longest two were 78.90 and 74.93 ms. From dispatching
+the preceding presentation to starting the next recording, they
+spent 55.64 and 50.23 ms against a median of 0.64 ms. Recording took
+13.01 and 14.33 ms and submission including completion took 9.69
+and 10.05 ms.
+
+Repeat with timestamps at the NVN bridge and Horizon service timing.
+Four intervals exceeded 33.333 ms. At frames 5506 and 4131 the
+presenting guest thread spent 31.53 and 16.23 ms in WaitForAddress.
+The graphics lock took under 0.01 ms each time. Frame 6896 took
+54.01 ms with only 0.84 ms in WaitForAddress. Recording took 43.96
+ms, including 13.29 ms in bindings. There were no pipeline builds
+or texture uploads in that frame.
+
+In a third run, record presenting-thread waits lasting at least
+1 ms and other threads' waits lasting at least 8 ms. All 1684
+recorded address waits on the presenting thread with signal times
+had the main thread as producer. Median time to signal was 3.380 ms
+and median time from signal to return was 0.016 ms. For frames 3908,
+4567 and 3777, time to signal was 49.786, 40.726 and 35.924 ms,
+followed by 0.019, 0.010 and 0.009 ms to return. At frame 3908 a
+main-thread address wait occupied only the interval from 39.62 to
+49.54 ms of the 49.786 ms. The trace cannot distinguish shorter
+waits, execution and preemption in the preceding gap.
+
+All three runs completed 9600 presents without a crash and logged
+non-silent audio. Real FPS over 2641–9600 was 42.23, 40.15 and 39.37
+respectively with different probes. The last run advanced game time
+by 176.788 s over 176.807 s wall time. Use these traces to locate
+stalls, not to estimate the effect of a code change.
+
+**Main-thread waits near the sword, 1.4.3.** Repeat the 9600-present
+trace with a 0.25 ms threshold on the main thread. Clip each event
+to the interval between the presenting thread queuing its address
+wait and the main thread signalling it. At frame 5999 that interval
+was 33.18 ms. Main-thread address waits accounted for 17.78 ms and
+yield calls for 10.64 ms. At frame 6433 the corresponding times
+were 23.74, 6.02 and 13.16 ms. Neither interval overlapped a recorded
+graphics lock wait. All 1080 measured scheduler yields on the main
+thread after frame 2640 requested mode -1. They accounted for 42%
+of the three intervals above 10 ms but only 0.2% of the 1380
+intervals between 3 and 5 ms. Yield duration includes time the
+thread may have been off CPU.
+
+Over frames 2641–10320, alternate the existing main thread spare
+and pool settings in 96 pairs of 40-frame windows. Confirm the two
+and four eligible processors respectively at each window boundary.
+Excluding each first interval, mean time between final presents
+went from 24.330 to 24.317 ms (paired standard error 0.020 ms).
+P95 went from 27.338 to 27.343 ms. Zero and three intervals exceeded
+33.333 ms respectively. Keep the existing main thread affinity.
+
+Both progress and short polling were off in the dense launch.
+Extending an existing short poll to 500 µs never triggered, so
+discard that comparison. Explicitly enable the progress heuristic
+and 50 µs polls on the main thread alone. Use the same 96 pairs,
+then reverse the order. The main thread handed off to the scheduler
+about 88 times per frame originally and 1.35 times with polling.
+Mean intervals went from 23.877 to 23.830 ms, then from 24.273 to
+24.299 ms. Counts over 33.333 ms went from eight to one, then zero
+to four. In the second run main-thread cycles measured between the
+first address signals after consecutive presents rose from 6.562 to
+6.662 million per frame, excluding the first two frames per window.
+Keep the original policy over main-thread-only polling.
+
+Extending 50 µs polls to workers as well in a separate comparison
+changed mean time from 23.757 to 23.779 ms and P99 from 25.946 to
+26.213 ms. For positive sleep requests, 979 of the 985 main-thread
+sleeps recorded before submission in the 0.25 ms trace requested
+20 µs. Median observed time was 0.53 ms among those long sleeps.
+Try the existing bounded short sleep option in two separate runs.
+With the main thread alone, the number of requests up to 50 µs
+rose from 0.75 to 1.45 per frame and their combined duration fell
+from 457 to 439 µs. Mean frame time rose from 24.299 to 24.329 ms.
+With all threads the mean went from 23.639 to 23.611 ms (paired
+standard error 0.027 ms), with 48 of 96 pairs improving.
+
+**Texture finalization near the sword, 1.4.3.** In the main thread
+trace, all 728 graphics lock waits of at least 1 ms on that thread
+after frame 2640 were for texture finalization behind queue submission.
+Median wait to acquire the lock was 19.105 ms, followed by 0.012 ms
+inside the lock. All 728 preceded a gap above 3 ms between dispatching
+presentation and starting the next recording. Much of the lock wait
+overlapped the preceding frame.
+
+Alternate the original policy with queuing texture serials during
+submission. Over 96 pairs of 40-frame windows from 2641 to 10320,
+excluding each first interval, mean time fell from 24.492 to 24.020
+ms. In reverse order it fell from 24.256 to 23.699 ms. The first
+run included a 97.14 ms interval after retiring 32 textures.
+
+Keep [finalization behind CPU recording](../../../peanuts-docs/reference/nvn-objects.md#windows-texture-initialization-waits-for-queue-submission).
+With this guard the first run had no queued retirements. Mean time
+went from 23.659 to 23.666 ms (paired standard error 0.022 ms).
+With the order reversed, 853 candidate frames queued 16633
+retirements. Mean time fell from 24.541 to 23.981 ms (paired
+standard error 0.030 ms) and 94 pairs improved. P95 fell from
+28.447 to 25.785 ms and P99 from 29.510 to 26.733 ms. Two original
+and three candidate intervals exceeded 33.333 ms. Benefits depend
+on overlap, and isolated stalls remain.
+
+One pilot exited before the first policy switch with an unsupported
+DXIL binding of kind 6 in vertex program `31721b90fff926de`. The
+same binary completed on retry. Windows still lacks handling for
+this indirect storage buffer binding.
+
+Two full-build runs completed 10320 presents each without a crash.
+Both logged non-silent audio and five scripted inputs. The 1920×1080
+captures confirm the output dimensions only. Over 2641–4560 the two
+runs measured 41.28 and 41.38 real FPS, 81.64 and 82.75 displayed
+FPS and mean 120-frame window P95s of 25.814 and 25.481 ms. The
+preceding build measured 41.01 real FPS and 25.784 ms.
+
+Over 2641–10320 the same runs averaged 41.42 and 41.48 real FPS,
+82.60 and 82.97 displayed FPS, with mean window P95s of 25.666
+and 25.346 ms. Game time advanced 185.381 and 185.121 s over
+185.431 and 185.128 s wall time. The first run generated 77
+intermediate frames in the first 120-frame window and 120 in
+each subsequent window. The second generated 120 in every window.
+The longest guest intervals were 117.79 and 62.37 ms, including
+84.18 and 35.38 ms in address waits respectively.
+
+**Binding costs near the sword, 1.4.3.** Sample every eleventh
+frame from 2641 through 3840 (110 samples). Graphics binding took
+a median 3.631 ms per frame, including 1.292 ms for sampled views
+and 0.672 ms for non-root constant buffers. The 61 dispatches per
+frame took 0.415 ms for storage preparation and 0.656 ms for binding.
+Of that binding time, 326 UAV bindings took 0.532 ms, including
+0.232 ms to look up or create raw UAV descriptors. The corresponding
+descriptor cost was also 0.232 ms in the 12 heavy samples. Timings
+include nested counter reads. Neither graphics nor compute read a
+texture handle from a uniform block in these samples.
+
+Try retaining CPU UAV descriptors for the entire active range of a
+mapped page, checking the resource identity and byte count. Compare
+each policy with the original over 96 pairs of 20-frame windows
+from 2641 through 6480, discarding the first interval of each window.
+Searching the last 32 idle pages for a size match reused 144 of
+347 descriptors per frame. Mean time between final presents fell
+from 24.414 to 24.349 ms (paired standard error 0.050 ms), P95 from
+28.869 to 28.773 ms. Reordering retired pages by acquisition order
+instead reused 313 of 347. Mean time rose from 23.492 to 23.520 ms
+(paired standard error 0.057 ms) and P95 from 24.905 to 25.016 ms.
+
+Assign a fixed slot to each mapped page in allocation order instead.
+With slots on both sides, retaining full-range UAVs reused 322 of
+347 per frame and reduced mean time from 23.512 to 23.423 ms (paired
+standard error 0.035 ms). Compare slots with retention against the
+original pool and transient descriptors in two orders. In reverse
+order the mean fell from 24.334 to 24.264 ms and P95 from 28.185
+to 28.029 ms. In forward order the mean rose from 24.124 to 24.138
+ms and P95 fell from 26.483 to 26.448 ms. The forward run includes
+a candidate window averaging 6.061 ms slower than its control.
+Frame 3633 took 61.36 ms with all 347 eligible views reused and
+no new mapped page. The reason for the spike is unknown.
+
+With 96 pairs of 40-frame windows through 10320, the corresponding
+mean fell from 24.188 to 24.112 ms, P95 from 26.378 to 26.324 ms and
+P99 from 27.550 to 27.265 ms. Pooling the three comparisons against
+the original gives 7392 intervals per side. Mean time fell from
+24.209 to 24.156 ms, but intervals above 33.333 ms rose from seven
+to ten, including a 62.17 ms interval at frame 6603. The original
+path also exceeded 50 ms in separate tests. The evidence does not
+isolate a cause for those outliers. Keep the original pool given
+the small change in mean time and uncertain impact on slow frames.
+
+**Sampler tables near the sword, rejected on 1.4.3.** Compare
+copying every table with reusing ordered sequences of up to 16
+identical CPU descriptor handles on the same visible heap. Clear
+the 128-entry cache at segment and heap changes. Over 2641–6480
+the candidate reused 524 of 635 tables per frame. Sampler copies
+fell from 2378 to 518 descriptors and page changes from 1 to 0.174
+per frame. Over 96 pairs of 20-frame windows excluding the first
+interval, mean time between final presents went from 24.666 to
+24.672 ms (paired standard error 0.053 ms). P95 went from 28.268
+to 28.208 ms. Among the 94 pairs with heavy frames on both sides,
+heavy-frame P99 rose from 26.921 to 28.810 ms. Keep per-draw copies.
+
+**Presentation work near the sword, rejected on 1.4.3.** Alternate
+20-frame windows over frames 2641–6480 with the display recovery
+and hidden-writer changes. Reusing the scaled presentation list hit
+1917 of 1920 enabled frames. Over 96 pairs excluding first intervals,
+mean time between final presents fell 0.047 ms (standard error
+0.030 ms), but P95 rose from 27.398 to 27.441 ms. Batching LSFG
+resource transitions per dispatch saved 0.030 ms (standard error
+0.026 ms) with 47 pairs improving. Keep the existing paths.
+
+An isolated attempt to replay the entire interpolation command list
+failed shortly after present 2650. The matching ARM64 host dump
+contained `Present NVN target failed (0x887a0005)` and a return
+address at RVA `0x97448` in `Replay::Device::finish_present`.
+This reports device removal without identifying the GPU command
+responsible. Exclude this experiment from the renderer.
+
+Separately, compose the resized image into the LSFG input to avoid
+copying the back buffer. Mean time fell 0.064 ms, but in pairs with
+at least 1700 draws on both sides the change added 0.035 ms. Repeat
+with the four-way schedule reversed. In order of original, direct
+capture, clearing only the black bars, and both changes, mean times
+were 25.428, 25.340, 25.427 and 25.413 ms. Direct capture alone added
+0.150 ms on heavy frames. Keep the normal capture path, which also
+leaves a valid real frame in the back buffer if generation fails.
+
+**Hidden feedback writers near the sword, measured on 1.4.3.**
+In 81 samples there were 18 marked draws with 26,220 indices followed
+by ten with 152,331 indices. Skipping marks on the latter group by
+aggregate mesh size saved 0.058 ms (standard error 0.035 ms) but added
+0.027 ms on heavy frames. Keep the individual size test for groups
+without a reader.
+
+For groups with readers, use a completed zero-sample count to select
+the unmarked shader next frame. The current query still controls the
+copy. In 96 pairs of 20-frame windows, excluding the first interval,
+71 pairs improved but mean time fell only 0.008 ms during the 30 FPS
+stall described above. In reverse order, 73 improved and mean time
+fell from 24.168 to 24.018 ms. P95 rose from 25.580 to 25.606 ms.
+
+With the display fix, rotate through the three targets every 31 frames.
+All 64 tiled and 60 whole-image checks matched the corresponding
+1920×1080 source byte for byte. Exclude the readback and five adjacent
+intervals. The paired reduction was 0.121 ms (standard error 0.040 ms).
+P95 fell from 27.028 to 26.912 ms and P99 rose from 27.680 to 27.887 ms.
+
+**Two-target feedback near the sword, rejected on 1.4.3.** Lowering
+the minimum number of large targets for an occlusion interval from
+three to two started seven intervals per frame instead of three.
+In 96 pairs of 20-frame windows over presents 2641–6480, excluding
+the first interval, mean time between final presents rose from
+24.160 to 24.240 ms. In the 92 pairs with at least 1700 draws on
+both sides the paired increase was 0.606 ms (standard error 0.090).
+
+In a separate run every resolved two-target interval starting with
+`16421f996aa14fab` or `5733c5bf03d78005` had passing samples
+(1277 and 1922 intervals respectively). The 1922 resolved intervals
+starting with `fcd1a8d9b3189c36` all had zero. In 66 samples of
+the original path, the union of draw scissors with enabled color
+writes covered the full image for every repeated 1080p snapshot.
+Scissors alone cannot narrow these copies.
+
+**GPU work near the sword, open on 1.4.3.** With submission, layer
+and upload changes, sample every 67th frame after 2640 through 4560. Take draw
+timestamps and pipeline statistics in separate runs, 29 frames each.
+Per-draw timing prevents affine batching, so the 1.027 ms for 348
+depth draws with vertex program `7134697f0716c7e6` overstates the
+normal draw count. At 1080p, lighting (`2337417158a6a0bb`) averaged
+0.917 ms for 2.10 million pixel shader invocations. Draws using
+`919809030d21bfc3` averaged 0.746 ms for 1.89 million pixel and
+45,849 vertex invocations. The pair `ee50c30f1e2d5265` and
+`d303613cf6f9338a` took 0.452 ms with 140,682 input vertices,
+35,132 vertex and 1.48 million pixel invocations. Clipping emitted
+8164 primitives from 46,894 inputs. Invocation counts alone cannot
+justify skipping a draw or changing its depth order.
+
+**Array layers near the sword, measured on 1.4.3.** In 275 samples
+over frames 2641–4560, copying five 512×512 layers including all ten
+mips took 0.161 ms per frame on the GPU. Four copies used the same
+RGBA8 source in one draw. [Sharing the layer](../../../peanuts-docs/reference/rendering.md#nvn-array-slice-and-cube-views-on-windows)
+removed three copies in every enabled frame in two runs.
+
+Alternate in 20-frame windows over frames 2641–6480, then invert the
+order. Excluding the first interval of each window, mean intervals
+between final presents fell from 24.749 to 24.614 ms and from 24.131
+to 24.014 ms (73 and 71 of 96 pairs improved). P95 fell from 27.143
+to 26.954 ms and from 25.586 to 25.562 ms. For the smaller subset with
+at least 1700 draws, P99 rose from 27.103 to 30.499 ms in the first
+run and fell from 27.833 to 27.266 ms in the second.
+
+**Input uploads near the sword, measured on 1.4.3.** With both submission
+changes above, sampling every sixteenth frame showed 1097 vertex and
+index uploads per frame (6.92 MiB, 1.558 ms of CPU time). Recording
+averaged 14.644 ms including 3.546 ms for resource binding. These costs
+overlap GPU execution.
+
+Rotate the minimum watched input size through 64, 32, 16 and 8 KiB in
+balanced 20-frame windows over frames 2641–6480. Excluding each first
+interval, mean time between final presents was 26.265, 25.735, 25.861
+and 25.954 ms. At 16 KiB the host reused another 4.07 MiB per frame.
+The 64 MiB page never reset during measurement.
+
+Repeat with only 64 and 32 KiB, keeping the original size requirements
+for mesh compaction and projection. Across 96 pairs the improvement
+shrank to 0.094 ms (paired standard error 0.075 ms). Among the 92 pairs
+with at least 1700 draws on both sides, 32 KiB cost 0.046 ms more.
+
+At 16 KiB, mean intervals fell from 24.335 to 24.195 ms and P95 from
+25.825 to 25.667 ms. Reverse the order and enable 16 KiB from boot.
+Means fell from 24.278 to 24.222 ms and P95 from 25.651 to 25.645 ms.
+The smaller threshold won 67 and 62 of 96 pairs respectively. For
+pairs with at least 1700 draws on both sides the paired reductions were
+0.215 and 0.248 ms. Keep 16 KiB for raw inputs. Sampling page usage
+every 120 frames in the reverse run showed up to 63.13 MiB with no
+resets through frame 6480. A changing scene could exhaust the page.
+
+With both upload and layer reuse integrated alongside the submission
+changes, the full build passed pipeline history and GPU pixel checks
+and completed 4560 presents without a crash on the same 8cx Gen 3.
+At docked 1080p, frames 2641–4560 averaged 39.50 game FPS with 1920
+generated frames (78.99 FPS output). The mean 120-frame P95 was
+28.866 ms. Non-silent audio was submitted and game time advanced
+48.6133 seconds in 48.6139 wall seconds. The earlier 512-page build
+averaged 38.92 game FPS and 31.896 ms by the same method. Separate
+launches include run-to-run variation.
+
 **Mapped storage near the sword, verified on 1.4.3.** On Snapdragon 8cx
 Gen 3 with the system Adreno driver 30.0.3611.3300, load a copy of the
 first playable save after the cave at fixed docked 1080p with LSFG 2x.

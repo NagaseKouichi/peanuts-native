@@ -13,6 +13,17 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 
 ### LSFG on D3D12
 
+The period between source frames includes time spent waiting for the
+display queue. Rounding a nearly integral number of refreshes upward
+can preserve the previous wait after the game speeds up. For example,
+on a 120 Hz screen with two outputs, two refreshes per output can hold
+the source at 30 FPS. Pass the guest's requested interval in 60 Hz
+ticks to the presentation worker. Allow rounding up within 0.05 of a
+refresh only as far as that request permits. Otherwise require 0.05
+of a refresh to spare before spending another whole refresh. Generated
+outputs still wait one to four refreshes. Frames without interpolation
+keep sync interval zero on the LSFG path.
+
 - **Symptom:** A low game frame rate leaves spare display refreshes unused. Counting swap chain presents alone overstates the game's input rate when interpolation runs.
 - **Cause:** A guest frame and a display present previously had a one-to-one mapping. Interpolation needs the current and previous completed images, three history slots and independent presentation accounting.
 - **Fix:** The Windows presentation worker runs the Android LSFG performance graph after display composition. It reads the user's locally compiled shader cache, records 34 shared compute dispatches and 66 per intermediate frame, and presents them in timestamp order before restoring the real frame. The Android pacer skips unstable samples and limits generation. Resize drains the queue and discards history. The overlay counts guest frames and successful DXGI submissions separately. These counters cannot measure physical scanout or input latency. The standalone GPU test in `dm/gfx/tests/windows_lsfg.cpp` checks three intermediate positions of a moving square.

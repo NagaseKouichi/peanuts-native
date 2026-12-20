@@ -46,6 +46,23 @@ static int refresh(HWND window) {
     return 60;
 }
 
+static constexpr UINT output_interval(int hz, float seconds, unsigned generated, unsigned guest_interval) {
+    if (!generated) return 0;
+    // The measured period includes our own display wait. Rounding up near a
+    // whole refresh can sustain that wait after a slow scene ends. Keep the
+    // rounding allowance only for intervals requested by the guest (60 Hz).
+    const float budget = hz * seconds / (generated + 1);
+    const float requested = hz * (guest_interval / 60.f) / (generated + 1);
+    const auto ticks = std::max(std::min(budget,requested) + .05f, budget - .05f);
+    return std::clamp(UINT(ticks),1u,4u);
+}
+
+static_assert(output_interval(120,1.f/30,1,1) == 1);
+static_assert(output_interval(120,1.f/30,1,2) == 2);
+static_assert(output_interval(120,1.f/24,1,1) == 2);
+static_assert(output_interval(60,1.f/60,1,1) == 1);
+static_assert(output_interval(120,1.f/30,0,2) == 0);
+
 struct Image {
     ComPtr<ID3D12Resource> resource;
     D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
@@ -416,7 +433,7 @@ struct Chain {
         if (upload) cmd->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
         else cmd->CopyTextureRegion(&src,0,0,0,&dst,nullptr);
     }
-    HRESULT present(IDXGISwapChain3 *swap, unsigned &outputs) {
+    HRESULT present(IDXGISwapChain3 *swap, unsigned &outputs, unsigned guest_interval) {
         auto now = Clock::now();
         double seconds = std::chrono::duration<double>(now.time_since_epoch()).count();
         auto plan = lsfg_pacer_plan(&pacer,multiplier-1,multiplier,dynamic ? target : 0,seconds);
@@ -482,8 +499,7 @@ struct Chain {
             }
             // Space generated frames over the source interval on high refresh
             // displays. Use whole vblanks only when they fit the budget.
-            UINT interval = 0;
-            if (n) interval = std::clamp(UINT(refresh_rate*pacer.smoothed_interval/(n+1) + .05f),1u,4u);
+            const UINT interval = output_interval(refresh_rate,pacer.smoothed_interval,n,guest_interval);
             status = swap->Present(interval,0);
             if (status != S_OK) {
                 count = 0;
@@ -515,7 +531,7 @@ HRESULT Presenter::present(ID3D12Device *device, ID3D12CommandQueue *queue, IDXG
                 require(swap->GetDesc1(&desc));
                 chain = std::make_shared<Chain>(device,queue,desc,window);
             }
-            return chain->present(swap,outputs);
+            return chain->present(swap,outputs,guest_interval);
         } catch (const std::exception &e) {
             std::fprintf(stderr,"[RED] LSFG disabled: %s\n",e.what());
             enabled = false;
