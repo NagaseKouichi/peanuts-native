@@ -133,16 +133,16 @@ final class LibraryFolders {
     /** Settings' Add folder: what is in the folder, then the picker; again after each folder, with what was added, until Done */
     static void addSheet(Activity a) {
         if (!sheetOpen) added.clear();
+        added.removeIf(x -> { for (String p : x.kind.list(a)) if (FolderList.same(p, x.path)) return false; return true; });   // a kind's step that refused it (the saves folder not changed)
         sheetOpen = false;
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
+        Sheet.Body box = new Sheet.Body(a);
         AlertDialog[] d = new AlertDialog[1];
         List<FolderKind> open = new ArrayList<>();
         for (FolderKind k : FolderKinds.ALL) if (!k.full(a)) open.add(k);
         View focus = null;
         if (added.isEmpty()) {
-            PUi.add(box, PUi.body(a, "What is in the folder?"), 0);
-            LinearLayout card = PUi.add(box, PUi.listCard(a), 10);
+            box.text("What is in the folder?");
+            LinearLayout card = box.group(PUi.listCard(a));
             for (FolderKind k : open) {
                 PUi.Setting s = new PUi.Setting(a, "", k.label, Haptics.on(Haptics.Word.TICK, v -> { d[0].dismiss(); pick(a, k, true); })).value(k.line).chevron(a);
                 Icons.tile((TextView) s.view.getChildAt(0), k.icon);
@@ -150,8 +150,8 @@ final class LibraryFolders {
                 if (focus == null || k == lastKind) focus = s.view;
             }
         } else {
-            PUi.add(box, PUi.section(a, "Added"), 0);
-            LinearLayout card = PUi.add(box, PUi.listCard(a), 6);
+            box.group(PUi.section(a, "Added"));
+            LinearLayout card = box.under(PUi.listCard(a));
             for (Added x : added) {
                 PUi.Setting s = new PUi.Setting(a, "", x.path, null).value(x.kind.label);
                 Icons.tile((TextView) s.view.getChildAt(0), x.kind.icon);
@@ -165,7 +165,7 @@ final class LibraryFolders {
                 card.addView(s.view);
             }
             if (!open.isEmpty()) {
-                PUi.add(box, PUi.section(a, "Add another"), 14);
+                box.group(PUi.section(a, "Add another"));
                 boolean narrow = a.getResources().getConfiguration().screenWidthDp < 480;   // three labels side by side do not fit a phone held upright: one under the other
                 LinearLayout row = new LinearLayout(a);
                 row.setOrientation(narrow ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
@@ -176,11 +176,11 @@ final class LibraryFolders {
                     row.addView(b, lp);
                     if (focus == null || k == lastKind) focus = b;
                 }
-                PUi.add(box, row, 8);
+                box.under(row);
             }
         }
         if (!Environment.isExternalStorageManager()) {
-            LinearLayout card = PUi.add(box, PUi.listCard(a), 12);
+            LinearLayout card = box.group(PUi.listCard(a));
             PUi.Setting s = new PUi.Setting(a, "", "Allow file access", Haptics.on(Haptics.Word.TICK, v -> { d[0].dismiss(); LibrarySettings.openAccessSettings(a); }))
                     .value("The app needs All files access to read the games in these folders").chevron(a);
             Icons.tile((TextView) s.view.getChildAt(0), "lock");
@@ -205,15 +205,15 @@ final class LibraryFolders {
 
     /**
      * The picker's answer for a kind (LibrarySettings.result): the folder by its path into the kind's list. A folder already in it is said and not added twice.
-     * Then what follows: the kind's own step (FolderKind.Hooks.added), the rows, a new scan, and the Add sheet again when it asked. cancelled: the picker
-     * was closed without a folder (the sheet still opens again, with what it had)
+     * Then what follows: the kind's own step (FolderKind.Hooks.added), the rows, a new scan, and the Add sheet again when it asked. tree: the folder the picker
+     * gave (null for a path from Setup's chips); neither a path nor a tree: the picker was closed without a folder (the sheet still opens again, with what it had)
      */
-    static void picked(Activity a, FolderKind k, String path, boolean cancelled) {
+    static void picked(Activity a, FolderKind k, String path, Uri tree) {
         boolean sheet = sheetOpen;
         sheetOpen = false;
-        if (cancelled) { if (sheet) reopen(a); return; }
+        if (path == null && tree == null) { if (sheet) reopen(a); return; }
         if (path == null) {
-            LibrarySettings.error(a, "That folder is not on the phone's storage (a cloud provider, say). Pick one on the phone or its SD card.");
+            LibrarySettings.error(a, Upstream.refused(tree));
             sheetOpen = sheet;
             return;
         }
@@ -255,9 +255,8 @@ final class LibraryFolders {
 
     /** A folder's row: its path, what it holds, Remove (the files stay) and, for a kind whose first folder is the default, Make default */
     static void folderSheet(Activity a, FolderKind k, String path) {
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout card = PUi.add(box, PUi.card(a), 0);
+        Sheet.Body box = new Sheet.Body(a);
+        LinearLayout card = box.group(PUi.card(a));
         card.setPadding(PUi.dp(a, 14), PUi.dp(a, 12), PUi.dp(a, 14), PUi.dp(a, 12));
         TextView p = PUi.text(a, path, 16, R.color.bn_text, 600);
         p.setTextIsSelectable(true);
@@ -269,9 +268,9 @@ final class LibraryFolders {
         }
         PUi.add(card, PUi.small(a, line), 4);
         if (!new File(path).isDirectory() && Environment.isExternalStorageManager())
-            PUi.add(box, PUi.small(a, "This folder is not there now (an SD card that is out, say). Its games come back when it is."), 12);
+            box.note("This folder is not there now (an SD card that is out, say). Its games come back when it is.");
         CharSequence note = k.hooks.removeNote();
-        if (note != null) PUi.add(box, PUi.small(a, note), 12);
+        if (note != null) box.note(note);
         List<String> dirs = k.list(a);
         AlertDialog.Builder b = PUi.sheet(a, k.title, box).setPositiveButton("Close", null)
                 .setNeutralButton(k.hooks.removeLabel(), (x, w) -> k.hooks.removing(a, path, () -> {

@@ -2,7 +2,7 @@
 // 0x1000000, FZ = flush-to-zero), and the gate saves and restores it around the host (dm/host/entry.S) but does not change it: the host's code a gate runs (NVN, HLE)
 // runs with the game's FPCR, and a thread created there inherits it (Linux copies the creating thread's FP state on clone). The replay's threads are created from
 // the game's NVN calls, and the driver's shader compiler runs on them (or on a game thread for an inline replay): with flush-to-zero, Qualcomm's compiler makes
-// pipelines whose results differ from the same SPIR-V compiled with FPCR 0 (docs/reference/rendering.md "Vulkan compiles and replay threads ran with the game's
+// pipelines whose results differ from the same SPIR-V compiled with FPCR 0 (peanuts-docs/reference/rendering.md "Vulkan compiles and replay threads ran with the game's
 // flush-to-zero FPCR"). So every Vulkan-side thread the host creates sets the host's FPCR (0: round to nearest, no flush-to-zero, IEEE NaNs) when it starts, and the
 // calls that compile (device creation, shader modules, pipelines) and an inline replay set it around themselves on any thread and put the caller's back afterwards.
 // DM_VK_GUEST_FPCR=1 (diagnostic, restart) keeps the inherited FPCR everywhere, as before 2026-11-08. The idea and the measurement are Swap2-Native's (MIT); this is

@@ -39,9 +39,9 @@ Keep the game focused during its opening cinematic. Unity pauses the sequence af
 
 Existing mechanisms used by this profile:
 
-- [The SDK's address-region node area](../../../docs/reference/memory.md#the-sdks-address-region-node-area).
-- [Size-class alignment doubles Unity's regions](../../../docs/reference/memory.md#size-class-alignment-doubles-unitys-regions).
-- [Unity's video planes and checking the movie path](../../../docs/reference/movies.md#unitys-video-planes-and-checking-the-movie-path).
+- [The SDK's address-region node area](../../../peanuts-docs/reference/memory.md#the-sdks-address-region-node-area).
+- [Size-class alignment doubles Unity's regions](../../../peanuts-docs/reference/memory.md#size-class-alignment-doubles-unitys-regions).
+- [Unity's video planes and checking the movie path](../../../peanuts-docs/reference/movies.md#unitys-video-planes-and-checking-the-movie-path).
 
 ## Open
 

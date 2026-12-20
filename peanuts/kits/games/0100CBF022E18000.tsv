@@ -1,0 +1,9 @@
+# kit notes	format 1
+version	1.2.1	2026-12-16	0.2.2	3e447530141fe4d51d8224362eae0500f9e76884684fb1fb6a9e8940d0648e49
+shaders	Union shader list for updates 1.03 and 1.10 so Prepare works on both versions.	tapionallanaire	3239
+version	1.2.0	2026-12-15	0.2.2
+game	Builds version 1.10 too, with the frame rate cap and the Offline MyCAREER option.	tapionallanaire	3219
+version	1.1.0	2026-12-12	0.2.2
+new	Offline MyCAREER option: build a player and play the season without a connection.	tapionallanaire	2743
+version	1.0.0	2026-12-10	0.2.0	3bc60a65487ad8dca6e12000474dd854715c507bd0ef842296e6b3e8b1f8939b
+new	Builds version 1.03.	tapionallanaire	1877

@@ -1,7 +1,7 @@
 // The frame replayer on the phone: replays a frame captured with DM_NVN_CAPTURE on Android (vka_capture.c) against this build's Vulkan replay, without the game, and compares the
 // presented frame with the live one. It is dm/gfx/tests/nvn_replay.m (the Mac's) on the Vulkan replay: the same chunk walk and record relocation (nvn_capture.c), the replay's own
 // mtl_* entry points (vka_*.c) and hle_nvn.c's side tables through two setters. It lives in libnxhost.so (nxhost_replay); android/host/nxreplay.c is the executable that runs it
-// from adb shell (android/TESTING.md "Frame capture and replay"):
+// from adb shell (peanuts-docs/development/android/TESTING.md "Frame capture and replay"):
 //   nxreplay <capture> [--warm n] [--repeat n] [--max-pixels n] [--png path | --no-png] [--list] [--dump serial,...] [--dump-rt] [--dump-gpu] [--out dir] [--no-flip] [--sync]
 // --warm n: n replays in one process, each after the one before (pipelines and images made by the first are kept: the steady-state time); --repeat n: n fresh processes.
 // Each replay prints the submissions' CPU time (recording: mtl_sub_begin to vkQueueSubmit), the frame's GPU time (timestamps), the wall time to the last fence and the draws.
@@ -98,7 +98,7 @@ static void apply_env(const char *head, size_t n) {
 }
 
 // A region goes at the live run's own address when that is free here (the guest block's range, 0x4000000000 and up, is free in the replayer's process): the game keeps GPU addresses
-// inside pool memory (pointers to buffers its shaders follow: docs/reference/shaders.md, global memory at an address loaded from memory), which a region moved elsewhere would leave
+// inside pool memory (pointers to buffers its shaders follow: peanuts-docs/reference/shaders.md, global memory at an address loaded from memory), which a region moved elsewhere would leave
 // pointing at nothing; at a fresh address those reads go astray (the first replays of DKB's tunnel drew NaN blobs and black walls). Otherwise a fresh mapping at the same offset
 // within 64 KiB as the live one
 static uint64_t rp_moved;
@@ -245,7 +245,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
         return worst;
     }
     uint64_t tl0 = mono();
-    nvn_serial_floor(1ull << 61);   // the replay's own objects take serials above the capture's (docs/reference/nvn-objects.md)
+    nvn_serial_floor(1ull << 61);   // the replay's own objects take serials above the capture's (peanuts-docs/reference/nvn-objects.md)
     // The file is mapped (private: decoding writes into the chunks); chunks of up to 16 MB are copied out, aligned, the large ones (pool bytes, texture contents) are read in place
     int fd = open(path, O_RDONLY); if (fd < 0) RFAIL("%s: cannot read", path);
     struct stat sb; fstat(fd, &sb); size_t fn = (size_t)sb.st_size;
@@ -393,7 +393,10 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
             for (size_t i = 0; i < rp_nch; i++) { cap_chunk *c = &rp_ch[i].c; if (c->submit != s || c->tag != CAP_SEGM) continue;
                 uint32_t idx, len; memcpy(&idx, rp_ch[i].d, 4); memcpy(&len, rp_ch[i].d + 4, 4);
                 for (uint32_t o = 0; o < len;) { op_hdr h; memcpy(&h, rp_seg[idx] + o, 8); if (h.size < 8 || o + h.size > len) RFAIL("submit %u segment %u: corrupt record at %u", s, idx, o);
-                    if (!cap_rec_fields(h.op, rp_seg[idx] + o + 8, h.size, &rp_dec, NULL) || rp_bad) RFAIL("submit %u segment %u: op %u at %u does not decode", s, idx, h.op, o); o += h.size; } }
+                    if (!cap_rec_fields(h.op, rp_seg[idx] + o + 8, h.size, &rp_dec, NULL) || rp_bad) RFAIL("submit %u segment %u: op %u at %u does not decode", s, idx, h.op, o);
+                    // Capture replay submits decoded lists without calling the NVN command recorders.
+                    if (h.op == OP_FENCE_SYNC || h.op == OP_WAIT_SYNC || h.op == OP_WAIT_EVENT) nvn_note_recorded_cmd_sync();
+                    o += h.size; } }
             uint64_t *hs = malloc((size_t)MAX(nh, 1) * 8); for (uint32_t i = 0; i < nh; i++) { if (top[i] >= rp_nseg || !rp_seg[top[i]]) RFAIL("submit %u: handle %u names no segment", s, i); hs[i] = (uint64_t)(uintptr_t)rp_seg[top[i]]; }
             setup_ns += mono() - t0;
             if (s == 1) {   // untimed: what the captured state makes the replay do before it records (images of the registered textures made and uploaded, descriptors written)

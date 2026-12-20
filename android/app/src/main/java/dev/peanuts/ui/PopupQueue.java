@@ -149,6 +149,9 @@ public final class PopupQueue {
         return y;
     }
 
+    /** How many samples Settings › App › Pop-ups plays: one when pop-ups come one at a time, else as many as come at once (at most kinds) and one more that waits its turn */
+    public static int samples(int atOnce, int kinds) { return atOnce <= 1 ? 1 : Math.min(atOnce, kinds) + 1; }
+
     /**
      * The text on two lines when it is wider than room (width: a text's width): it breaks at the last space that leaves the first line at most three
      * quarters of the text's width, so the second line is never a stub. Text with no space stays as it is (the view breaks it)

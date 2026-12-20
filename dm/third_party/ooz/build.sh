@@ -7,14 +7,14 @@
 #   The target is arm64 when the compiler's flags name aarch64 or arm64, else this machine's. Both forms carry UNOODLE_SOURCE, the SHA-256 of this folder's
 #   sources in a fixed order (SOURCES below), which build.gradle checks the phone's library against.
 # kraken.cpp and stdafx.h are checked against the hashes of the pinned upstream commit, copied into <output program>.src, patched there (ooz-port.patch,
-# then ooz-guards.patch; on arm64 also ooz-arm64.patch, with ooz_neon.h: the decoder's SSE2 intrinsics in NEON) and compiled with unoodle.cpp. Nothing in
-# this folder is changed or run.
+# then ooz-guards.patch and ooz-multiarrays.patch; on arm64 also ooz-arm64.patch, with ooz_neon.h: the decoder's SSE2 intrinsics in NEON) and compiled
+# with unoodle.cpp. Nothing in this folder is changed or run.
 # Exit code 3 = not built because this machine cannot (neither x86-64 nor arm64), with a message; any other failure is 1.
 set -eu
 OUT=${1:?usage: build.sh <output program> [compiler and flags...]}; shift
 [ $# -gt 0 ] || set -- "${CXX:-c++}"
 Z=$(cd "$(dirname "$0")" && pwd)
-SOURCES="kraken.cpp stdafx.h unoodle.cpp ooz-port.patch ooz-guards.patch ooz-arm64.patch ooz_neon.h build.sh"   # PEANUTS: UNOODLE_SOURCE (#120)
+SOURCES="kraken.cpp stdafx.h unoodle.cpp ooz-port.patch ooz-guards.patch ooz-multiarrays.patch ooz-arm64.patch ooz_neon.h build.sh"   # PEANUTS: UNOODLE_SOURCE (#120)
 MACHINE=$(uname -m)
 case "$*" in *aarch64*|*arm64*) MACHINE=arm64;; esac   # a cross build for the phone
 case $MACHINE in
@@ -41,6 +41,7 @@ rm -rf "$S"; mkdir -p "$S"
 cp "$Z/kraken.cpp" "$Z/stdafx.h" "$Z/unoodle.cpp" "$S/"
 patch -s -d "$S" -p1 --no-backup-if-mismatch < "$Z/ooz-port.patch"
 patch -s -d "$S" -p1 --no-backup-if-mismatch < "$Z/ooz-guards.patch"
+patch -s -d "$S" -p1 --no-backup-if-mismatch < "$Z/ooz-multiarrays.patch"
 if [ "$ARCH" = arm64 ]; then
 	cp "$Z/ooz_neon.h" "$S/"
 	patch -s -d "$S" -p1 --no-backup-if-mismatch < "$Z/ooz-arm64.patch"

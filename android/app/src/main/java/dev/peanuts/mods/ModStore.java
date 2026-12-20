@@ -41,6 +41,7 @@ public final class ModStore {
         public int order;           // lower = applied/checked first = wins first (DM_ROMFS_OVERLAY's first-match-wins order)
         public String kind;         // KIND_FILES or KIND_CODE
         int savedOrder;             // order as its mod.json has it
+        boolean unread;             // set by list(): files the game never reads where they are (misplaced)
 
         Mod(File dir) { this.dir = dir; }
 
@@ -74,8 +75,9 @@ public final class ModStore {
         public File sdcard() { return new File(dir, "sdcard"); }
         public boolean hasSdcard() { return nonEmpty(sdcard()); }
         /** PEANUTS: a game mod that went in as SD card files (atmosphere/ picked itself, or a download wrapped twice, before ModImporter.detect knew both):
-         *  its contents/&lt;title ID&gt;/ is under sdcard/, where the game never reads it */
-        public boolean misplaced() { return gameFolderIn(sdcard(), 3); }
+         *  its contents/&lt;title ID&gt;/ is under sdcard/, where the game never reads it. Also what {@link #list} finds unread: an add-on's folder
+         *  added as the game's own files, and SD card files of a game no mod's code reads them for */
+        public boolean misplaced() { return unread || gameFolderIn(sdcard(), 3); }
         private static boolean gameFolderIn(File d, int depth) {
             File[] kids = d.listFiles(File::isDirectory);
             if (kids == null) return false;
@@ -138,7 +140,21 @@ public final class ModStore {
         }
         out.sort(Comparator.comparingInt((Mod m) -> m.order).thenComparing(m -> m.dir.getName()));
         normalizeOrder(out);
+        // What the game never reads where it is: a folder named after one of its add-ons (atmosphere/contents/<add-on ID>/ picked on its own) went in as the
+        // game's own files, over its RomFS (#2569); SD card files only a mod's code reads, with no such mod for the game (#2602)
+        boolean reader = false;
+        for (Mod m : out) reader |= m.hasCode() || m.hasNros();
+        for (Mod m : out) m.unread = addOnIndex(m.dir.getName(), titleId) > 0 && m.hasRomfs()
+                || !reader && m.hasSdcard() && !m.hasRomfs() && !m.hasCheats() && m.addOns().isEmpty();
         return out;
+    }
+
+    /** The index of the add-on of titleId that a folder name is the title ID of, or 0 when it is not one: an add-on's ID is the game's with 0x1000 added
+     *  to its last four hex digits' upper part and its index in the last three (Fire Emblem: Three Houses 010055D009F78000, its add-on 2 010055D009F79002) */
+    public static int addOnIndex(String name, String titleId) {
+        if (name == null || titleId == null || !name.matches("[0-9A-Fa-f]{16}") || !titleId.matches("[0-9A-Fa-f]{16}")) return 0;
+        long v = Long.parseUnsignedLong(name, 16), base = Long.parseUnsignedLong(titleId, 16);
+        return (v & ~0xFFFL) == (base & ~0xFFFL) + 0x1000 ? (int) (v & 0xFFF) : 0;
     }
 
     /** One mod's manifest; null when its folder has none or it fails to parse (skipped, not a crash) */
@@ -293,7 +309,7 @@ public final class ModStore {
      */
     public static List<Mod> contributing(List<Mod> mods, boolean variant) {
         List<Mod> out = new ArrayList<>();
-        for (Mod m : mods) if (m.enabled && (variant || !m.hasCode())) out.add(m);
+        for (Mod m : mods) if (m.enabled && !m.unread && (variant || !m.hasCode())) out.add(m);   // unread: never an add-on's files over the game's own (#2569)
         return out;
     }
 

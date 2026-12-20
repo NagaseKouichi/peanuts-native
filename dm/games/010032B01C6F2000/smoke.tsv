@@ -2,8 +2,9 @@
 # The presses are the buttons the player used on a fresh save (A interacts, B goes back or runs, Start skips a cutscene).
 # Frames are approximate; a Mac smoke run records them exactly.
 # reach: at 60 s both the Turnip 27.0.0-R2 run (frame 1,586) and the Qualcomm run (frame 1,622) had presented more, so 1,200 is conservative.
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
 save	new
-keys	f600:Start,f900:A,f1200:A,f1500:Start,f1800:A,f2100:Start,f2400:A,f2700:B,f3000:Start
+keys	f300:Start,f450:A,f600:A,f750:Start,f900:A,f1050:Start,f1200:A,f1350:B,f1500:Start
 secs	90
 reach	1200@60
 window	45	15

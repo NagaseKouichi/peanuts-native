@@ -49,14 +49,15 @@ final class StepSlider {
         return box;
     }
 
-    /** A dialog with the slider; with dflt non-null a "Default (dflt)" switch first (on: set.accept(null)). done after OK */
+    /** A dialog with the slider; with dflt non-null a "Default (...)" switch first (on: set.accept(null)). done after OK */
     static void dialog(Context c, String label, String suffix, String[] names, int index, String left, String right, String dflt, boolean own, Consumer<Integer> set, Runnable done) {
-        LinearLayout box = new LinearLayout(c);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad = Ui.dp(c, 20); box.setPadding(pad, pad / 2, pad, 0);
+        dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(c);
         int[] cur = {index};
         AlertDialog[] dlg = new AlertDialog[1];
-        LinearLayout slider = view(c, label, names, index, left, right, t -> { if (dlg[0] != null) dlg[0].setTitle(t + suffix); }, i -> cur[0] = i);
+        LinearLayout slider = dev.peanuts.ui.Sheet.slider(c, null, names, index, left, right, i -> {
+            cur[0] = i;
+            if (dlg[0] != null) dev.peanuts.ui.Sheet.title(dlg[0], title(label, names, i) + suffix);
+        });
         CheckBox def = null;
         if (dflt != null) {
             def = new CheckBox(c);
@@ -64,11 +65,11 @@ final class StepSlider {
             def.setChecked(!own);
             slider.setAlpha(own ? 1f : 0.4f);
             def.setOnCheckedChangeListener((b, on) -> slider.setAlpha(on ? 0.4f : 1f));
-            box.addView(def);
+            box.group(def);
         }
-        box.addView(slider);
+        box.group(slider);
         CheckBox d = def;
-        dlg[0] = new PadFocus.Builder(c).setTitle(title(label, names, index) + suffix).setView(box)
+        dlg[0] = new dev.peanuts.ui.Sheet(c).setTitle(title(label, names, index) + suffix).setView(box)
                 .setPositiveButton("OK", (x, w) -> { set.accept(d != null && d.isChecked() ? null : cur[0]); done.run(); })
                 .setNegativeButton("Cancel", null).show();
     }

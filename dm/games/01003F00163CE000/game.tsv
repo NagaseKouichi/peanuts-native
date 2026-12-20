@@ -1,0 +1,50 @@
+# Batman: Arkham City (Switch, update v65536 = 1.0.1; the base NSP is a stub)
+
+# ---- Identity ----
+title_id	01003F00163CE000
+program_id	01003F00163CE000
+
+# ---- App ----
+name	Batman: Arkham City
+ipa	BatmanArkhamCity.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v65536	1.0.1	main=e7e57340fb0313d12013749cf5f6770f	sdk=2aef2cffb104ee7c9e212fd2f4c731e9
+package	v65536
+shader_versions	v65536
+
+# ---- Files ----
+# every module main imports from
+modules	main sdk
+romfs_marker	BmGame/CookedSwitch/Textures.tfc
+zip_store	.tfc:.upk:.usm:.wad:.xxx
+
+# ---- Memory ----
+# main sets a heap of at most the pool − 64 MB: a 3328 MB heap region
+mem_reserve	0x100000000
+mem_alias	0x10000000
+# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon (Big Brain Academy: Brain vs. Brain sets a heap only then)
+sys_resource	0x0
+# main sizes its heap as pool − used memory: profile_guess.py mem_used gives 78 MB from the rewritten modules, more than the default 64 MB
+# (Batman: Arkham Asylum's SetHeapSize failed at boot for the same reason with 68 MB). The game boots and plays with it on both drivers (README.md, Tested on)
+mem_used	0x4e00000
+
+# ---- Frame rate ----
+# 30 fps on the Switch, the game presenting at interval 2. UGameEngine::GetMaxTickRate (main+0x95e6f0) returns the float at GEngine+0x6f8 (GEngine: main+0x2a880e0), and
+# appUpdateTimeAndHandleMaxTickRate (main+0xff1240) sleeps out 1 / that rate, then steps the game by the time that really passed, cut to MaxDeltaTime at GEngine+0xa20:
+# the host writes the frame limit's rate there, so the game keeps its speed at 40 and 60, as Batman: Arkham Asylum's (+0x758, +0x760) does. MaxDeltaTime is written
+# as 4.4 / (fps + 60) s (49 ms at 30, 44 ms at 40, 37 ms at 60), above each cap's frame time, so only frames that took that long are still cut.
+# Measured on a Retroid Pocket G2 with Turnip 27.0.0-R2: 40 at 1080p and 60 at 720p (README.md, Frame rate)
+present_interval	display
+fps_limit	30
+fps_modes	30,40,60
+fps_memory	e7e57340fb0313d12013749cf5f6770f	target_f32	0x2a880e0/0x6f8	1	0
+fps_memory	e7e57340fb0313d12013749cf5f6770f	frame_offset_ms_f32	0x2a880e0/0xa20	1	60:0.0044
+
+# ---- Shader split ----
+shader_groups	/BmGame/=bmgame /Binaries/=binaries
+# The engine shares one control section among shaders that differ only in GLSLC's compile information (+0x778.., +0x7d0..), as Batman: Arkham Knight's does:
+# 12 vertex shaders were not in the library at the main menu (Retroid Pocket G2, 2026-12-05) and the menu's character drew broken; the key hashes those bytes as zeros
+shader_key_skip	0x770+0x78
+shader_note	Batman: Arkham City shaders (Unreal Engine 3 packages and the global shader cache)

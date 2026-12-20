@@ -47,7 +47,7 @@ fps_lock	79e5950ffa85acf63e28c9aec051eac2	ms_f32	@0x13c94dc	1	0	NLG frame limite
 # PEANUTS: PC-staged Android caps. The Android host paces presents and updates this build's NLG limiter.
 fps_limit	30
 fps_limit_max	120
-fps_memory	79e5950ffa85acf63e28c9aec051eac2	frame_ms_f32	@0x13c94dc	1	0
+fpslocker	79e5950ffa85acf63e28c9aec051eac2	frame_ms_f32	@0x13c94dc	1	0
 
 # PEANUTS: Docked resolution changes keep several GPU-written images at one pool offset on Vulkan.
 # Use the full-resolution value at the six references to the docked scale constant in this build.
@@ -69,6 +69,10 @@ option_patch	DM_LM3_FIXED_RES	79e5950ffa85acf63e28c9aec051eac2	0x45df04	2179211e
 option_patch	DM_LM3_FIXED_RES	79e5950ffa85acf63e28c9aec051eac2	0x45df48	20692d1e	00102e1e
 option_patch	DM_LM3_FIXED_RES	79e5950ffa85acf63e28c9aec051eac2	0x867468	0078211e	00102e1e
 option_patch	DM_LM3_FIXED_RES	79e5950ffa85acf63e28c9aec051eac2	0x8674d4	0078211e	00102e1e
+# PEANUTS: on by default on every phone again (it was until 2026-12-08, #2177): without it 0.2.0 players' Vulkan images grew with each render size until Android
+# closed the game (#2573: 436 to 4,710 MiB in about two minutes on an Adreno 660, no image family made; #2599: 15 fps after 5-8 minutes). Image families cover
+# colour images with VK_EXT_image_compression_control only, never the depth targets, and no phone run showed them holding this game (README.md, Texture memory)
+recommend	any	option.DM_LM3_FIXED_RES=on
 
 
 # ---- Input ----

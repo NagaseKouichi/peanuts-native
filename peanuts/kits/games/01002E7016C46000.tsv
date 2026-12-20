@@ -1,5 +1,7 @@
 # kit notes	format 1
-version	1.0.1	2026-12-07	0.1.11
+version	1.0.2	2026-12-11	0.2.1	f5746fbcfa0c124593a7bc7d85196d836744072038d87237e2737b73aca4fd8c
+fixed	The picture no longer goes dark after 10 to 20 minutes of play, and the world no longer flashes black for a frame under the HUD while you move.	bryan-era24,davdxpx	2652,2667,2720
+version	1.0.1	2026-12-07	0.2.0	1ac84da8a61e1f50b2030cb31293d32372cb87731c117b44a1da2a7f80b7badf
 changed	The game now runs with the memory limit every game has, which the app sets to the console's own size, so this kit no longer turns it off. Nothing changes in play.	igawa6
 version	1.0.0	2026-11-28	0.1.10	cd4a95e1223d7de20702fa420a2afaaf0b75e6829ad1ad376376aeaf328e8cf1
 about	The profile comes from Banana Native.

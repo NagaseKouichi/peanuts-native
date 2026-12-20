@@ -1,5 +1,7 @@
 # kit notes	format 1
-version	1.3.7	2026-12-07	0.1.11
+version	1.3.8	2026-12-11	0.2.2	32b88e9b4620019470f707645164b50d3def9998493b51cccc4cc19023a32729
+fixed	Avoid repeating Vulkan shader preparation on Android when the game uses GL clip depth.	Filip722	1990,2764
+version	1.3.7	2026-12-07	0.2.0	9334605e09d810132b5095fae3608516e15dc19125c27309bc1830e93a5e78aa
 changed	The game's GPU timing is now what the app does for every game, so this kit no longer sets it. Nothing changes in play.	igawa6
 version	1.3.6	2026-11-29	0.1.10	a8858dabc02815313e132b52bde1416bac97a41639845695a347c5e9b4b5e669
 fixed	Outdoor scenes need less processor time for their textures.	Filip722	1059

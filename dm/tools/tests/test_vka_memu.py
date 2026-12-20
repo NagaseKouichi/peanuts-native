@@ -1,4 +1,4 @@
-"""Mesh draws through compute (dm/gfx/vk_android/vka_memu*.c; docs/reference/rendering.md "Mesh draws through compute"): the generated headers are what their sources give
+"""Mesh draws through compute (dm/gfx/vk_android/vka_memu*.c; peanuts-docs/reference/rendering.md "Mesh draws through compute"): the generated headers are what their sources give
 (the helper passes' SPIR-V from memu/*.comp, the test fixtures from dm/host/tests/memu/*.spvasm; skipped without glslangValidator / spirv-as), the record words the C header and
 the GLSL passes share are one set, and the switches are documented. The SPIR-V conversion itself is checked by dm/host/tests t_android_memu."""
 # PEANUTS(upstream-candidate): omit the unused os import.
@@ -50,8 +50,39 @@ class Memu(unittest.TestCase):
                 for name in re.findall(r'VKA_MEMU_\w+', src.read_text()):
                     self.assertIn(name, abi, '%s uses %s' % (src.name, name))
 
+    @unittest.skipUnless(shutil.which('cc'), 'needs a C compiler')
+    def test_mesh_skip_formats_keys_only_when_enabled(self):
+        source = (VKA / 'vka_draw.c').read_text()
+        start = source.index('{ const char *sk = getenv("DM_VK_DRAW_SKIP_KEY")')
+        code = r'''
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static int formats, g_skipped;
+#define snprintf(...) (formats++, snprintf(__VA_ARGS__))
+static void draw(unsigned long long key) {
+    struct shader { unsigned long long key; } mesh = {key}, *sh[] = {[7] = &mesh};
+''' + source[start:source.index('{ int c = mesh_cut(', start)] + r'''
+}
+int main(void) {
+    draw(0xaf);
+    setenv("DM_VK_DRAW_SKIP_KEY", "", 1); draw(0xaf);
+    assert(!formats && !g_skipped);
+    setenv("DM_VK_DRAW_SKIP_KEY", "0000000000000044,00000000000000af", 1);
+    draw(0xaf);
+    assert(g_skipped == 1);
+    draw(0xbc);
+    assert(g_skipped == 1);
+}
+'''
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / 'mesh'
+            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Werror', '-x', 'c', '-', '-o', str(exe)], input=code, text=True, check=True)
+            subprocess.run([str(exe)], env={}, check=True)
+
     def test_switches_documented(self):
-        env = (REPO / 'docs/env_switches.tsv').read_text()
+        env = (REPO / 'peanuts-docs/reference/env_switches.tsv').read_text()
         for name in ('DM_VK_MESH_EMU', 'DM_VK_MESH_EMU_MB'):
             self.assertRegex(env, r'(?m)^%s\t' % name)
 

@@ -1236,10 +1236,11 @@ void texture_swizzle(NVNtextureBuilder *builder, NVNtextureSwizzle r, NVNtexture
     state.swz = r | (g << 3) | (b << 6) | (a << 9);
 }
 
-void get_texture_swizzle(const NVNtexture *texture, NVNtextureSwizzle *r, NVNtextureSwizzle *g,
+template<class State, class Object>
+void get_texture_swizzle(const Object *texture, NVNtextureSwizzle *r, NVNtextureSwizzle *g,
                          NVNtextureSwizzle *b, NVNtextureSwizzle *a)
 {
-    const auto &state = *reinterpret_cast<const tex_t *>(texture);
+    const auto &state = *reinterpret_cast<const State *>(texture);
     const std::array outputs{r, g, b, a};
     for (unsigned i = 0; i < outputs.size(); ++i)
         if (outputs[i]) *outputs[i] = static_cast<NVNtextureSwizzle>(
@@ -1409,6 +1410,28 @@ void view_swizzle(NVNtextureView *view, NVNtextureSwizzle r, NVNtextureSwizzle g
 
 const view_t &texture_view(const NVNtextureView *view) { return *reinterpret_cast<const view_t *>(view); }
 
+struct TexelBlockRegion {
+    uint32_t x, y;
+    uint64_t bytes, rows;
+};
+
+// NVN CPU transfers use complete encoded blocks even when the requested
+// extent ends inside a block in the middle of a mip. As in write_region_bl,
+// round the extent up independently of the origin, then check storage below.
+static bool texel_blocks(const NVNcopyRegion &r, uint32_t width, uint32_t height,
+                         int bw, int bh, int bpb, TexelBlockRegion &out)
+{
+    if (!bpb || !bw || !bh || r.xoffset < 0 || r.yoffset < 0 || r.width <= 0 || r.height <= 0 ||
+        r.xoffset % bw || r.yoffset % bh ||
+        uint64_t(r.xoffset) + r.width > width || uint64_t(r.yoffset) + r.height > height)
+        return false;
+    const uint64_t x = uint64_t(r.xoffset / bw) * bpb;
+    if (x > UINT32_MAX) return false;
+    out = {uint32_t(x), uint32_t(r.yoffset / bh),
+           (uint64_t(r.width) + bw - 1) / bw * bpb, (uint64_t(r.height) + bh - 1) / bh};
+    return true;
+}
+
 template<bool Read>
 void transfer_texels(const NVNtexture *texture, const NVNtextureView *view, const NVNcopyRegion *region,
                      std::conditional_t<Read, void *, const void *> data, ptrdiff_t row_stride,
@@ -1427,14 +1450,15 @@ void transfer_texels(const NVNtexture *texture, const NVNtextureView *view, cons
     int bw, bh;
     const auto bpb = nvn_fmt_bpb(image.d.format, &bw, &bh);
     const auto width = std::max(1u, image.d.width >> level), height = std::max(1u, image.d.height >> level);
-    if (!bpb || r.xoffset % bw || r.yoffset % bh ||
-        uint64_t(r.xoffset) + r.width > width || uint64_t(r.yoffset) + r.height > height ||
-        (r.width % bw && uint64_t(r.xoffset) + r.width != width) ||
-        (r.height % bh && uint64_t(r.yoffset) + r.height != height))
+    TexelBlockRegion blocks{};
+    if (!texel_blocks(r, width, height, bw, bh, bpb, blocks)) {
+        std::fprintf(stderr, "[RED] NVN %s%s format=%d target=%d flags=%#x level=%u size=%ux%u block=%dx%d bpb=%d offset=%d,%d extent=%dx%d pitch=%lld\n",
+                     host_source ? "host " : "", Read ? "read" : "write", int(image.d.format),
+                     int(image.d.target), unsigned(image.d.flags), level, width, height, bw, bh, int(bpb),
+                     r.xoffset, r.yoffset, r.width, r.height, static_cast<long long>(row_stride));
         unsupported_nvn("NVN texel transfer block region");
-    const uint32_t x = uint32_t(r.xoffset / bw) * bpb, y = r.yoffset / bh;
-    const auto rows = (uint64_t(r.height) + bh - 1) / bh;
-    const auto bytes = (uint64_t(r.width) + bw - 1) / bw * bpb;
+    }
+    const auto [x, y, bytes, rows] = blocks;
     const auto pitch = row_stride ? uint64_t(row_stride) : bytes;
     if (pitch < bytes || pitch > UINT64_MAX / rows)
         unsupported_nvn("NVN texel transfer row stride");
@@ -1466,7 +1490,7 @@ void transfer_texels(const NVNtexture *texture, const NVNtextureView *view, cons
         if (layer >= image.L.layers)
             unsupported_nvn("NVN texel transfer array layer");
         if (linear) {
-            const auto stride = image.d.stride ? image.d.stride : image.L.layer_size / height;
+            const auto stride = nvn_tex_linear_stride(&image.d, &image.L, 0);
             if (level || volume || x + bytes > stride || (y + rows - 1) * stride + x + bytes > image.L.layer_size)
                 unsupported_nvn("NVN texel transfer linear layout");
             for (uint64_t row = 0; row < rows; ++row)
@@ -1479,6 +1503,21 @@ void transfer_texels(const NVNtexture *texture, const NVNtextureView *view, cons
                                    &slices, &base, &tile_height, &tile_depth, &block_bytes) ||
                 slice >= slices || x + bytes > row_bytes || y + rows > block_rows)
                 unsupported_nvn("NVN texel transfer block-linear layout");
+            // Whole levels can use the shared GOB walk. Partial regions
+            // and volume slices still need the checked byte-offset path.
+            if (!volume && !x && !y && bytes == row_bytes && rows == block_rows &&
+                base <= image.L.size && image.L.layer_size &&
+                uint64_t(layer + 1) <= image.L.size / image.L.layer_size) {
+                int result;
+                if constexpr (Read)
+                    result = nvn_deswizzle(&image.d, level, unsigned(layer), image.mem,
+                                           static_cast<uint8_t *>(data) + z * slice_pitch, pitch);
+                else
+                    result = nvn_swizzle(&image.d, level, unsigned(layer),
+                                         static_cast<const uint8_t *>(data) + z * slice_pitch, pitch, image.mem);
+                if (result) unsupported_nvn("NVN full level transfer");
+                continue;
+            }
             const auto storage_row = std::max(row_bytes, nvn_tex_level_gobs(&image.d, level) * 64);
             for (uint32_t row = 0; row < rows; ++row) {
                 for (uint32_t offset = 0; offset < bytes;) {
@@ -1492,7 +1531,7 @@ void transfer_texels(const NVNtexture *texture, const NVNtextureView *view, cons
             }
         }
     }
-    if (!Read && renderer) renderer->remove_color_target(image.serial);
+    if (!Read && renderer) renderer->flush_cpu_texture(image.serial);
 }
 
 void read_texels_strided(const NVNtexture *texture, const NVNtextureView *view, const NVNcopyRegion *region,
@@ -1524,8 +1563,7 @@ void flush_texels(const NVNtexture *texture, const NVNtextureView *, const NVNco
     if (!renderer) return;
     if (renderer->has_color_target(image.serial))
         unsupported_nvn("nvnTextureFlushTexels for a D3D12 attachment");
-    // Raw CPU writes through mapped pools also invalidate the cached upload.
-    renderer->remove_color_target(image.serial);
+    renderer->flush_cpu_texture(image.serial);
 }
 
 NVNboolean view_get_levels(const NVNtextureView *view, int *base, int *count)
@@ -1915,9 +1953,15 @@ NVNboolean event_initialize(NVNevent *event, const NVNeventBuilder *builder)
         pool->size < 4 || uint64_t(offset) > pool->size - 4 ||
         reinterpret_cast<uintptr_t>(pool->mem + offset) % std::atomic_ref<uint32_t>::required_alignment)
         return 0;
-    *reinterpret_cast<ev_t *>(event) = {event_magic, reinterpret_cast<uint32_t *>(pool->mem + offset)};
+    *reinterpret_cast<ev_t *>(event) = {event_magic, reinterpret_cast<uint32_t *>(pool->mem + offset), pool, offset};
     return 1;
 }
+
+const NVNmemoryPool *event_pool(const NVNevent *event)
+{
+    return reinterpret_cast<const NVNmemoryPool *>(reinterpret_cast<const ev_t *>(event)->pool);
+}
+int64_t event_offset(const NVNevent *event) { return reinterpret_cast<const ev_t *>(event)->off; }
 
 void event_finalize(NVNevent *event) { *reinterpret_cast<ev_t *>(event) = {}; }
 
@@ -2143,6 +2187,8 @@ void switch_segment(CommandState &state, uint8_t *next, size_t size, bool borrow
     state.end = next + size;
     state.borrowed = borrowed;
     if (!borrowed) state.used = 0;
+    // Publish a single snapshot for other threads querying capacity during recording.
+    std::atomic_ref(state.mem_size).store(state.used + size, std::memory_order_relaxed);
 }
 
 void command_memory(NVNcommandBuffer *command, const NVNmemoryPool *pool, ptrdiff_t offset, size_t size)
@@ -2180,7 +2226,9 @@ size_t command_memory_free(const NVNcommandBuffer *command)
 
 size_t command_memory_size(const NVNcommandBuffer *command)
 {
-    return command_memory_free(command) + command_memory_used(command);
+    // The MinGW library cannot instantiate atomic_ref<const uint64_t>::load.
+    auto &size = const_cast<uint64_t &>(commands(command).mem_size);
+    return std::atomic_ref(size).load(std::memory_order_relaxed);
 }
 
 void command_begin(NVNcommandBuffer *command)
@@ -2243,6 +2291,7 @@ NVNcommandHandle command_end(NVNcommandBuffer *command)
     register_command_segment(state, nullptr);
     if (state.borrowed) {
         state.cur = state.end = nullptr;
+        std::atomic_ref(state.mem_size).store(state.used, std::memory_order_relaxed);
         state.borrowed = false;
     }
     state.recording = 0;
@@ -3100,7 +3149,8 @@ PFNNVNGENERICFUNCPTRPROC lookup_nvn(const NVNdevice *, const char *name) noexcep
         HostImport{"nvnTextureFinalize", reinterpret_cast<uint64_t>(texture_finalize)},
         HostImport{"nvnTextureGetFlags", reinterpret_cast<uint64_t>(get_texture_parameter<&nvn_texdesc::flags, NVNtextureFlags>)},
         HostImport{"nvnTextureGetFormat", reinterpret_cast<uint64_t>(get_texture_parameter<&nvn_texdesc::format, NVNformat>)},
-        HostImport{"nvnTextureGetSwizzle", reinterpret_cast<uint64_t>(get_texture_swizzle)},
+        HostImport{"nvnTextureGetSwizzle", reinterpret_cast<uint64_t>(get_texture_swizzle<tex_t, NVNtexture>)},
+        HostImport{"nvnTextureBuilderGetSwizzle", reinterpret_cast<uint64_t>(get_texture_swizzle<tex_builder_t, NVNtextureBuilder>)},
         HostImport{"nvnTextureGetTarget", reinterpret_cast<uint64_t>(get_texture_parameter<&nvn_texdesc::target, NVNtextureTarget>)},
         HostImport{"nvnTextureGetWidth", reinterpret_cast<uint64_t>(get_texture_parameter<&nvn_texdesc::width, int>)},
         HostImport{"nvnTextureGetHeight", reinterpret_cast<uint64_t>(get_texture_parameter<&nvn_texdesc::height, int>)},
@@ -3171,6 +3221,8 @@ PFNNVNGENERICFUNCPTRPROC lookup_nvn(const NVNdevice *, const char *name) noexcep
         HostImport{"nvnEventBuilderSetStorage", reinterpret_cast<uint64_t>(event_storage)},
         HostImport{"nvnEventInitialize", reinterpret_cast<uint64_t>(event_initialize)},
         HostImport{"nvnEventFinalize", reinterpret_cast<uint64_t>(event_finalize)},
+        HostImport{"nvnEventGetMemoryPool", reinterpret_cast<uint64_t>(event_pool)},
+        HostImport{"nvnEventGetMemoryOffset", reinterpret_cast<uint64_t>(event_offset)},
         HostImport{"nvnEventGetValue", reinterpret_cast<uint64_t>(event_value)},
         HostImport{"nvnEventSignal", reinterpret_cast<uint64_t>(event_signal)},
         HostImport{"nvnSyncFinalize", reinterpret_cast<uint64_t>(sync_finalize)},
@@ -3415,15 +3467,39 @@ void test_windows_graphics_locks()
     pool.magic = MAGIC('P', 'O', 'O', 'L');
     pool.mem = memory[0].data();
     pool.size = memory[0].size();
+    NVNeventBuilder builder{};
+    NVNevent event{};
+    auto *storage = reinterpret_cast<NVNmemoryPool *>(&pool);
+    event_storage(&builder, storage, 4);
+    if (!event_initialize(&event, &builder) || event_pool(&event) != storage || event_offset(&event) != 4)
+        throw std::runtime_error("NVN event storage query failed");
+    event_finalize(&event);
+    TexelBlockRegion blocks{};
+    int bw, bh;
+    const int bpb = nvn_fmt_bpb(NVN_FORMAT_RGTC1_UNORM, &bw, &bh);
+    if (!texel_blocks({0, 384, 0, 512, 126, 1}, 2560, 2560, bw, bh, bpb, blocks) ||
+        blocks.x || blocks.y != 96 || blocks.bytes != 1024 || blocks.rows != 32 ||
+        !texel_blocks({4, 0, 0, 5, 1, 1}, 16, 16, bw, bh, bpb, blocks) ||
+        blocks.x != 8 || blocks.bytes != 16 || blocks.rows != 1 ||
+        texel_blocks({4, 0, 0, 13, 1, 1}, 16, 16, bw, bh, bpb, blocks))
+        throw std::runtime_error("NVN compressed texel region accounting failed");
+    std::puts("NVN partial compressed block extents passed");
+    NVNtextureBuilder tex{};
+    texture_swizzle(&tex, NVN_TEXTURE_SWIZZLE_B, NVN_TEXTURE_SWIZZLE_G, NVN_TEXTURE_SWIZZLE_R, NVN_TEXTURE_SWIZZLE_A);
+    NVNtextureSwizzle red{}, blue{};
+    get_texture_swizzle<tex_builder_t>(&tex, &red, nullptr, &blue, nullptr);
+    if (red != NVN_TEXTURE_SWIZZLE_B || blue != NVN_TEXTURE_SWIZZLE_R)
+        throw std::runtime_error("NVN builder swizzle query failed");
     for (unsigned round = 0; round < 2; ++round) {
         command_memory(&command, reinterpret_cast<NVNmemoryPool *>(&pool), 0, 32);
+        if (command_memory_size(&command) != 32) throw std::runtime_error("NVN command capacity changed");
         command_begin(&command);
         command_record(&command, OP_CLEAR_BUF, sizeof(p_clear_buf));
         const auto handle = command_end(&command);
         const auto &first = recordings.at(handle);
         if (handle != reinterpret_cast<uint64_t>(pool.mem) || first.bytes.size() != 16 ||
             recordings.size() != 2 || !recordings.at(first.next).storage || !pending_segments.empty() ||
-            command_memory_used(&command) != 56)
+            command_memory_used(&command) != 56 || command_memory_size(&command) != 56)
             throw std::runtime_error("Borrowed command segment did not follow its guest handle");
         if (round) device_finalize_command_handle(nullptr, handle);
     }

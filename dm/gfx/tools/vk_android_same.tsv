@@ -1,4 +1,4 @@
-# vk_android_build.py: tool changes whose Android shader libraries are byte-identical to an earlier version's (vk_android_build.py vk_version, android/SHADERS.md#versions).
+# vk_android_build.py: tool changes whose Android shader libraries are byte-identical to an earlier version's (vk_android_build.py vk_version, peanuts-docs/development/android/SHADERS.md#versions).
 # A row is added only after a full build with the new tools reproduced the earlier library byte for byte; its digest is then that library's version.
 # tools digest	library version	evidence
 e2662a2b6a96	e38a586a8a89	result cache, progress lines, ctypes seam (35331832 on e38a586a8a89): full DKB build 2026-11-03, dmsh_vk.lib, index.json and _vk_build.json byte-identical

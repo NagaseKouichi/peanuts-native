@@ -1,7 +1,6 @@
 // The Android H.264 decoder (plat/movie_avc_android.c) on Linux against a stand-in MediaCodec (stub_media/), for the measured reorder bound: which streams are held and
 // measured, the SPS the decoder is configured with, and that every picture still comes out, in presentation order. The stand-in decoder orders pictures by their packet
 // time and keeps as many as its SPS allows (bitstream_restriction max_num_reorder_frames, else the level's DPB, as c2.qti.avc.decoder did; 0 in low latency).
-// Built twice: as is, and with DM_GAME_AVC_REORDER=1 (a profile's avc_reorder) as t_android_mavc_prof.
 #include "../dm.h"
 #include <sys/wait.h>
 #include <unistd.h>
@@ -125,13 +124,6 @@ static void t_measured(void) {
     const sps_t mp = {77, 42, 0, 4, 100, 57, 0};   // Metroid Prime Remastered's menu movie: 1600x900 Main, level 4.2, POC type 0, no VUI: the level's DPB is 6
     uint8_t sps[64]; size_t ns = mk_sps(&mp, sps);
     reset(); int n = stream(gop_pbbb, 10);
-#if DM_GAME_AVC_REORDER > 0
-    play(&mp, frames, 1, 1, 0);
-    uint8_t want[700]; size_t nw = avc_sps_with_reorder(sps, ns, DM_GAME_AVC_REORDER, want, sizeof want);
-    CHECK(mc.configured == 1 && mc.last.ncsd0 == 4 + nw && !memcmp(mc.last.csd0 + 4, want, nw), "the profile's avc_reorder: configured at the first packet with its bound, as before");
-    play(&mp, frames + 1, n - 1, 0, 1); take_all(1);
-    CHECK(nout == n && in_order(), "the profile's bound: %d of %d pictures, in order %d", nout, n, in_order());
-#else
     play(&mp, frames, 5, 1, 0);
     CHECK(mc.made == 0 && nout == 0, "the first 5 pictures are held: decoders %d, pictures %d", mc.made, nout);
     play(&mp, frames + 5, 1, 0, 2);
@@ -163,7 +155,6 @@ static void t_measured(void) {
     CHECK(mc.configured == 2 && mc.last.ncsd0 == 4 + ns && !memcmp(mc.last.csd0 + 4, sps, ns) && a->rm_failed, "at the IDR the decoder is made again with the stream's SPS (configured %d)", mc.configured);
     take_all(1);
     CHECK(nout == n + 1 && before == n - 1, "every picture still out: %d of %d (before the IDR %d: the one the bound kept came out at the drain)", nout, n + 1, before);
-#endif
 }
 static void t_unchanged(void) {   // streams not measured: configured at their first packet with their own SPS, as before
     static const struct { sps_t s; int low_latency; const char *what; } k[] = {
@@ -176,9 +167,6 @@ static void t_unchanged(void) {   // streams not measured: configured at their f
         fr f[8] = {{0, 1}, {2, 1}, {4, 1}, {6, 1}, {8, 1}, {10, 1}, {12, 1}, {14, 1}};
         if (k[i].s.restrict_reorder) { fr g[8] = {{0, 1}, {4, 1}, {2, 0}, {8, 1}, {6, 0}, {12, 1}, {10, 0}, {14, 1}}; memcpy(f, g, sizeof f); }
         play(&k[i].s, f, 1, 1, 0);
-#if DM_GAME_AVC_REORDER > 0   // the profile's bound reaches every SPS without one, as before
-        { uint8_t w[700]; size_t nw = avc_sps_with_reorder(sps, ns, DM_GAME_AVC_REORDER, w, sizeof w); if (nw) { memcpy(sps, w, nw); ns = nw; } }
-#endif
         CHECK(mc.configured == 1 && mc.last.ncsd0 == 4 + ns && !memcmp(mc.last.csd0 + 4, sps, ns) && mc.last.low_latency == k[i].low_latency, "%s: configured %d, csd-0 as the stream's, low latency %d", k[i].what, mc.configured, mc.last.low_latency);
         play(&k[i].s, f + 1, 7, 0, 1); take_all(1);
         CHECK(nout == 8 && in_order(), "%s: %d pictures, in order %d", k[i].what, nout, in_order());
@@ -186,9 +174,6 @@ static void t_unchanged(void) {   // streams not measured: configured at their f
 }
 static int env_off_child(void) {   // DM_AVC_REORDER_AUTO=0 (read once: this binary run again with it)
         const sps_t mp = {77, 42, 0, 4, 100, 57, 0}; uint8_t sps[64]; size_t ns = mk_sps(&mp, sps);
-#if DM_GAME_AVC_REORDER > 0
-        { uint8_t w[700]; size_t nw = avc_sps_with_reorder(sps, ns, DM_GAME_AVC_REORDER, w, sizeof w); memcpy(sps, w, nw); ns = nw; }
-#endif
         reset(); int n = stream(gop_pbbb, 4); play(&mp, frames, 1, 1, 0);
         int ok = mc.configured == 1 && mc.last.ncsd0 == 4 + ns && !memcmp(mc.last.csd0 + 4, sps, ns);
         play(&mp, frames + 1, n - 1, 0, 1); take_all(1);
@@ -207,6 +192,6 @@ int main(int argc, char **argv) {
     t_measured(); t_unchanged(); t_env_off();
     mavc_free(a);
     if (fails) { printf("t_android_mavc: %d failures\n", fails); return 1; }
-    printf("t_android_mavc%s: ok\n", DM_GAME_AVC_REORDER > 0 ? " (profile avc_reorder)" : "");
+    printf("t_android_mavc: ok\n");
     return 0;
 }

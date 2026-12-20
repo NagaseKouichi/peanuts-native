@@ -25,7 +25,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The app's side of the PC link (peanuts/docs/CONTROL.md, "A file from the PC"): ctl/pc.json read when it changes (a FileObserver on ctl/) and when the
+ * The app's side of the PC link (peanuts-docs/development/CONTROL.md, "A file from the PC"): ctl/pc.json read when it changes (a FileObserver on ctl/) and when the
  * launcher comes to the front, the requests the player's taps add (kept in the app's own files, listed in status.json), and Settings › Library's Ignore PCs
  * and Last PC. While a game runs, while Ignore PCs is on, and once the file is a minute old, there is no PC: {@link #now} is null. Nothing here deletes a file.
  */

@@ -25,6 +25,7 @@ const movie_import *windows_movie_imports(size_t *count);
     static ret cname(__VA_ARGS__)
 
 void *guest_sym(const char *name);
+int dm_guest_unmapped(uintptr_t address, size_t size);
 int plat_mem_read(uint64_t address, void *out, size_t size);
 uint64_t now_ns(void);
 int nvn_host_write_texture(const void *texture, const void *source, int width, int height,

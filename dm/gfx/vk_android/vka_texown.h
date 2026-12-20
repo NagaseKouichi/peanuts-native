@@ -1,7 +1,7 @@
 // Which texture object owns a serial: the one nvnTextureInitialize ran on (vka_tex.c mtl_tex_init / mtl_tex_release), free of Vulkan so the Mac's unit test
 // (dm/host/tests/t_android_texown.c) can check it.
 // NVNtexture is plain data, and engines copy it by value and finalize the copy while the original stays in use (Ocarina of Time every few frames, Breath of the Wild about
-// 100 a frame, found upstream: nxnative 6121fd75, docs/reference/nvn-objects.md "Finalizing a copy of a texture object"). The copy carries the original's serial, and the
+// 100 a frame, found upstream: nxnative 6121fd75, peanuts-docs/reference/nvn-objects.md "Finalizing a copy of a texture object"). The copy carries the original's serial, and the
 // replay keys its images by serial, so the copy's Finalize let go of the original's image while the original still drew with it: a CPU-filled texture was made and uploaded
 // again at its next use, and one the GPU had drawn (a render target, a terrain tile's normal map) came back as zeros or as the stale bytes of its storage.
 // A Finalize, or a re-Initialize of a live object, ends the texture unless another object is its owner and still holds the texture's magic and serial (read without faulting:

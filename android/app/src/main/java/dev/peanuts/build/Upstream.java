@@ -77,6 +77,46 @@ final class Upstream {
         return call(k("DumpCheck"), null, "check", new Class<?>[] {File.class, boolean.class, boolean.class}, dump, needFree, anyBuild);
     }
 
+    /**
+     * The application of a collection's game (titleId is program n &gt; 0 of it, with a profile, and its program 0 has none: Kingdom Hearts HD 1.5+2.5 ReMIX's
+     * games), null for every other title. The import takes the application from the files, the one .nup of all its games. A Switch 1 application's only
+     * (01...): a Switch 2 Edition's program 1 is 04... beside its 01... application (Profile.otherPrograms), whose ID this cannot make from its own
+     */
+    static String collectionApp(String titleId) {
+        if (titleId == null || !titleId.matches("01[0-9A-Fa-f]{14}")) return null;
+        long t = Long.parseUnsignedLong(titleId, 16);
+        if ((t & 0xF) == 0) return null;
+        String app = String.format(java.util.Locale.ROOT, "%016X", t & ~0xFL);
+        try {
+            Class<?> profile = k("Profile");
+            Class<?>[] s = {String.class};
+            return call(profile, null, "of", s, titleId.toUpperCase(java.util.Locale.ROOT)) != null && call(profile, null, "of", s, app) == null ? app : null;
+        } catch (ReflectiveOperationException | RuntimeException e) { return null; }
+    }
+
+    /** Pack.nupMembers(nup): the games of a collection's .nup, empty for every other file */
+    static List<String> collectionGames(File nup) {
+        List<String> out = new java.util.ArrayList<>();
+        try { for (Object id : (List<?>) call(k("Pack"), null, "nupMembers", new Class<?>[] {File.class}, nup)) out.add(String.valueOf(id)); }
+        catch (ReflectiveOperationException | RuntimeException e) { android.util.Log.w("peanuts", "collection " + nup + ": " + e); }
+        return out;
+    }
+
+    /** DumpCheck.checkProgram(dump, n, needFree): program n &gt; 0 of a .nup as a job's game, the same Result as dumpCheck */
+    static Object dumpCheckProgram(File dump, int n, boolean needFree) throws ReflectiveOperationException {
+        return call(k("DumpCheck"), null, "checkProgram", new Class<?>[] {File.class, int.class, boolean.class}, dump, n, needFree);
+    }
+
+    /**
+     * The program of a collection's .nup that titleId is (Pack.nupMembers: a game of Kingdom Hearts HD 1.5+2.5 ReMIX, whose menu, program 0, has no profile),
+     * 0 for every other game and card
+     */
+    static int collectionProgram(File dump, String titleId) {
+        if (dump == null || titleId == null || !titleId.matches("[0-9A-Fa-f]{16}")) return 0;
+        for (String id : collectionGames(dump)) if (titleId.equalsIgnoreCase(id)) return (int) (Long.parseUnsignedLong(titleId, 16) & 0xF);
+        return 0;
+    }
+
     static File workOf(File dump, String titleId) throws ReflectiveOperationException {
         return (File) call(k("DumpCheck"), null, "workOf", new Class<?>[] {File.class, String.class}, dump, titleId);
     }
@@ -88,6 +128,18 @@ final class Upstream {
             return p == null ? 0 : ((Number) get(p, "shaderTotal")).intValue();
         } catch (ReflectiveOperationException | RuntimeException e) {
             return 0;
+        }
+    }
+
+    /** Profile.otherPrograms(titleId): the title IDs of the other programs of the game this app has profiles for (SONIC X SHADOW GENERATIONS' program 1), "" for none */
+    static String otherPrograms(String titleId) {
+        try {
+            StringBuilder s = new StringBuilder();
+            for (Object p : (java.util.List<?>) call(k("Profile"), null, "otherPrograms", new Class<?>[] {String.class}, titleId))
+                s.append(s.length() == 0 ? "" : ", ").append(str(get(p, "titleId")));
+            return s.toString();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return "";
         }
     }
 
@@ -144,6 +196,11 @@ final class Upstream {
         return call(k("Job"), null, "create", new Class<?>[] {k("DumpCheck$Result"), File.class}, dumpResult, appPack);
     }
 
+    /** A job of program n &gt; 0 (Job.program, as Job.createProgram marks one): its steps run on program/&lt;n&gt;/ with pack_android.py --program n */
+    static void jobProgram(Object job, int n) throws ReflectiveOperationException {
+        try { ((org.json.JSONObject) get(job, "o")).put("program", n); } catch (org.json.JSONException e) { throw new ReflectiveOperationException("program", e); }
+    }
+
     static Object jobAdopt(Object dumpResult, File packDir, boolean code, boolean shaders) throws ReflectiveOperationException {
         return call(k("Job"), null, "adopt", new Class<?>[] {k("DumpCheck$Result"), File.class, boolean.class, boolean.class}, dumpResult, packDir, code, shaders);
     }
@@ -191,6 +248,15 @@ final class Upstream {
     }
 
     static File jobFile(Object job) throws ReflectiveOperationException { return (File) get(job, "file"); }
+
+    /**
+     * Ondevice.Panel.programDue(dumpResult, c): the first program n &gt; 0 of a .nup game that this app has a profile for and that has no build in the app's packs/
+     * nor beside the game, as a saved job; its job file, null when every such program has a build (or the game is not a .nup)
+     */
+    static File programDue(Context c, Object dumpResult) throws ReflectiveOperationException {
+        Object j = call(k("Ondevice$Panel"), null, "programDue", new Class<?>[] {k("DumpCheck$Result"), Context.class}, dumpResult, c);
+        return j == null ? null : jobFile(j);
+    }
     static String jobState(Object job) throws ReflectiveOperationException { return str(call(job.getClass(), job, "state", new Class<?>[0])); }
     static String jobName(Object job) throws ReflectiveOperationException { return str(call(job.getClass(), job, "name", new Class<?>[0])); }
     static File jobDump(Object job) throws ReflectiveOperationException { return (File) call(job.getClass(), job, "dump", new Class<?>[0]); }

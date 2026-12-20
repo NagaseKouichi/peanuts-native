@@ -119,7 +119,7 @@ def cas_path(romfs, cid, chunks):
     """The cas file a cas id names"""
     pi, n = struct.unpack_from('>IH', cid, 2)
     if pi not in chunks: raise ValueError(f'cas id {cid.hex()}: no install chunk has persistentIndex {pi:#x}')
-    return os.path.join(romfs, 'Patch' if cid[1] else 'Data', 'NX', chunks[pi], f'cas_{n:02d}.cas')
+    return os.path.join(romfs, 'Patch' if cid[1] else 'Data', 'NX', *chunks[pi].split('/'), f'cas_{n:02d}.cas')   # PEANUTS: the chunk name's '/' as the host's separator (Windows)
 
 
 def manifest(d, off):
@@ -139,6 +139,12 @@ def manifest(d, off):
     return hl + 4, [(name(a), s) for a, s in ebx], [(name(a), s, t) for (a, s), t in zip(res, types)], [(g, lo, ls) for g, lo, ls in ch]
 
 
+class Damaged(ValueError):   # PEANUTS
+    """A superbundle table or a cas file that is not what the tables beside it say: path is the file, the message what was found there. resources raises it in
+    place of the bare ValueError or struct.error of the reader that met it, so the split can name the file and say it is damaged (shader_split.frostbite_jobs)"""
+    def __init__(self, path, why): super().__init__(str(why)); self.path = path
+
+
 def resources(romfs, rtype):
     """Every res of type rtype (a name_hash) the bundles of every superbundle hold → {(cas path, offset, stored size): (size, name)}, each stored copy once. Data/ and Patch/ are read
     alike: a shader's key is its content, so a base copy the update replaced only adds a shader the game no longer uses"""
@@ -149,11 +155,20 @@ def resources(romfs, rtype):
         return maps[p]
     try:
         for t in tocs(romfs):
-            for ents in toc_bundles(_read(t), t):
+            # PEANUTS begin: a table that cannot be read, a manifest that is not where its table says, or one that does not fit its table, names its file (Damaged).
+            # The same game version's files read whole elsewhere, so this is the file, not the format: an update that does not belong to the base, or a bad copy
+            try: bundles = toc_bundles(_read(t), t)
+            except (ValueError, struct.error) as e: raise Damaged(t, e) from None
+            for ents in bundles:
                 cid, off, size = ents[0]
-                mlen, ebx, res, ch = manifest(view(cas_path(romfs, cid, chunks)), off)
-                if mlen != size: raise ValueError(f'{t}: a bundle manifest of {mlen:#x} bytes, the toc says {size:#x}')
-                if len(ebx) + len(res) + len(ch) != len(ents) - 1: raise ValueError(f'{t}: a bundle of {len(ebx) + len(res) + len(ch)} items with {len(ents) - 1} entries')
+                try: cas = cas_path(romfs, cid, chunks)
+                except (ValueError, struct.error) as e: raise Damaged(t, e) from None
+                try: mlen, ebx, res, ch = manifest(view(cas), off)
+                except FileNotFoundError: raise Damaged(cas, 'the file is not there') from None
+                except (ValueError, struct.error) as e: raise Damaged(cas, e) from None
+                if mlen != size: raise Damaged(cas, f'a bundle manifest of {mlen:#x} bytes at {off:#x}, {os.path.basename(t)} says {size:#x}')
+                if len(ebx) + len(res) + len(ch) != len(ents) - 1: raise Damaged(cas, f'a bundle of {len(ebx) + len(res) + len(ch)} items at {off:#x}, {os.path.basename(t)} has {len(ents) - 1} entries for it')
+                # PEANUTS end
                 for (nm, sz, ty), (c, o, s) in zip(res, ents[1 + len(ebx):]):
                     if ty == rtype: out[(cas_path(romfs, c, chunks), o, s)] = (sz, nm)
     finally:

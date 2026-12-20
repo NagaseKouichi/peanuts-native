@@ -174,7 +174,40 @@ final class PackCheck {
                 return null;
             }
         }
+        // The UI at the picture's shape (game.tsv ue_ui_layout, pack_android.py ui_overlay): a pack from before it has no ui_shape row; Prepare again (its pack step) adds it.
+        // A pack step that tried and failed writes the row as "-", so the check does not ask again and again
+        byte[] gt = t.get(gd + "game.tsv");
+        if (gt != null && new String(gt, StandardCharsets.UTF_8).replace("\r", "").contains("\nue_ui_layout\t")) {
+            if (p.uiShape.isEmpty()) return false;
+            byte[] tool = t.get("dm/tools/ue_ui_aspect.py");   // made by another tool or from other rows: Prepare again remakes it
+            if (!p.uiShape.equals("-") && tool != null && !uiStamp(tool, gt).equals(uiStampOf(new File(p.dir, p.uiShape)))) return false;
+        }
         return true;
+    }
+
+    /** ue_ui_aspect.py stamp(): sha256 of the tool (CRLF as LF), a NUL, and the profile's ue_ui rows joined by LF; the first 16 hex digits */
+    static String uiStamp(byte[] tool, byte[] gameTsv) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            md.update(new String(tool, StandardCharsets.ISO_8859_1).replace("\r\n", "\n").getBytes(StandardCharsets.ISO_8859_1));
+            md.update((byte) 0);
+            StringBuilder rows = new StringBuilder();
+            for (String l : new String(gameTsv, StandardCharsets.UTF_8).replace("\r", "").split("\n", -1))
+                if (l.startsWith("ue_ui")) { if (rows.length() > 0) rows.append('\n'); rows.append(l.trim()); }
+            md.update(rows.toString().getBytes(StandardCharsets.UTF_8));
+            StringBuilder h = new StringBuilder();
+            for (byte b : md.digest()) h.append(String.format(java.util.Locale.ROOT, "%02x", b));
+            return h.substring(0, 16);
+        } catch (java.security.NoSuchAlgorithmException e) { return ""; }
+    }
+
+    /** The stamp row of a pack's UI overlay folder (ue_ui_aspect.tsv), "" without one */
+    static String uiStampOf(File dir) {
+        try {
+            for (String l : Files.readAllLines(new File(dir, "ue_ui_aspect.tsv").toPath(), StandardCharsets.UTF_8))
+                if (l.startsWith("stamp\t")) return l.substring(6).trim();
+        } catch (IOException e) { /* none */ }
+        return "";
     }
 
     /** The modules game.tsv's variant row of that name rewrites (pack_android.py variants: its second cell, main when empty) */

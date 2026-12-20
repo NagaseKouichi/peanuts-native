@@ -52,12 +52,13 @@ public final class StartView extends FrameLayout implements Choreographer.FrameC
         FrameLayout art = new FrameLayout(c);
         art.setClipChildren(false);
         ring = new View(c);
-        ring.setBackground(PUi.round(Color.TRANSPARENT, PUi.dp(c, 16) + gap, PUi.col(c, R.color.bn_banana), PUi.dp(c, 2)));
+        float corner = ThemeParts.radius(c, ThemeParts.Part.COVER, PUi.dp(c, 16)) + gap;   // the frame's corners round the cover's, in every theme and look
+        ring.setBackground(PUi.round(Color.TRANSPARENT, corner, PUi.col(c, R.color.bn_banana), PUi.dp(c, 2)));
         ring.setAlpha(0f);
         art.addView(ring, new FrameLayout.LayoutParams(PUi.dp(c, size) + 2 * gap, PUi.dp(c, size) + 2 * gap, Gravity.CENTER));
         tile = PUi.tile(c, "?", size);
         art.addView(tile, new FrameLayout.LayoutParams(PUi.dp(c, size), PUi.dp(c, size), Gravity.CENTER));
-        ThemeRing.apply(ring, tile);   // the chosen theme's ring, the cover round in it (Classic keeps its square)
+        ThemeRing.apply(ring, corner);   // the chosen theme's own frame (Classic keeps its banana yellow one)
         col.addView(art, PUi.wrap());
         info = new LinearLayout(c);
         info.setOrientation(LinearLayout.VERTICAL);

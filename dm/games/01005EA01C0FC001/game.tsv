@@ -1,0 +1,41 @@
+# Game profile of Sonic Generations, program 1 of SONIC X SHADOW GENERATIONS (01005EA01C0FC000; Switch, update 1.1.0 = v131072). Provisional: memory keys from
+# the survey (the NPDM), mem_used from the module sizes
+# Format: see dm/games/README.md
+# Program 0 (Shadow Generations) starts this program with nn::oe::ExecuteProgram(1, ...) from its game select; the importer writes it as a title of its own
+# (nximport_cli nup --program 1: the application's title ID + 1). Its files are the classic Hedgehog Engine's split archives (.00-.07, .pfd); the save is the
+# application's (pack.tsv application row)
+
+# ---- Identity ----
+title_id	01005EA01C0FC001
+program_id	01005EA01C0FC001
+
+# ---- App ----
+name	SONIC X SHADOW GENERATIONS - Sonic Generations
+ipa	SonicGenerations.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v131072	1.1.0	main=d91c67509c6aed8d949e33c6b1aee307	subsdk0=2f9e7f4ec017bb00e214af7c2fd70f4b	sdk=311deab1f062b504f3d646a49ddcd4e8
+package	v131072
+shader_versions	v131072
+
+# ---- Files ----
+modules	main subsdk0 sdk
+romfs_marker	movie/StaffRoll.usm
+zip_store	.00:.01:.02:.03:.04:.05:.06:.07:.awb:.pfd:.usm
+
+# ---- Memory ----
+# the NPDM declares 16 MB of system resource (virtual address memory) and a 39-bit address space, and main sets a heap: a 5 GB block with a large alias region
+mem_reserve	0x140000000
+mem_alias	0x118000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+address_space	39
+sys_resource	0x1000000
+# the modules are 100.7 MB before the rewrite, past the default 64 MB of used memory (program 0 needed the same for 81.6 MB)
+mem_used	0x7000000
+baseline	1
+
+# ---- Shader split (shader_split.py: raw/ and main) ----
+shader_groups	/raw/=raw /Sound/=sound /movie/=movie
+shader_note	SONIC X SHADOW GENERATIONS - Sonic Generations shaders

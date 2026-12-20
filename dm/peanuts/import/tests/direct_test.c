@@ -177,6 +177,47 @@ int main(int argc, char **argv) {
     snprintf(p, sizeof p, "%s/base/exefs/main", out1);
     CHECK(file_exists(p), "base/exefs/main present");
 
+    // The staged folder moved into place where a folder cannot be renamed (issue #2524): entry by entry, and by copy where a file cannot be renamed either
+    for (int how = NX_MOVE_ANY; how <= NX_MOVE_COPY; how++) {
+        char src[700], dst[700], q[800];
+        snprintf(src, sizeof src, "%s/mv_src_%d", dir, how); snprintf(dst, sizeof dst, "%s/mv_dst_%d", dir, how);
+        snprintf(q, sizeof q, "%s/exefs", src); nx_mkdir(src, 0755); nx_mkdir(q, 0755);
+        static uint8_t big[300000];
+        for (size_t i = 0; i < sizeof big; i++) big[i] = (uint8_t)(i * 131 + (size_t)how);
+        snprintf(q, sizeof q, "%s/exefs/main", src); FILE *f = fopen(q, "wb"); if (f) { fwrite(big, 1, sizeof big, f); fclose(f); }
+        snprintf(q, sizeof q, "%s/exefs/empty", src); f = fopen(q, "wb"); if (f) fclose(f);
+        snprintf(q, sizeof q, "%s/control.nacp", src); f = fopen(q, "wb"); if (f) { fputs("nacp", f); fclose(f); }
+        if (how != NX_MOVE_ANY) {   // something of an earlier try is there: the folder is used, the file replaced
+            snprintf(q, sizeof q, "%s/exefs", dst); nx_mkdir(dst, 0755); nx_mkdir(q, 0755);
+            snprintf(q, sizeof q, "%s/exefs/main", dst); f = fopen(q, "wb"); if (f) { fputs("old", f); fclose(f); }
+        }
+        CHECK(!nx_move_tree(src, dst, how), "move a folder, how %d (%s)", how, nximport_last_error());
+        snprintf(q, sizeof q, "%s/exefs/main", dst);
+        char *got = NULL; long n = -1;
+        f = fopen(q, "rb"); if (f) { got = malloc(sizeof big + 1); n = got ? (long)fread(got, 1, sizeof big + 1, f) : -1; fclose(f); }
+        CHECK(n == (long)sizeof big && !memcmp(got, big, sizeof big), "how %d: the large file arrived whole (%ld bytes)", how, n);
+        free(got);
+        snprintf(q, sizeof q, "%s/exefs/empty", dst); CHECK(file_exists(q), "how %d: the empty file arrived", how);
+        snprintf(q, sizeof q, "%s/control.nacp", dst); char *t = read_text(q); CHECK(t && !strcmp(t, "nacp"), "how %d: the file beside the folder arrived", how); free(t);
+        snprintf(q, sizeof q, "%s/exefs/main.partial", dst); CHECK(!file_exists(q), "how %d: no .partial left", how);
+        CHECK(!dir_exists(src), "how %d: the source folder is gone", how);
+    }
+    {
+        char q[700], r[700];
+        snprintf(q, sizeof q, "%s/mv_none", dir); snprintf(r, sizeof r, "%s/mv_none_dst", dir);
+        CHECK(nx_move_tree(q, r, NX_MOVE_ANY) != 0 && strstr(nximport_last_error(), "cannot move"), "a source that is not there is an error (%s)", nximport_last_error());
+    }
+    {   // a folder in the way (the earlier version's, not removed) is not a refused rename: the move fails as before, and no file is mixed into it
+        char src[700], dst[700], q[800];
+        snprintf(src, sizeof src, "%s/mv_busy", dir); snprintf(dst, sizeof dst, "%s/mv_busy_dst", dir);
+        nx_mkdir(src, 0755); nx_mkdir(dst, 0755);
+        snprintf(q, sizeof q, "%s/main", src); FILE *f = fopen(q, "wb"); if (f) { fputs("new", f); fclose(f); }
+        snprintf(q, sizeof q, "%s/subsdk1", dst); f = fopen(q, "wb"); if (f) { fputs("old", f); fclose(f); }
+        CHECK(nx_move_tree(src, dst, NX_MOVE_ANY) != 0 && strstr(nximport_last_error(), "rename"), "a folder in the way stops the move (%s)", nximport_last_error());
+        snprintf(q, sizeof q, "%s/main", dst); CHECK(!file_exists(q), "nothing was moved into the folder in the way");
+        snprintf(q, sizeof q, "%s/main", src); CHECK(file_exists(q), "the source is left whole");
+    }
+
     // 2. Direct RomFS reads: plain, LZ4, XCI, DLC, and one-shot read_file
     char spec[1400];
     snprintf(spec, sizeof spec, "nsp:%s|%s", plain.base, plain.upd);

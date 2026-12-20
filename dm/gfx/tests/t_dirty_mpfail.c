@@ -1,4 +1,4 @@
-// A failed mprotect in the dirty-page tracker (nvn_dirty.c; docs/reference/memory.md "A failed write protection hid CPU writes"). The tracker used to mark pages protected
+// A failed mprotect in the dirty-page tracker (nvn_dirty.c; peanuts-docs/reference/memory.md "A failed write protection hid CPU writes"). The tracker used to mark pages protected
 // whatever mprotect answered: a page left writable never faulted, so a CPU write after the upload was missed and the texture kept its first upload. On the phone mprotect
 // fails with ENOMEM once the process reaches vm.max_map_count; this test makes it fail on demand (t_mprotect below), with no effect or after changing the first page only
 // (Linux applies a protection mapping by mapping, so a failed call may have changed part of the range).

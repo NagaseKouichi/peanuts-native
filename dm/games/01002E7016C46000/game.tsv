@@ -40,6 +40,11 @@ app_pool	0x40000000
 # ---- Graphics ----
 # The game calls nvnDeviceSetDepthMode(near = 0), so its vertex shaders use the main0_z entries; the pipeline bases made before it runs are made for that mode
 depth_mode	zero
+# Default gates (peanuts-docs/development/development.md): baseline 2 takes DM_VK_IMG_DEAD, which sweeps superseded GPU-written images (without it the images grew
+# from 119 MiB to 10.7 GiB in 21 minutes and the screen went dark, #1992), and DM_VK_TEX_LINGER_FRESH, which keeps the dynamic-resolution scene targets the game
+# finalizes in the frame that draws them (one-frame black flashes of the world under the HUD, #1499, #2065). It also takes DM_VK_IMG_DECL_REMAKE (epoch 1), which
+# finds nothing to remake here: in the Turnip runs of #2065 no image was asked for a view in a format outside its list, and Qualcomm's driver has those views off
+baseline	2
 
 # ---- Shader split (shader_split.py; Unity Shader and ComputeShader objects, read by unityfs.py) ----
 # everything is under Data/: the player's serialized files and the StreamingAssets bundles

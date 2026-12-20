@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.2.1	2026-12-10	0.2.0	7a1f1c9578b035464081cdd9b8e75978dd00f50659ebc2fd4dfdeeca5f5a37a2
+changed	Its frame rate lock and its game code fixes come with this kit now, not with the app, so a later fix can reach you without an app update. The game's code is rewritten once at its next build; the shaders are kept. Nothing changes in play.	igawa6	1943,1920,1921
 version	1.2.0	2026-11-25	0.1.8	b33c891baf5c7eee89644869e59928e62e9ac1ae9808b9cbc6128fdc1bf8fd99
 new	Frame rate caps of 40 and 45 fps.	igawa6
 version	1.1.0	2026-11-21	0.1.6

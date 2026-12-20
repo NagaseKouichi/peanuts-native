@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	349fddad46d7a0d3ed7ceea4adb86c02b61cab4588cb9bfc0be6b5b612c0ffc6
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-30	0.1.10	c3ebb8e10e5b51d1032a0d1b6e8f01aa65a39c5d814794eb6734020632513484
 about	The frame rate data comes from the FPSLocker Warehouse.
 new	Builds update 1.4.0, with frame rate caps from 20 to 120 fps. 60 fps is the default.	igawa6	1181

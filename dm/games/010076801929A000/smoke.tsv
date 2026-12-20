@@ -1,0 +1,8 @@
+# Load Spring 2, confirm the journal, then walk outside the farm.
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
+android_save	spring-2
+android_keys	f90:A,f230:A,f365:A,f500:A,f660:A,f800:Left,f850:A,53:Left~0.20,55:A~0.25,65:LUp~2,70:LRight~2,75:LDown~2,80:LLeft~2
+android_secs	90
+android_reach	2200@87
+android_window	68	15
+android_shots	52,61,73,86

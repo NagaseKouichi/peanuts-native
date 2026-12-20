@@ -1,0 +1,53 @@
+# PEANUTS: new profile (not in Banana Native). Contra: Operation Galuga, update v131072 (the NACP's display version 1.0.2); the base game is not brought up.
+# PEANUTS: Unity 2021.3.29f1 IL2CPP, NVN, FMOD, SDK 16.2.4 (survey). Started from the NSP script's provisional profile; its survey ran on Linux, so the heap
+# PEANUTS: check did not run and the two memory keys are the survey's guess (README.md, Memory). The RomFS keeps its shaders in Unity asset bundles
+# PEANUTS: (shader_split.py reads them: 2,544 stage shaders). What it needs and the measurements are in README.md beside this file.
+
+# ---- Identity ----
+title_id	0100CF401A98E000
+program_id	0100CF401A98E000
+
+# ---- App ----
+name	Contra: Operation Galuga
+ipa	ContraOperationGaluga.ipa
+app_category	public.app-category.action-games
+
+# ---- Versions ----
+build	v131072	1.0.2	main=5ecfb8f85105fe3c156d0254f91dae23	subsdk0=091bc184412bfb0ec5e395eafa4f7dd1	sdk=12f161039300861f1054371f0e36b8c9
+package	v131072
+shader_versions	v131072
+# checked against the newest default-gate epoch on the device run of 2026-12-14
+baseline	3
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 sdk
+romfs_marker	Data/resources.resource
+zip_store	.assets:.bank:.dat:.png:.resource:.ress
+
+# ---- Memory ----
+# guess: the NPDM declares 16 MB of system resource (virtual address memory) and main sets a heap: a 5 GB block with a large alias region; the heap check sizes
+# the heap region from the heap the game asks for. The two runs of 2026-12-14 mapped 2.1-2.4 GB at their heaviest and did not fail (README.md, Memory)
+mem_reserve	0x140000000
+# guess
+mem_alias	0x118000000
+# the NPDM declares 16 MB of system resource
+sys_resource	0x1000000
+# the NPDM declares a 39-bit address space: the Switch's 64 GB alias region, reserved without commit
+address_space	39
+
+# ---- Frame rate ----
+# PEANUTS: Unity 2021.3.29f1's player loop steps by elapsed time (Time.deltaTime) and presents at interval 1, so display pacing is enough and no engine limit
+# PEANUTS: is written: the host paces the presents at the display's rate (present_interval display), as Hollow Knight and Ori and the Will of the Wisps are paced.
+# PEANUTS: Measured on an OPPO OPD2409 (Adreno 830, Android 17, Turnip Gen8 V39-patched) on 2026-12-14: 120 cap p50 8.33 / p95 8.36-8.44 ms, 118-120 fps in
+# PEANUTS: gameplay; 60 cap 60.0 fps steady. Game speed per cap was not measured, so every cap is offered as experimental (fps_limit_present) and 30 is in Open.
+# PEANUTS: fps_limit is the default cap, fps_limit_max the highest the launcher lists, fps_limit_min the lowest.
+present_interval	display
+fps_limit	60
+fps_limit_max	120
+fps_limit_min	30
+fps_limit_present	1
+
+# ---- Shader split ----
+shader_groups	/Data/=data
+shader_note	Contra: Operation Galuga 1.0.2 shaders (Unity 2021.3.29f1 IL2CPP, NVN, FMOD, SDK 16.2.4)

@@ -24,6 +24,10 @@ int nvn_swizzle(const nvn_texdesc *d, unsigned level, unsigned layer, const void
 // offset exchanged). Measured on Donkey Kong Bananza's BNTX textures (BC4, BC7; level 0 decoded both ways): with the X1's order every 16-byte piece kept its GOB but not its place in it,
 // which left the rocks' normal maps a weave of misplaced 4x4 blocks along every edge. The NVN layer sets it for games built for the Switch 2 (hle_nvn.c)
 extern int nvn_gob_switch2;
+// Levels under this many linear bytes (row bytes x block rows x slices) are walked row by row, larger ones by bands of GOB rows (the row walk is faster while a level stays in the cache).
+// A variable only so that the unit test and its benchmark can move it; nothing else sets it.
+#define NVN_BAND_MIN_BYTES (512u * 1024)   // AYN Thor big core: the band walk wins from 512 KiB (x1.26 to x1.97), at 256 KiB it is level (x0.85 to x1.11)
+extern uint32_t nvn_band_min_bytes;
 uint64_t nvn_bl_offset(uint32_t x, uint32_t y, uint32_t z, uint32_t row_bytes, uint32_t rows, unsigned tileH, unsigned tileD);
 
 int nvn_deswizzle_geom(const nvn_texdesc *d, unsigned level, unsigned layer,

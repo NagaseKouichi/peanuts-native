@@ -10,6 +10,12 @@ HLE_FORCE("_ZN2nn2vi10InitializeEv", "display service init; the host has no vi s
 HLE_FORCE("_ZN2nn2vi18OpenDefaultDisplayEPPNS0_7DisplayE", "open default display; the host returns a static object", Result, h_vi_OpenDisp, void **out) {
     *out = &g_display; return RES_OK;
 }
+// PEANUTS(upstream-candidate): open the default vi display by the name returned by ListDisplays.
+HLE_FORCE("_ZN2nn2vi11OpenDisplayEPPNS0_7DisplayEPKc", "open the host display by name", Result, h_vi_OpenNamedDisp, void **out, const char *name) {
+    if (name && strcmp(name, "Default") == 0) return h_vi_OpenDisp(out);
+    *out = NULL;
+    return !name || !*name || strnlen(name, 64) >= 63 ? 0xe72 : 0x272;
+}
 HLE_FORCE("_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE", "create layer; the host returns a static object", Result, h_vi_CreateLayer, void **out, void *disp) {
     (void)disp; *out = &g_layer; return RES_OK;
 }
@@ -119,10 +125,8 @@ HLE_FORCE("_ZN2nn2vi25QueryDisplayHdrPaperWhiteEPtPKNS0_7DisplayE", "display HDR
     (void)disp; if (nits) *nits = 203; return RES_OK; }
 // The largest buffer the display takes: BufferMaxResolution 0 is 1280x720, 1 1920x1080, 2 2560x1440, 3 3840x2160 (Fire Emblem Fortune's Weave's tables, main+0x1abc2c0 and +0x1abc050). The SDK's version
 // reads the service the host does not serve and left 0, so the game chose 720p output, its DLSS input 640x360, even docked. A Switch 2 drives a 4K TV docked and has a 1080p screen
-// A game with a render_cfg row (dm/host/hle_render.c): the level that holds the player's output, at least the graphics quality's minimum. Weak default for builds without it
-__attribute__((weak)) int dm_render_max_res(void) { return -1; }
-HLE_FORCE("_ZN2nn2vi31QueryDisplayBufferMaxResolutionEPNS0_19BufferMaxResolutionEPKNS0_7DisplayE", "the display's largest buffer: 4K in console mode, the 1080p screen in handheld mode (render_cfg: the output's)", Result, h_vi_MaxRes, uint32_t *res, const void *disp) {
-    (void)disp; int r = dm_render_max_res(); if (res) *res = r >= 0 ? (uint32_t)r : dm_opmode() == 1 ? 3 : 1; return RES_OK; }
+HLE_FORCE("_ZN2nn2vi31QueryDisplayBufferMaxResolutionEPNS0_19BufferMaxResolutionEPKNS0_7DisplayE", "the display's largest buffer: 4K in console mode, the 1080p screen in handheld mode", Result, h_vi_MaxRes, uint32_t *res, const void *disp) {
+    (void)disp; if (res) *res = dm_opmode() == 1 ? 3 : 1; return RES_OK; }
 HLE_FORCE("_ZN2nn2vi24QueryDisplayVrrSupportedEPbPKNS0_7DisplayE", "display VRR: not supported (fixed refresh rate)", Result, h_vi_VrrSupported, uint8_t *on, const void *disp) {
     (void)disp; if (on) *on = 0; return RES_OK; }
 HLE_FORCE("_ZN2nn2vi23SetDisplayVrrCapabilityEPNS0_7DisplayEb", "display VRR capability: the host has no VRR", Result, h_vi_SetVrr, void *disp, unsigned on) {

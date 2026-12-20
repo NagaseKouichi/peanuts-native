@@ -1,0 +1,47 @@
+# Game profile of SONIC X SHADOW GENERATIONS (Switch, update 1.1.0 = v131072). Provisional: memory keys from the survey (the NPDM), mem_used from the module sizes
+# Format: see dm/games/README.md
+# Hedgehog Engine 2 on SDK 17.5.3, NVN; CRIWARE audio and movies (NintendoSDK_movie in subsdk0). Shaders are Needle (HNSHV002) containers in main and in
+# PACx 405 .pac archives under raw/ (shader_split.py needle_shaders)
+
+# ---- Identity ----
+title_id	01005EA01C0FC000
+program_id	01005EA01C0FC000
+
+# ---- App ----
+name	SONIC X SHADOW GENERATIONS
+ipa	SonicXShadowGenerations.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v131072	1.1.0	main=c8cdbfd621a6b29b9ddfa452d2ca705e	subsdk0=2f9e7f4ec017bb00e214af7c2fd70f4b	sdk=311deab1f062b504f3d646a49ddcd4e8
+package	v131072
+shader_versions	v131072
+
+# ---- Files ----
+modules	main subsdk0 sdk
+romfs_marker	raw/sound/resident_sound/bgm_miller.awb
+zip_store	.acb:.awb:.ntsp:.pac:.usm
+
+# ---- Memory ----
+# the NPDM declares 16 MB of system resource (virtual address memory) and a 39-bit address space, and main sets a heap: a 5 GB block with a large alias region
+mem_reserve	0x140000000
+mem_alias	0x118000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+address_space	39
+sys_resource	0x1000000
+# the modules are 81.6 MB before the rewrite, past the default 64 MB of used memory; Sonic Frontiers (same engine) asserted in its memory system until
+# used memory covered them (96 MB)
+mem_used	0x6000000
+baseline	1
+
+# ---- Frame rate (FPSLocker Warehouse 1.1.0, build C8CDBFD621A6B29B: the game's own FPS target, a float at [main+0x3eab7b8]+0x14) ----
+# the engine steps by elapsed time; the game holds 30 fps on the Switch (interval 2), so frames go one per display tick and the limit decides the rate
+present_interval	display
+fps_limit	60
+fps_limit_max	120
+fpslocker	c8cdbfd621a6b29b9ddfa452d2ca705e	target_f32	0x3eab7b8/0x14	1	0
+
+# ---- Shader split (shader_split.py needle_shaders: main and raw/*.pac, PACx 405) ----
+shader_groups	/raw/=raw
+shader_note	SONIC X SHADOW GENERATIONS shaders

@@ -248,7 +248,7 @@ class InGame(unittest.TestCase):
 
     def test_no_title_beside_amiibo(self):
         """igawa6's review of #713: no "Peanuts Native × amiibo", nothing that reads like a joint product"""
-        for p in [APP / 'main/java/dev/peanuts/ui/AmiiboShow.java', *PKG.glob('*.java'), REPO / 'peanuts/docs/AMIIBO.md']:
+        for p in [APP / 'main/java/dev/peanuts/ui/AmiiboShow.java', *PKG.glob('*.java'), REPO / 'peanuts-docs/players/AMIIBO.md']:
             text = p.read_text(encoding='utf-8')
             for bad in ('× amiibo', '× AMIIBO', '\\u00d7'):
                 self.assertNotIn(bad, text, p.name)

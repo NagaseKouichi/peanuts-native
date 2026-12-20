@@ -23,6 +23,10 @@ static void guest_main(void) {
     // The three callbacks passed in by rtld: A only sets an rtld flag (skipped), B = each module's DT_INIT (before nnMain), C = destructors (not done)
     ((fn0)req("_init_libc0"))();
     LOG(">>> nnosInitialize"); ((fn2)req("nnosInitialize"))(hmain, 0);
+    // Redirect a legacy fixed stack range after Horizon initialization.
+#if defined(__ANDROID__)
+    { void dm_legacy_stack_region(void); dm_legacy_stack_region(); }
+#endif
     ((fn0)req("_init_libc1"))();
     LOG(">>> nninitInitializeSdkModule"); ((fn0)req("nninitInitializeSdkModule"))();
     // The game arguments are in place before nninitStartup, as on hardware (nn::os takes them from the process argument area in nnosInitialize): Unreal Engine's nninitStartup
@@ -66,6 +70,7 @@ static void fastboot_apply(void) {
     char *s = strdup(DM_GAME_FASTBOOT_ENV), *save = NULL; if (!s) return;
     for (char *kv = strtok_r(s, " ", &save); kv; kv = strtok_r(NULL, " ", &save)) {
         char *eq = strchr(kv, '='); if (!eq) continue; *eq = 0;
+        if (!strncmp(kv, "PN_ONLINE", 9) || !strncmp(kv, "PN_NEXTENDO_", 12)) { LOG("[RED] DM_FASTBOOT: %s: online play's keys are the launcher's, not taken", kv); continue; }   // PEANUTS (dev.peanuts.online.OnlineEnv)
         int had = getenv(kv) != NULL; if (!had) setenv(kv, eq + 1, 0);
         LOG("DM_FASTBOOT: %s=%s%s", kv, had ? getenv(kv) : eq + 1, had ? " (set by the environment, kept)" : "");
     }
@@ -92,7 +97,6 @@ static void host_preload(int argc, char **argv) {
     // localtime_r / mktime (hle_table.c wires them straight to the host). So only when the host follows the system time zone do the original game's screens (chronicle discovery time etc.) show this machine's time.
     // Only deterministic comparison (DM_FIXED_TIME) pins it to UTC: the same replay must convert to the same calendar time on this machine (UTC+8) and on the second Mac (UTC+9)
     if (getenv("DM_FIXED_TIME")) setenv("TZ", "UTC", 1);
-    else { const char *tz = getenv("DM_TZ"); if (tz && *tz) { setenv("TZ", tz, 1); LOG("time zone DM_TZ=%s (the user clock's own zone)", tz); } }
     // Open file limit: the soft limit starts at 256 on iOS (and in a default macOS shell), while the game's file handles, the RomFS archives, save transactions and Metal caches share it. Raise it to 4096 (as far as the hard limit allows)
     struct rlimit rl; if (!getrlimit(RLIMIT_NOFILE, &rl) && rl.rlim_cur < 4096) {
         rlim_t was = rl.rlim_cur; rl.rlim_cur = rl.rlim_max < 4096 ? rl.rlim_max : 4096;
@@ -163,7 +167,6 @@ void dm_host_preload_start(int argc, char **argv) {
     if (pthread_create(&g_pre.th, &a, preload_thread, NULL)) die("dm_host_preload_start: cannot start the thread");
 }
 int main(int argc, char **argv) {
-    { int mtl_pso_prebuild_tool(void); if (mtl_pso_prebuild_tool()) return 0; }   // DM_PSO_PREBUILD=tool: the pipeline archive's prebuild alone, no game (nvn_mtl.m)
     if (getenv("DM_PRELOAD")) dm_host_preload_start(argc, argv);   // Exercise the early-start path on Mac (on iOS it is called from the App's main())
     if (atomic_load(&g_pre.started)) {
         pthread_join(g_pre.th, NULL);

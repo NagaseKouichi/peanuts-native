@@ -1,8 +1,6 @@
-"""Four host defaults on for every game (owner decision 2026-12-07, no phone or Mac run before landing), each kept as an override of the old path:
+"""Host defaults on for every game (owner decision 2026-12-07, no phone or Mac run before landing), each kept as an override of the old path:
 
-- enc_thread: Metal encoding on its own thread on the Mac as on iOS (dm/gfx/nvn/nvn_rec.h rec_on). The profile's enc_thread off keeps the submit thread's encoding.
-- vconv_range: the CPU vertex conversion over the vertices each draw reads (dm/gfx/nvn/nvn_mtl.m vc_on). The profile's vconv_range off converts the whole range.
-  game.py writes both as 0 without the key (the host's default, on), 1 on, 2 off; DM_NVN_ENC_THREAD / DM_NVN_VCONV_RANGE win for one run.
+- enc_thread, vconv_range: the Metal host's defaults, gone with it; the profile keys stay and game.py writes both as 0 without the key, 1 on, 2 off (Keys below).
 - DM_VK_TBUF_STATIC: static texel buffers viewed in place (dm/gfx/vk_android/vka_draw.c tbuf_static); 0 copies them every submission.
 - DM_VK_IMG_FAMILY: live resolution variants share one allocation (dm/gfx/vk_android/vka_tex.c ifam_on); 0 gives each image its own memory.
 The logic of the last two is unit-tested in dm/host/tests/t_android_tbstatic.c and t_android_imgfam.c."""
@@ -33,7 +31,7 @@ def header(rows):
 
 
 def env_row(name):
-    rows = [ln for ln in (ROOT / 'docs/env_switches.tsv').read_text(encoding='utf-8').splitlines() if ln.startswith(name + '\t')]
+    rows = [ln for ln in (ROOT / 'peanuts-docs/reference/env_switches.tsv').read_text(encoding='utf-8').splitlines() if ln.startswith(name + '\t')]
     assert len(rows) == 1, name
     return rows[0]
 
@@ -51,24 +49,6 @@ class Replay(unittest.TestCase):   # the Vulkan replay's two switches: one reade
 
     def test_no_default_gate_columns(self):   # the new defaults reach every game at once, as DM_VK_TEX_FOLLOW's did
         for name in ('DM_VK_TBUF_STATIC', 'DM_VK_IMG_FAMILY'): self.assertEqual(len(env_row(name).split('\t')), 3, name)
-
-
-class Metal(unittest.TestCase):   # the Metal host reads 2 (the profile's off) as the old path, anything else as on
-    def test_encode_thread_on_unless_off(self):
-        src = (ROOT / 'dm/gfx/nvn/nvn_rec.h').read_text(encoding='utf-8')
-        mac = src.split('#if TARGET_OS_IPHONE', 1)[1].split('#endif', 1)[0].split('#else', 1)[1]
-        self.assertIn('DM_GAME_ENC_THREAD != 2', mac)
-        self.assertIn('on by default for every game on iOS and macOS', env_row('DM_NVN_ENC_THREAD'))
-
-    def test_vconv_range_on_unless_off(self):
-        src = (ROOT / 'dm/gfx/nvn/nvn_mtl.m').read_text(encoding='utf-8')
-        vc = next(ln for ln in src.splitlines() if ln.startswith('static int vc_on(void)'))
-        self.assertIn('DM_GAME_VCONV_RANGE != 2', vc)
-        self.assertIn('on for every game', env_row('DM_NVN_VCONV_RANGE'))
-
-    def test_launcher_default_follows_the_profile(self):   # the Apple launchers' Encode thread: on, unless the profile's enc_thread off
-        row = next(ln for ln in (ROOT / 'dm/games/settings.tsv').read_text(encoding='utf-8').splitlines() if ln.startswith('DM_NVN_ENC_THREAD\t'))
-        self.assertEqual(row.split('\t')[3], '1|DM_GAME_ENC_THREAD!=2')
 
 
 class Keys(unittest.TestCase):   # the keys still build and force either path

@@ -962,6 +962,7 @@ static void meta_not_nca(const NxContainer *c, const NxEntry *e) {
            others == 0 ? "is there another NCA in the file to try" : others == 1 ? "does the file's other NCA" : "do any of the file's other NCAs");
 }
 
+int nx_program, nx_program_max;   // nximport_set_program; PEANUTS: nx_program_max, the highest program index 1-15 the CNMTs read name (nx_internal.h)
 int nx_container_titles(NxContainer *c, NxTitle **out, int *count) {
     NxTitle *ts = NULL; int n = 0;
     for (int i = 0; i < c->n; i++) {
@@ -985,6 +986,10 @@ int nx_container_titles(NxContainer *c, NxTitle **out, int *count) {
             const uint8_t *r = b + ro; int ct = r[0x36];
             // a record: the content's SHA-256 (0x20), its NCA id (0x10), its size (6 bytes), its type
             uint64_t sz = 0; for (int q = 5; q >= 0; q--) sz = sz << 8 | r[0x30 + q];
+            // a multi-program application (Hotline Miami Collection: a picker and two games) has one Program and one Control record per program index (0x37);
+            // a base's and an update's are read for one index (nx_program), an add-on's are its own
+            if (t.kind != 2) { if (ct == 1 && r[0x37] < 32) t.programs |= 1u << r[0x37]; if (r[0x37] > nx_program_max && r[0x37] < 16) nx_program_max = r[0x37];   // PEANUTS: nx_program_max
+                               if (r[0x37] != nx_program) continue; }
             if (ct == 1 && !t.program[0]) { hexid(t.program, r + 0x20); memcpy(t.program_sha, r, 32); t.program_size = sz; }
             else if (ct == 3 && !t.control[0]) { hexid(t.control, r + 0x20); memcpy(t.control_sha, r, 32); t.control_size = sz; }
             else if (ct == 2 && !t.data[0]) { hexid(t.data, r + 0x20); memcpy(t.data_sha, r, 32); t.data_size = sz; }

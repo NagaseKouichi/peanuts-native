@@ -1,3 +1,5 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	8908dcad72968dc361d972e60e0af1afdc2dfde8b428c1d430e4c869aa052298
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-28	0.1.10	403f031d8616d2da3cf7b7e6d6a870fdbcc4e9884a136185bcb748d8124d108d
 new	Builds the base game 1.0.0 and update 1.0.2. A Turnip driver is suggested on Qualcomm's own driver.	Sed-El	792

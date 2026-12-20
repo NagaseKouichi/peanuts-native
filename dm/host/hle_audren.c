@@ -19,9 +19,7 @@
 #include <stdatomic.h>
 #include <time.h>
 #include <unistd.h>
-#if PLAT_ANDROID
 #include <sys/resource.h>   // PEANUTS: setpriority for the render thread (render_main)
-#endif
 
 void *dm_guest_thread_spawn(void (*fn)(void *), void *arg, int prio, size_t stack_size);
 void dm_guest_thread_join(void *tt);
@@ -38,7 +36,7 @@ __attribute__((weak)) int pn_audio_follow(int index, int16_t *buf, int n, int ca
 // PEANUTS(upstream-candidate): clock-paced render thread, general fix for AAudio's bursty release cadence, not Peanuts-specific.
 // NBUF: blocks in flight. Android's AAudio stream without a fast track releases a 20 ms burst (four blocks at once), so more than one burst must be queued for the clock-paced
 // renders below to run ahead of the output
-enum { P_DEVICE = 0x2c, P_MODE = 0x30, P_SIZE = 0x40, WORK_PAGE = 0x1000, FRAME_MAX = 1024, NBUF = PLAT_APPLE ? 4 : 8, FRAME_NS = 5000000 };
+enum { P_DEVICE = 0x2c, P_MODE = 0x30, P_SIZE = 0x40, WORK_PAGE = 0x1000, FRAME_MAX = 1024, NBUF = 8, FRAME_NS = 5000000 };
 static void *gsym(const char *n) { void *p = guest_sym(n); if (!p) die("audren: missing SDK symbol %s", n); return p; }
 static void cpu_manual(uint8_t *dst, const uint8_t *src) { memcpy(dst, src, P_SIZE); *(int32_t *)(dst + P_DEVICE) = 1; *(int32_t *)(dst + P_MODE) = 1; }
 
@@ -201,9 +199,7 @@ static void render_main(void *arg) {
     // time per 5 ms frame grew well past its budget as a session went on (mean 0.3 → 1.3 ms, max to 15 ms) and catch-up renders kept accumulating as a result. Raise it to
     // Android's own audio thread priority (THREAD_PRIORITY_AUDIO, nice -16: the same class Android's native audio mixer threads run at) so the scheduler favors it the way a
     // real low-latency audio thread would be, instead of leaving it level with every other guest thread
-#if PLAT_ANDROID
     setpriority(PRIO_PROCESS, (id_t)gettid(), -16);
-#endif
     LOG("audren: render thread %d started (%d buffers in flight, paced by the clock, held back by the output)", ar_index(a), NBUF);   // PEANUTS: clock-paced (see enum NBUF above); the renderer's number
     // One block per 5 ms by the clock, as the DSP timer on Horizon; the output's releases only say how far ahead the thread may run (queue full: it waits, so the sound card stays
     // the master; the clock is 0.5 % fast so it does). The Mac's output releases a block every 5 ms and the renders followed it; Android's AAudio without a fast track releases four
@@ -673,7 +669,17 @@ HLE_FORCE("_ZN2nn5audio6server17AudioRenderSystem6UpdateEPvmS3_mPKvm", "renderer
             while (atomic_load(&a->open) && atomic_load(&a->renders) == r && !pthread_cond_timedwait(&a->cq_cv, &a->cq_mu, &dl)) {}   // PEANUTS: a->
             dm_host_work--;
             pthread_mutex_unlock(&a->cq_mu);   // PEANUTS: a->
-            r = atomic_load(&a->renders);
+            // PEANUTS: the frame this update waited for also signaled the renderer event, and the update answers that frame. Left set, the event let the game's next wait return
+            // at once, so its next update again found nothing rendered and waited for the following frame, and so on until something delayed the game past a frame: every
+            // update waited about 5 ms. A game that updates under its own sound lock then held that lock almost all the time, and every sound call of its other threads waited
+            // up to 5 ms for it. Xenoblade Chronicles 2 (one update a frame under its sound mutex), traced for 2 minutes: 79 s with every update held (197 a second, no real
+            // wait on the event), its main thread waiting 135 ms a second for that mutex, frames of about 100 ms as a menu opened with the CPU and GPU mostly idle; 33 s
+            // with none held (200 real waits a second), 12 ms a second. Cleared under the render lock, which the render thread holds from its count through its signal, so a
+            // later frame's signal is never lost
+            if (atomic_load(&a->renders) != r) {
+                void *ev = rev_find(a->handle[0]);
+                render_lock(); if (ev) hle_clear_system_event(ev); r = atomic_load(&a->renders); render_unlock();
+            }
         }
     }
     if (hold && a->updated && r == a->last_r) {   // PEANUTS: a->, to the end of this block

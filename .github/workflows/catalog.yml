@@ -1,4 +1,4 @@
-# PEANUTS: keeps the game catalog (peanuts/games.json), the Supported games table (README.md, peanuts/docs/README.github.md) and the issue forms
+# PEANUTS: keeps the game catalog (peanuts/games.json), the Supported games table (README.md, peanuts-docs/project/README.github.md) and the issue forms
 # (.github/ISSUE_TEMPLATE/<n>_*.yml) up to date. On a push to main that changes what they are made from (the shipped games, a profile,
 # peanuts/games.tsv, the app version, or the two scripts), and once a day for new companion releases, it runs peanuts/scripts/games_catalog.py
 # --refresh and peanuts/scripts/issue_forms.py and commits what changed, so adding or removing a game or a companion needs no step by hand.
@@ -54,7 +54,7 @@ jobs:
       - name: Commit what changed
         run: |
           # staged first: git diff alone does not see a file that is new
-          git add peanuts/games.json android/app/src/peanuts/res/raw/peanuts_games.json peanuts/games.tsv README.md peanuts/docs/README.github.md .github/ISSUE_TEMPLATE   # PEANUTS: and the app's copy of the catalog (About › Games)
+          git add peanuts/games.json android/app/src/peanuts/res/raw/peanuts_games.json peanuts/games.tsv README.md peanuts-docs/project/README.github.md .github/ISSUE_TEMPLATE   # PEANUTS: and the app's copy of the catalog (About › Games)
           if git diff --cached --quiet; then
             echo "catalog and forms are up to date"
             exit 0

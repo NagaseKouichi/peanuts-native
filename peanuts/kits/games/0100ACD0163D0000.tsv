@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.2	2026-12-09	0.2.0	041735bc921649eb4d584bb30096b9b274a45815f28b21d95a7927e330295a1c
+fixed	The fixes for freezes in the task queue and for the game's memory setup now come from the code preparation itself, and the queue fix also covers a second copy of the queue. A later update of the game would not need a new cut for either. A phone check is still to do.	igawa6	1915,1915,2334,1921,1921,2225,2225,2316,2316,2330,2330
 version	1.0.1	2026-11-29	0.1.10	a2df04cacaf30bfb8e593a04ca349b44259d1ee823e2dbdc785692c84b85a32b
 fixed	Builds again, the update that carries the whole game imports over a base without its own files.	tapionallanaire	881
 version	1.0.0	2026-11-27	0.1.9

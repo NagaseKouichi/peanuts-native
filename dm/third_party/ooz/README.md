@@ -14,7 +14,7 @@ made by `android/ondevice/build.sh <work dir> zbic`), and the split decodes with
 ## Licence: GPL-3.0-or-later, kept as a program of its own
 
 The repository's own files are MIT ([LICENSE](../../../LICENSE)). `kraken.cpp` is GPL-3.0-or-later by the notice in its header, so everything compiled with it is
-too: `unoodle.cpp` and the two patches say so, and the licence text is [COPYING](COPYING) in this folder.
+too: `unoodle.cpp` and the patches say so, and the licence text is [COPYING](COPYING) in this folder.
 
 `unoodle` is a stand-alone executable. It is linked with `kraken.cpp` and the C library and with nothing else of this repository, and no MIT file includes or
 links any file of this folder. The MIT tools (`dm/gfx/tools/shader_split.py`, `dm/gfx/tools/uepak.py`, `ue_ondevice.py`) start it as a separate process and talk
@@ -68,12 +68,13 @@ The upstream README describes the project as "Open source Kraken / Mermaid / Sel
 
 ## What was added and changed
 
-Nothing in `kraken.cpp` or `stdafx.h` is edited in place. `build.sh` copies them, applies the two patches to the copy (on arm64 a third, with `ooz_neon.h`) and compiles it.
+Nothing in `kraken.cpp` or `stdafx.h` is edited in place. `build.sh` copies them, applies the three patches to the copy (on arm64 a fourth, with `ooz_neon.h`) and compiles it.
 
 | File | What it is |
 |---|---|
 | `ooz-port.patch` | The port to gcc and clang on x86-64, 25 changed lines. `stdafx.h`: the Windows headers go behind `_MSC_VER`; elsewhere `<x86intrin.h>` and the MSVC names `kraken.cpp` uses (`__int64`, `__forceinline`, `_BitScanReverse`, `_BitScanForward`, `_byteswap_ushort` / `ulong` / `uint64`, `_rotl`). `kraken.cpp`: two lines that put the command line tool at its end (`main`, `LoadLibrary`, `QueryPerformanceCounter`) behind `_MSC_VER`. No decoder code changes |
 | `ooz-guards.patch` | One added check, 5 lines: at the end of a Mermaid chunk the literals and the 16-bit offsets must be used up exactly. Without it a Mermaid stream asked for one byte more or less than its true size still "decoded" in 254 of 303 tries, because the final literals are copied without a count; with it all 303 are refused. Kraken has this check already |
+| `ooz-multiarrays.patch` | 2 changed lines: `Kraken_DecodeMultiArray` keeps its entropy arrays in tables of 64 entries, not 32. The stream gives their number in 6 bits (1 to 63) and nothing compared it with 32, so a stream with more arrays wrote past both tables on the stack (`*** stack smashing detected ***`, or "the decoder left its buffers"). Assassin's Creed II's Leviathan chunks hold 48 (issue #2013). A stream of 32 arrays or fewer decodes exactly as before |
 | `ooz-arm64.patch` | arm64 only, 4 added lines: `stdafx.h` includes `ooz_neon.h` in place of `<x86intrin.h>` on `__aarch64__`. No decoder code changes |
 | `ooz_neon.h` | arm64 only, the 21 SSE2 intrinsics `kraken.cpp` calls (`_mm_loadu_si128`, `_mm_unpacklo_epi8`, `_mm_movemask_epi8`, ...) and MSVC's `_rotl`, written with AArch64 NEON or plain C, each with SSE2's exact result. GPL-3.0-or-later, as the program it is compiled into |
 | `unoodle.cpp` | The worker, 108 lines: the pipe protocol, the stubs for the two decoders left out, and the fail-closed checks under [Safety](#safety) |
@@ -147,6 +148,11 @@ with NDK 28.2 clang, not run here (no arm64 machine or emulator); it awaits a ph
 2026-11-30, x86-64 Linux, g++ 16.2, through the PC builder from SHIN MEGAMI TENSEI V: Vengeance 1.0.3's `.nsp` files (base, update and seven add-ons): the
 targeted split of its two shader-holding paks had all 19,746 of the profile's shader keys and no other (`ooz_split_checked`), its tables the profile's byte for
 byte, and every one of the 34,457 Vulkan modules valid. Not yet played from this pack on a phone.
+
+2026-12-07, x86-64 Linux, g++ 13.3, `ooz-multiarrays.patch`: every Oodle chunk of Assassin's Creed II's 26 `.forge` archives (The Ezio Collection 1.0.0), decoded
+through the worker one by one. Without the patch 7 of the 400,979 chunks (5 entries of 3 forges, Leviathan, multi-arrays of more than 32 arrays) ended the worker
+with `*** stack smashing detected ***` or "the decoder left its buffers"; with it all 400,979 decode to their exact raw size. `peanuts/tests/test_unoodle.py`
+passes, and the arm64 library builds with NDK 28.2 clang (not run on a phone).
 
 ### Leviathan on arm64 macOS
 

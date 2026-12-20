@@ -1,4 +1,4 @@
-// The flags of every anonymous mapping inside the guest block (docs/reference/memory.md, "Fixed maps in the guest block never merged with their neighbours").
+// The flags of every anonymous mapping inside the guest block (peanuts-docs/reference/memory.md, "Fixed maps in the guest block never merged with their neighbours").
 // Linux merges two neighbouring anonymous mappings only when their flags and names are the same. The block is reserved with MAP_NORESERVE (VM_NORESERVE: address
 // space only), so a fixed map made inside it later (a page range given back, a pool's pages given back by the Vulkan replay) must carry MAP_NORESERVE too: without it
 // the new mapping has no VM_NORESERVE, and a writable one takes VM_ACCOUNT instead, so it never merged again with the rest of the block, whatever its protection and name.

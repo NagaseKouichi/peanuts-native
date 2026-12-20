@@ -151,6 +151,26 @@ class IoStore(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Game.utoc:.*encrypted.*no key'):
             self.run_job()
 
+    def test_encrypted_container_is_read_with_the_key_of_the_pak_beside_it(self):
+        # DRAGON QUEST MONSTERS: The Withered World: both shader libraries in an encrypted container beside a pak whose index the same key encrypts.
+        # The key search and AES are stand-ins (no key here); the test checks which key reaches the container's data.
+        raw, key, used = b'LSLG-encrypted-container', bytes(range(32)), []
+        container(self.romfs, 'Game.utoc', [(LIB, library([(GROUP, raw, raw)])), (GROUP, raw)], encrypted=True)
+        (self.romfs / 'Game.pak').write_bytes(b'pak')
+        def aes(k, data): used.append(k); return data
+        with patch.object(uepak, 'footer', return_value=(1, 0, 0, [], 11)), patch.object(uepak, 'find_key', return_value=key) as find, \
+                patch.object(uepak, 'aes_decrypt', side_effect=aes):
+            entries, _ = self.run_job()
+        self.assertEqual(find.call_args.args[3], str(self.romfs / 'Game.pak'))
+        self.assertEqual(self.shaders(entries[0]), [raw]); self.assertTrue(used); self.assertEqual(set(used), {key})
+
+    def test_encrypted_container_is_refused_when_no_key_opens_the_pak_beside_it(self):
+        container(self.romfs, 'Game.utoc', [(LIB, library([]))], encrypted=True)
+        (self.romfs / 'Game.pak').write_bytes(b'pak')
+        with patch.object(uepak, 'footer', return_value=(1, 0, 0, [], 11)), patch.object(uepak, 'find_key', return_value=None):
+            with self.assertRaisesRegex(ValueError, 'Game.utoc:.*encrypted.*no key'):
+                self.run_job()
+
     def test_superseded_encrypted_library_is_not_read(self):
         raw = b'LSLG-patch'
         container(self.romfs, 'Game.utoc', [(LIB, library([]))], encrypted=True)

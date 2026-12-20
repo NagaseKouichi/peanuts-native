@@ -1,0 +1,53 @@
+# SpongeBob SquarePants: Titans of the Tide: THQ Nordic / Purple Lamp, Unreal Engine 4 (IoStore containers beside one pak, FMallocBinned3), SDK 20.5.6, NVN
+# Started from the survey (dm/games/profile_guess.py); brought up on a phone (README.md, Tested on), and the 120 cap measured there (README.md, Frame rate).
+# Format: see dm/games/README.md
+
+# ---- Identity ----
+title_id	0100A0902789A000
+program_id	0100A0902789A000
+
+# ---- App ----
+name	SpongeBob SquarePants: Titans of the Tide
+ipa	SpongeBobTitans.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v0	1.4.0	main=0c8e5002675f7f2c169452f61972aac6	subsdk0=3308c1d216f788397d1451c8345a16cd	sdk=5cf080e800530a7f25bd528ec875c27b
+package	v0
+shader_versions	v0
+
+# ---- Files ----
+# load order as on Horizon: main, subsdk*, sdk (subsdk0 = NintendoSDK_movie)
+modules	main subsdk0 sdk
+romfs_marker	Ghost/Content/Paks/Ghost-Switch.ucas
+zip_store	.pak:.ucas:.utoc
+
+# ---- Graphics ----
+# 60 fps (30 on the Switch): the game's config caps Unreal at 30 (t.MaxFPS 30, FrameRateLimit 30, rhi.SyncInterval 2, the present interval 2 it asks for); the host writes t.MaxFPS and
+# rhi.SyncInterval 1 into its console variables (hle_fpslock.c), so the game asks for present interval 1 itself. Unreal steps the game by the time that really passed, so a higher cap
+# only presents more often. The rewriter found both by name in this build (rewrite log: "Unreal console variables (ue_cvar.py): t.MaxFPS at 0xa47ed30, rhi.SyncInterval at 0xa331950").
+fps_target	60
+# Display pacing with the limiter: the frame limit list (60 default) up to 120, as OCTOPATH TRAVELER 0 and DRAGON QUEST III HD-2D Remake (both Unreal) do. Rates above 60 are shown
+# only on a display that has them; the game's timing is not changed by them, it is not a frame step.
+present_interval	display
+fps_limit	60
+fps_limit_max	120
+# The selected frame limit written into Unreal's t.MaxFPS (FPS_F32 at the value the console variable's +0x10 points to, the game thread's copy then the render thread's, as
+# OCTOPATH TRAVELER 0's reviewed rows do): the host's own Unreal rows take 15 to 60 only, so 90 and 120 need this row. t.MaxFPS at 0xa47ed30 in this build's main (rewrite log
+# "Unreal console variables"); the value pointer sits at 0xa47ed30 + 0x10, so the row's path dereferences that slot, then its own offset 0. Written on the phone: the 120 cap took
+# the run in README.md from the 60 it held to a median of 88.8 fps.
+fpslocker	0c8e5002675f7f2c169452f61972aac6	target_f32	0xa47ed40/0x0	2	0
+
+# ---- Memory ----
+# Unreal Engine 4: nninitStartup needs virtual address memory and reserves one address region for the engine; the rewriter's ue_region.py gives it what the alias region has room for,
+# and its FMallocBinned3 is cut (dm/tools/ue_malloc.py). The NPDM declares a 39-bit address space and 80 MB of system resource.
+mem_reserve	0x1028000000
+mem_alias	0x1000000000
+address_space	39
+sys_resource	0x5000000
+
+# ---- Shader split ----
+# The shader code archives of the game's IoStore containers (ShaderArchive-*.ushaderbytecode), each shader stored or LZ4/Oodle-compressed (uepak.py); the engine's global shaders and the
+# game's material shaders. Unreal combines vertex and pixel shaders per draw from its pipeline state, so every vertex shader is made to link with any pixel shader (shader_split.py separable_pairs)
+shader_groups	ShaderArchive-Global-=global	ShaderArchive-=game
+shader_note	SpongeBob SquarePants: Titans of the Tide shaders

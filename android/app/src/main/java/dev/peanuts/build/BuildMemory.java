@@ -6,7 +6,7 @@ import java.nio.file.Files;
 
 /**
  * How many workers an on-device build may run for the phone's memory. The packer's workers are sized by cores (CpuCores: up to 4 split / translation workers,
- * 4 translator calls at once), and every worker holds its own copy of the profile's tables (about 100-250 MB, android/SHADERS.md) beside the parent's
+ * 4 translator calls at once), and every worker holds its own copy of the profile's tables (about 100-250 MB, peanuts-docs/development/android/SHADERS.md) beside the parent's
  * scan and the translator's own memory; the rewrite alone peaks at about 2.7 GB. On a 16 GB phone that is nothing; on an 8 GB one (the Thor Base,
  * MemTotal about 7.4 GB) Android's low-memory killer ends the build's process at a random point. So the counts follow the phone's total memory, then
  * what is free now, then how many times Android already ended this job's process (Job mem_level: each time halves them).

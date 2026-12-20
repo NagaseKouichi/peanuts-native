@@ -5,7 +5,7 @@
 // (key[0], klen 0), VKA_PW_MESH a mesh pipeline (key[0] mesh, key[1] fragment, key[2] task or 0; 2026-11-08: before, mesh pipelines were left out, and Ocarina of Time's,
 // 2.5-9 s each on Qualcomm's compiler, were never made ahead). A host that does not know a kind skips its records (vka_pw_rec_ok) and drops them at its next save.
 // Sources: <cache>.keys, the device's own (written by every run), and the profile's seed (dm/games/<id>/vk_prewarm.bin, compiled into the host as vk_prewarm_seed.h by
-// dm/games/game.py seed), which a first start makes ahead before the game reaches its first 3D frame (docs/reference/rendering.md "Pipelines made on the frame path")
+// dm/games/game.py seed), which a first start makes ahead before the game reaches its first 3D frame (peanuts-docs/reference/rendering.md "Pipelines made on the frame path")
 #ifndef VKA_PWLIST_H
 #define VKA_PWLIST_H
 #include <stdint.h>

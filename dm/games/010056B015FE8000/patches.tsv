@@ -14,8 +14,20 @@ cut	3c10ec35c5ef4c3686b4053afb0e58e7	0x9bf434	8c46a8528301271e	8c36a8528301271e	
 cut	3c10ec35c5ef4c3686b4053afb0e58e7	0x9bf484	ac4781520c40a872	ac4781520c30a872	dynamic resolution: optimal frame cost 32.01 -> 16.005 ms at 60 fps (first load)
 cut	3c10ec35c5ef4c3686b4053afb0e58e7	0x9bf4d4	ac4781520c40a87283cc201e8001271e	ac4781520c30a87283cc201e8001271e	dynamic resolution: optimal frame cost 32.01 -> 16.005 ms at 60 fps (second load)
 cut	3c10ec35c5ef4c3686b4053afb0e58e7	0x9bf4f8	00d0271e	00d0251e	dynamic resolution: good frame cost 30 -> 15 ms at 60 fps
+# 1.0.2 (v65536) main: the same eight cuts, same bytes. The present interval mode's call is at 1.0.3's place; the controller's code is 0x50 before 1.0.3's
+# (FPSLocker Warehouse's 1.0.2 entry has the four threshold sites there:
+# https://github.com/masagrator/FPSLocker-Warehouse/blob/v4/SaltySD/plugins/FPSLocker/patches/010056B015FE8000/E43525F22282A477.yaml); README.md, "Update 1.0.2".
+cut	e43525f22282a47785aaed2dfff6e2e9	0x591198	20008052	00008052	60 FPS present interval mode: 1 -> 0
+cut	e43525f22282a47785aaed2dfff6e2e9	0x9bad18	41008052	21008052	60 FPS NVN present interval: 2 -> 1
+cut	e43525f22282a47785aaed2dfff6e2e9	0x9bf4d8	ac9999528cd9a772	0c0080520cf0a772	handheld lower bound follows preset minimum
+cut	e43525f22282a47785aaed2dfff6e2e9	0x9bf4e4	cc648a52aceaa772	0c0080520cf0a772	docked lower bound follows preset minimum
+cut	e43525f22282a47785aaed2dfff6e2e9	0x9bf3e4	8c46a8528301271e	8c36a8528301271e	dynamic resolution: bad frame cost 45 -> 22.5 ms at 60 fps
+cut	e43525f22282a47785aaed2dfff6e2e9	0x9bf434	ac4781520c40a872	ac4781520c30a872	dynamic resolution: optimal frame cost 32.01 -> 16.005 ms at 60 fps (first load)
+cut	e43525f22282a47785aaed2dfff6e2e9	0x9bf484	ac4781520c40a87283cc201e8001271e	ac4781520c30a87283cc201e8001271e	dynamic resolution: optimal frame cost 32.01 -> 16.005 ms at 60 fps (second load)
+cut	e43525f22282a47785aaed2dfff6e2e9	0x9bf4a8	00d0271e	00d0251e	dynamic resolution: good frame cost 30 -> 15 ms at 60 fps
 # Offered only for the verified rewrite with native scale/UV publication intact.
 capability	3c10ec35c5ef4c3686b4053afb0e58e7	DYNAMIC_RESOLUTION
+capability	e43525f22282a47785aaed2dfff6e2e9	DYNAMIC_RESOLUTION
 # How general each patch is and could be (dm/tools/docs_patches.py "Binding", listed in docs/agents/game-patches.md): what, its binding now, the loosest it could have (goal),
 # purpose, why; blocked or kept: why the gap stays open (cannot close yet, or left open on purpose); checked: what was checked on game files (else a judgement)
 binding	what=60 fps intervals and dynamic-resolution constants	now=build	goal=game	purpose=frame rate	checked=both releases' mains, where the host's rows for them were found	why=the game's own constants; the Asian release's function is the global one's 0x13c0 further on, so one function-matched rule could serve both releases

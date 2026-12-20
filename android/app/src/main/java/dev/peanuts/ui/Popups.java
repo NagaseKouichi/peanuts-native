@@ -40,8 +40,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Pop-ups: short messages over the game, or over any screen of the app. A card in the in-game menus' grey with softly rounded corners, a fine line in
- * its kind's color along the edge it comes from, a round symbol in the same color (information yellow, done green, a warning orange with its symbol
+ * Pop-ups: short messages over the game, and in the launcher in Peanuts' own look ({@link PopupPills}: pills that join into one shape, always at the
+ * top center; Settings' sample shows them). Over the game: a card in the in-game menus' grey with softly rounded corners, a fine line in its kind's color
+ * along the edge it comes from, a round symbol in the same color (information yellow, done green, a warning orange with its symbol
  * upside down so the i reads as !) and one line of text, two when it is long. Each place has its edge: at the top a pop-up comes down from the top edge,
  * at the bottom left and bottom right it slides in from that side, at the bottom center it comes up from the bottom. Pop-ups of one line stack, all as
  * wide as the widest, and while one comes in the others make room; one with two lines shows alone: it comes in over the ones on screen, which fade under
@@ -62,45 +63,50 @@ public final class Popups {
     private Popups() {}
 
     /** A pop-up for the player; key: a later pop-up with the same key takes its place (null for none) */
-    public static void info(Activity a, String text, String key) { show(a, PopupQueue.Kind.INFO, text, null, key, false); }
+    public static void info(Activity a, String text, String key) { show(a, PopupQueue.Kind.INFO, text, null, key, false, game(a)); }
 
     /** The same with a quieter second line under the text ("Kai joined", "4 of 8 players in your room"); line null: none */
-    public static void info(Activity a, String text, String line, String key) { show(a, PopupQueue.Kind.INFO, text, line, key, false); }
+    public static void info(Activity a, String text, String line, String key) { show(a, PopupQueue.Kind.INFO, text, line, key, false, game(a)); }
 
     /** Something worked (an amiibo was set) */
-    public static void success(Activity a, String text, String key) { show(a, PopupQueue.Kind.SUCCESS, text, null, key, false); }
+    public static void success(Activity a, String text, String key) { show(a, PopupQueue.Kind.SUCCESS, text, null, key, false, game(a)); }
 
-    public static void success(Activity a, String text, String line, String key) { show(a, PopupQueue.Kind.SUCCESS, text, line, key, false); }
+    public static void success(Activity a, String text, String line, String key) { show(a, PopupQueue.Kind.SUCCESS, text, line, key, false, game(a)); }
 
     /** Something the player should look at; it stays half as long again */
-    public static void warning(Activity a, String text, String key) { show(a, PopupQueue.Kind.WARNING, text, null, key, false); }
+    public static void warning(Activity a, String text, String key) { show(a, PopupQueue.Kind.WARNING, text, null, key, false, game(a)); }
 
-    public static void warning(Activity a, String text, String line, String key) { show(a, PopupQueue.Kind.WARNING, text, line, key, false); }
+    public static void warning(Activity a, String text, String line, String key) { show(a, PopupQueue.Kind.WARNING, text, line, key, false, game(a)); }
 
     /**
      * A warning that stays ("Connection lost", "Getting back into Lena's room"), its symbol a slowly turning ring: until {@link #end} with its key, or
      * until success, warning or info with the same key take its place and go after their own time. It goes by itself after a minute at the latest
      */
-    public static void hold(Activity a, String text, String line, String key) { show(a, PopupQueue.Kind.WARNING, text, line, key, true); }
+    public static void hold(Activity a, String text, String line, String key) { show(a, PopupQueue.Kind.WARNING, text, line, key, true, game(a)); }
 
     /** The pop-up with this key goes now, or does not come if it still waits */
     public static void end(Activity a, String key) {
         if (a == null || key == null) return;
         if (Looper.myLooper() != Looper.getMainLooper()) { a.runOnUiThread(() -> end(a, key)); return; }
         if (now != null && now.a == a && now.q.end(key, SystemClock.uptimeMillis())) now.pump();
+        PopupPills.end(a, key);
     }
+
+    /** Over the game the in-game look; anywhere else Peanuts' own */
+    private static boolean game(Activity a) { return a instanceof dev.nxnative.android.GameActivity; }
 
     /**
      * The weak connection mark (Peanuts Online: this device's own connection is weak): a small card with the signal bars, one lit in the warning color,
      * while on. It stays longer than any pop-up, so it has their place while none shows (Top center: centered at the top); while pop-ups show it moves
      * into the corner of their edge (right, or left when they are on the right) and comes back once they went. It never stacks with them, and it goes
-     * when the caller says off. No sound; TalkBack says it once when it comes.
+     * when the caller says off. No sound; TalkBack says it once when it comes. Over the game only.
      * Nothing while pop-ups are off
      */
     public static void weak(Activity a, boolean on) {
         if (a == null) return;
         if (Looper.myLooper() != Looper.getMainLooper()) { a.runOnUiThread(() -> weak(a, on)); return; }
         if (!on) { if (now != null && now.a == a) now.weak(false); return; }
+        if (!game(a)) return;
         Screen s = screen(a);
         if (s != null) s.weak(true);
     }
@@ -134,8 +140,8 @@ public final class Popups {
 
     /** The rows of Settings › App › Pop-ups, added to the card Settings builds its rows in (SettingsSections puts them in their group) */
     public static void rows(Activity a, LinearLayout card) {
-        toggle(a, card, "Pop-ups", "popups_on", "Short messages over the game, like when the second screen hides or comes back.");
-        choice(a, card, "Pop-up place", "popups_place", PLACES, 0);
+        toggle(a, card, "Pop-ups", "popups_on", "Short messages over the game and in the app, like when the second screen hides or comes back.");
+        choice(a, card, "Place in games", "popups_place", PLACES, 0);
         choice(a, card, "Pop-up time", "popups_time", TIMES, 1);
         choice(a, card, "Pop-up size", "popups_size", SIZES, 1);
         choice(a, card, "Pop-ups at once", "popups_at_once", AT_ONCE, 0);
@@ -151,7 +157,7 @@ public final class Popups {
 
     private static void choice(Activity a, LinearLayout card, String title, String key, String[] words, int deflt) {
         PUi.Setting r = new PUi.Setting(a, "", title, null).chevron(a).value(words[pick(a, key, words.length, deflt)]);
-        r.view.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> new AlertDialog.Builder(a).setTitle(title)
+        r.view.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> new Sheet(a).setTitle(title)
                 .setSingleChoiceItems(words, pick(a, key, words.length, deflt), (d, w) -> {
                     prefs(a).edit().putInt(key, w).apply();
                     r.value(words[w]);
@@ -163,10 +169,24 @@ public final class Popups {
         card.addView(r.view);
     }
 
-    /** A pop-up as the settings make it now, after one changed */
+    // the samples: each kind once, one with a second line, and the one that waits its turn
+    private static final PopupQueue.Kind[] SAMPLE_KIND = {PopupQueue.Kind.INFO, PopupQueue.Kind.SUCCESS, PopupQueue.Kind.WARNING, PopupQueue.Kind.INFO};
+    private static final String[] SAMPLE_TEXT = {"Pop-ups look like this", "Something worked", "A warning stays longer", "A pop-up can have a second line"};
+    private static final String[] SAMPLE_LINE = {null, null, null, "Quieter, under it"};
+
+    /**
+     * Pop-ups as the settings make them now, after one changed: the launcher's own, as every screen of the app shows them. One at a time shows one; more
+     * at once shows as many as come at once on this screen and one more that waits its turn (PopupQueue.samples)
+     */
     private static void sample(Activity a) {
-        if (now != null) now.clear();
-        info(a, "Pop-ups look like this", "sample");
+        PopupPills.clearAll();
+        PopupPills p = PopupPills.at(a, MAX[pick(a, "popups_at_once", MAX.length, 0)], SP[pick(a, "popups_size", SP.length, 1)] / SP[1]);
+        int n = PopupQueue.samples(p == null ? 1 : p.max, SAMPLE_TEXT.length);
+        for (int i = 0; i < n; i++) {
+            boolean waits = n > 1 && i == n - 1;
+            show(a, waits ? PopupQueue.Kind.INFO : SAMPLE_KIND[i], waits ? "This one waited its turn" : SAMPLE_TEXT[i], waits ? null : SAMPLE_LINE[i],
+                    "sample" + i, false, false);
+        }
     }
 
     // ---- on screen
@@ -187,15 +207,23 @@ public final class Popups {
 
     private static Screen now;   // the screen pop-ups show on: one activity at a time
 
-    private static void show(Activity a, PopupQueue.Kind kind, String text, String line, String key, boolean held) {
+    /** game: the in-game look (over the game), else the launcher's pills */
+    private static void show(Activity a, PopupQueue.Kind kind, String text, String line, String key, boolean held, boolean game) {
         if (a == null || text == null || text.isEmpty()) return;
-        if (Looper.myLooper() != Looper.getMainLooper()) { a.runOnUiThread(() -> show(a, kind, text, line, key, held)); return; }
-        Screen s = screen(a);
-        if (s == null) return;
+        if (Looper.myLooper() != Looper.getMainLooper()) { a.runOnUiThread(() -> show(a, kind, text, line, key, held, game)); return; }
+        Screen s = game ? screen(a) : null;
+        if (game && s == null) return;
         int ms = SECONDS[pick(a, "popups_time", SECONDS.length, 1)] * 1000;
         if (kind == PopupQueue.Kind.WARNING) ms = ms * 3 / 2;   // 3 s: 4.5 s
         AccessibilityManager am = a.getSystemService(AccessibilityManager.class);
         if (am != null) ms = am.getRecommendedTimeoutMillis(ms, AccessibilityManager.FLAG_CONTENT_TEXT);
+        if (!game) {
+            if (a.isFinishing() || a.isDestroyed() || !prefs(a).getBoolean("popups_on", true)) return;
+            if (now != null) now.clear();
+            PopupPills p = PopupPills.at(a, MAX[pick(a, "popups_at_once", MAX.length, 0)], SP[pick(a, "popups_size", SP.length, 1)] / SP[1]);
+            if (p != null) p.push(kind, text, line == null || line.isEmpty() ? null : line, key, ms, held);
+            return;
+        }
         PopupQueue.Item same = s.q.push(kind, text, line == null || line.isEmpty() ? null : line, key, ms, held, SystemClock.uptimeMillis());
         Card c = same == null ? null : s.cards.get(same);
         if (c != null) c.retext();
@@ -209,10 +237,14 @@ public final class Popups {
         if (now == null) {
             ViewGroup content = a.findViewById(android.R.id.content);
             if (content == null) return null;
+            PopupPills.clearAll();
             now = new Screen(a, content);
         }
         return now;
     }
+
+    /** The menus' soft open sound for a pop-up that comes, while Pop-up sound is on (Sounds decides whether sounds play at all) */
+    static void sound(Activity a) { if (prefs(a).getBoolean("popups_sound", true)) { Sounds.refresh(a); Sounds.play(a, UiTones.OPEN); } }
 
     /** What TalkBack says: the text and its second line */
     private static String said(PopupQueue.Item i) { return i.line == null ? i.text : i.text + ". " + i.line; }
@@ -276,8 +308,8 @@ public final class Popups {
             line = Math.max(1, Math.round(L * 0.12f));
             lead = edge == Edge.LEFT ? L * 0.384f : L * 0.3f;   // from the card's start to the symbol's square
             gap = Math.max(1, Math.round(a.getResources().getDisplayMetrics().density * 2));
-            margin = L * 2.67f;   // from the screen's top or bottom edge to the first pop-up
             side = L * 0.56f;
+            margin = side;   // from the screen's top or bottom edge to the first pop-up: as near as from the sides
             drop = L * 0.96f;   // how far a pop-up slips back toward its edge as it goes
             radius = L * 0.4f;
             tv = dev.peanuts.Screens.onTv(a);
@@ -337,7 +369,7 @@ public final class Popups {
             c.post(() -> c.setContentDescription(said(it)));   // a change TalkBack reads out (the card is a polite live region)
             relayout(done);
             for (PopupQueue.Item o : covers) cover(o, done);
-            if (prefs(a).getBoolean("popups_sound", true)) { Sounds.refresh(a); Sounds.play(a, UiTones.OPEN); }
+            sound(a);
         }
 
         /** A pop-up the new one comes in over: it stays in its place and fades under it */
@@ -355,17 +387,21 @@ public final class Popups {
             return n > 1 ? w : c.tw;
         }
 
-        /** A pop-up's place on the layer: its gravity, and the room from the edges (past a camera cutout; on a TV inside the 5 % safe edge) */
+        /**
+         * A pop-up's place on the layer: its gravity, and the room from the edges (past a camera cutout and the system bars that show; on a TV inside
+         * the 5 % safe edge)
+         */
         FrameLayout.LayoutParams place() {
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, gravity);
             View p = (View) layer.getParent();
             WindowInsets wi = p.getRootWindowInsets();   // the content's: the new layer may not be attached yet
             DisplayCutout cut = wi == null ? null : wi.getDisplayCutout();
             float my = Math.max(margin, tv ? p.getHeight() * 0.05f : 0), mx = Math.max(side, tv ? p.getWidth() * 0.05f : 0);
-            lp.topMargin = Math.round(Math.max(my, cut == null ? 0 : cut.getSafeInsetTop() + side));
-            lp.bottomMargin = Math.round(Math.max(my, cut == null ? 0 : cut.getSafeInsetBottom() + side));
-            lp.leftMargin = Math.round(Math.max(mx, cut == null ? 0 : cut.getSafeInsetLeft() + side));
-            lp.rightMargin = Math.round(Math.max(mx, cut == null ? 0 : cut.getSafeInsetRight() + side));
+            android.graphics.Insets bars = wi == null ? android.graphics.Insets.NONE : wi.getInsets(WindowInsets.Type.systemBars());   // 0 for hidden bars
+            lp.topMargin = Math.round(Math.max(my, Math.max(cut == null ? 0 : cut.getSafeInsetTop(), bars.top) + side));
+            lp.bottomMargin = Math.round(Math.max(my, Math.max(cut == null ? 0 : cut.getSafeInsetBottom(), bars.bottom) + side));
+            lp.leftMargin = Math.round(Math.max(mx, Math.max(cut == null ? 0 : cut.getSafeInsetLeft(), bars.left) + side));
+            lp.rightMargin = Math.round(Math.max(mx, Math.max(cut == null ? 0 : cut.getSafeInsetRight(), bars.right) + side));
             return lp;
         }
 

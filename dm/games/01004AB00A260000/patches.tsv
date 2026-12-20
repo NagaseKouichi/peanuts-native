@@ -1,14 +1,39 @@
 format	1
-# DARK SOULS: REMASTERED (01004AB00A260000): the rewriter's patches of this game's own builds. dm/tools/patch_nso.py loads this file and the profile's patches.py (code) and applies the rows of a module's NSO build ID;
-# CUTS, OBS and FRAME_STEP as described there ("Registered patches"). Patches of Nintendo SDK module builds are in dm/tools/sdk_patches.py
-# Dark Souls Remastered 1.0.3 (v196608) main: 60 fps (30 on the Switch). The game presents at interval 1; its render thread (HGCommandDispatcher, main+0x8a4b28) ends each frame in a CPU limiter,
+# DARK SOULS: REMASTERED (01004AB00A260000): the rewriter's patches of this game's own builds, as rows (dm/games/README.md, patches.tsv), which dm/tools/patch_nso.py loads
+# ("Registered patches"). Patches of Nintendo SDK module builds are in dm/tools/sdk_patches.py
+# Dark Souls Remastered 1.0.3 (v196608) main: 60 / 30 fps (30 on the Switch). The game presents at interval 1; its render thread (HGCommandDispatcher, main+0x8a4b28) ends each frame in a CPU limiter,
 # main+0x707090(this, fps): 1000 / fps ms less the time since its last call (nn::os::GetSystemTick), slept out when more than 2 ms are left; the main thread waits for the render thread.
 # The 30 is a constant at the only call (main+0x706fa4). The game does not step by the time that passed: the main thread's frame update (main+0x6a337c, on the manager at GOT 0x2287be0)
-# takes a fixed step, the float 1/30 at main+0x167a6ec loaded at main+0x667904, so at 60 fps everything ran twice as fast (on the iPhone). The step loads the 1/60 that rodata holds at
-# main+0x167a834 instead (as the community's 60 fps cheat for this build does). Climbing ladders still misplays at 60 (known with that cheat too). The limiter's frame-skip mode only starts
-# above 36.4 ms a frame, so 60 does not reach it
-cut	df3766a2bb651a3e822828abf10b6f7b	0x706fa4	e10f1f32	81078052	frame limiter target: mov w1,#30 → mov w1,#60 (main+0x707090 sleeps out 1000 / fps ms since the last frame)
-cut	df3766a2bb651a3e822828abf10b6f7b	0x667904	08ed46bd	083548bd	frame update step: ldr s8,[x8,#0x6ec] (1/30) → ldr s8,[x8,#0x834] (1/60), passed to main+0x6a337c
+# takes a fixed step, the float 1/30 at main+0x167a6ec loaded at main+0x667904, while rodata holds 1/60 at main+0x167a834. Climbing ladders still misplays at 60 (known with the community 60 fps cheat too).
+# The limiter's frame-skip mode only starts above 36.4 ms a frame, so neither 30 nor 60 reaches it.
+# Limiter stub: when state +0 is 0 (Game owned) runs the original mov w1, #30; otherwise copies dm_movie_playing() ([state + 4]) to fixed-step ([state + 0x24])
+# so pre-rendered movies keep 60 Hz presentation (interval 1, 2 presents per 30 fps movie frame -> 1.0x speed and clean audio) even at a 30 fps cap, while
+# gameplay returns to host pacing (30 or 60 fps) with w1 = 60 so Acquire paces 30 fps without double-sleeping in main+0x707090.
+# Step stub uses 1/60 when state +0 > 30 else 1/30 (0 / 30 -> 1/30, > 30 -> 1/60). x16, x17 and NZCV are dead at both sites.
+step_site	df3766a2bb651a3e822828abf10b6f7b	0x706fa4	e10f1f32
+step_site	df3766a2bb651a3e822828abf10b6f7b	0x667904	08ed46bd
+step_label	df3766a2bb651a3e822828abf10b6f7b	limiter
+step_adrp	df3766a2bb651a3e822828abf10b6f7b	x16	state	adrp x16, frame-step state page
+step_word	df3766a2bb651a3e822828abf10b6f7b	b9400201	ldr w1, [x16] (target fps float bits: 0.0 -> game owned 30, 30.0 / 60.0 -> host paced)
+step_word	df3766a2bb651a3e822828abf10b6f7b	340000a1	cbz w1, +5 (Game owned -> use 30)
+step_word	df3766a2bb651a3e822828abf10b6f7b	b9400611	ldr w17, [x16, #4] (dm_movie_playing: 1 during movie, 0 in gameplay)
+step_word	df3766a2bb651a3e822828abf10b6f7b	b9002611	str w17, [x16, #0x24] (fixed step = 1 vsync / 60 Hz during movie, 0 -> host cap in gameplay)
+step_word	df3766a2bb651a3e822828abf10b6f7b	52800781	mov w1, #60
+step_b	df3766a2bb651a3e822828abf10b6f7b	0x706fa8	return after 0x706fa4
+step_word	df3766a2bb651a3e822828abf10b6f7b	321f0fe1	orr w1, wzr, #30
+step_b	df3766a2bb651a3e822828abf10b6f7b	0x706fa8	return after 0x706fa4
+step_put	df3766a2bb651a3e822828abf10b6f7b	0x706fa4	b:limiter	frame limiter target: w1 = 60 when host-paced else 30, mirroring [state+4] to [state+0x24] for 60 Hz movies
+step_label	df3766a2bb651a3e822828abf10b6f7b	step
+step_adrp	df3766a2bb651a3e822828abf10b6f7b	x16	state	adrp x16, frame-step state page
+step_word	df3766a2bb651a3e822828abf10b6f7b	b9400210	ldr w16, [x16] (target fps float bits: 0.0 / 30.0 / 60.0)
+step_word	df3766a2bb651a3e822828abf10b6f7b	52a83e11	mov w17, #0x41f00000 (30.0)
+step_word	df3766a2bb651a3e822828abf10b6f7b	6b11021f	cmp w16, w17
+step_word	df3766a2bb651a3e822828abf10b6f7b	5400006d	b.le +3 (use 1/30)
+step_word	df3766a2bb651a3e822828abf10b6f7b	bd483508	ldr s8, [x8, #0x834] (1/60)
+step_b	df3766a2bb651a3e822828abf10b6f7b	0x667908	return after 0x667904
+step_word	df3766a2bb651a3e822828abf10b6f7b	bd46ed08	ldr s8, [x8, #0x6ec] (1/30)
+step_b	df3766a2bb651a3e822828abf10b6f7b	0x667908	return after 0x667904
+step_put	df3766a2bb651a3e822828abf10b6f7b	0x667904	b:step	frame update step: s8 = 1/60 when target > 30 fps else 1/30 (state page target fps)
 # How general each patch is and could be (dm/tools/docs_patches.py "Binding", listed in docs/agents/game-patches.md): what, its binding now, the loosest it could have (goal),
 # purpose, why; blocked or kept: why the gap stays open (cannot close yet, or left open on purpose); checked: what was checked on game files (else a judgement)
-binding	what=frame limiter 30 → 60 fps and the 1/60 update step	now=build	goal=game	purpose=frame rate	why=the game's own limiter constant and fixed step
+binding	what=frame limiter 30 / 60 fps and its 1/30 or 1/60 update step	now=build	goal=game	purpose=frame rate	why=the game's own limiter constant and fixed step	blocked=frame-step stubs have no function-matched form yet

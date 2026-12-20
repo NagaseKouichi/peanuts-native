@@ -89,7 +89,7 @@ final class SaveUi {
     /** Runs work off the main thread with a wait dialog; done gets null or the error */
     static void run(MainActivity a, Game g, String wait, Work work, Done done) {   // PEANUTS: not private (UserSaves.copy)
         if (!take(g.titleId)) return;
-        AlertDialog w = new PadFocus.Builder(a).setMessage(wait).setCancelable(false).show();
+        AlertDialog w = new dev.peanuts.ui.Sheet(a).setMessage(wait).setCancelable(false).show();
         new Thread(() -> {
             String err = null;
             Object r = null;
@@ -225,7 +225,7 @@ final class SaveUi {
             labels[i] = UserSaves.label(a, g, b) + SaveStore.when(b.name) + "\n" + b.files + " files, " + SaveStore.size(b.bytes) + (b.device ? " (with the device save)" : "") + from;   // PEANUTS: whose save it is (UserSaves.label)
         }
         labels[l.size()] = "Import save… (a .zip or a folder)";
-        new PadFocus.Builder(a).setTitle(l.isEmpty() ? "No backups of " + g.name + " here yet" : "Restore " + UserSaves.saveOf(a, g, "save") + " from")   // PEANUTS: whose
+        new dev.peanuts.ui.Sheet(a).setTitle(l.isEmpty() ? "No backups of " + g.name + " here yet" : "Restore " + UserSaves.saveOf(a, g, "save") + " from")   // PEANUTS: whose
                 .setItems(labels, (d, w) -> {
                     if (w == l.size()) importPick(a, g);
                     else confirm(a, g, l.get(w).dir, SaveStore.when(l.get(w).name), null);
@@ -236,7 +236,7 @@ final class SaveUi {
     /** Import save…: a .zip or a folder, through the system picker */
     static void importPick(MainActivity a, Game g) {
         if (!ready(a, g, "import")) return;
-        new PadFocus.Builder(a).setTitle("Import " + UserSaves.saveOf(a, g, "save") + " from")   // PEANUTS: whose
+        new dev.peanuts.ui.Sheet(a).setTitle("Import " + UserSaves.saveOf(a, g, "save") + " from")   // PEANUTS: whose
                 .setItems(new String[] {"A .zip (from Back up saves, or a zipped save folder)", "A save folder"}, (d, w) -> {
                     pendingFor = g;
                     if (w == 0) {
@@ -268,7 +268,7 @@ final class SaveUi {
         File base = new File(AppStorage.root(a), "save-import"), st = new File(base, stamp());
         run(a, g, "Reading the save…", () -> {
             SaveStore.deleteTree(base);   // an import left there when its question was cancelled
-            if (tree) copyTree(cr, doc, new File(st, name(cr, DocumentsContract.buildDocumentUriUsingTree(doc, DocumentsContract.getTreeDocumentId(doc)), "save")));
+            if (tree) emulatorCopy(cr, doc, new File(st, name(cr, DocumentsContract.buildDocumentUriUsingTree(doc, DocumentsContract.getTreeDocumentId(doc)), "save")), g.titleId);   // PEANUTS: of an emulator's tree, this game's folders alone (#375)
             else try (InputStream in = cr.openInputStream(doc)) {
                 if (in == null) throw new IOException("the zip cannot be opened");
                 SaveZip.unpack(in, st);
@@ -280,9 +280,73 @@ final class SaveUi {
                 Ui.explain(a, "Not imported", "That " + (tree ? "folder" : "zip") + " could not be read as a save. Nothing was changed.", err + "\n" + doc).setPositiveButton("OK", null).show();
                 return;
             }
-            confirm(a, g, (File) r, tree ? "the picked folder" : "the picked zip", () -> SaveStore.deleteTree(st));
+            emulator(a, g, (File) r, tree ? "the picked folder" : "the picked zip", () -> SaveStore.deleteTree(st));   // PEANUTS: this game's save inside an emulator's save folder (#375)
         });
     }
+
+    // PEANUTS begin: Import save… from a Switch emulator's save folder (issue #375, EmulatorSave). The picked folder (or zip) may be the emulator's tree of every
+    // game and user, not one save: this game's folder inside it is what is restored from, the player picking the user when several have one. A folder of other
+    // games alone is refused, where it was restored as it is and the game then found no save.
+    // The picked folder listed where it is (EmulatorSave.scan: no file is read), then copied: whole when it may be the save itself, as before; of an emulator's
+    // tree only this game's folders, the folders on the way and the other games' made empty, so the copy says what the tree would (EmulatorSave.look, refuse)
+    // without the other games' saves and the firmware being copied into the app.
+    private static final class DocNode implements EmulatorSave.Node {
+        final ContentResolver cr; final Uri tree; final String doc, name; final boolean dir;
+        DocNode(ContentResolver cr, Uri tree, String doc, String name, boolean dir) { this.cr = cr; this.tree = tree; this.doc = doc; this.name = name; this.dir = dir; }
+        @Override public String name() { return name; }
+        @Override public boolean dir() { return dir; }
+        @Override public List<DocNode> children() throws IOException {
+            List<DocNode> out = new ArrayList<>();
+            String[] cols = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE};
+            try (Cursor c = cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, doc), cols, null, null, null)) {
+                if (c == null) throw new IOException("cannot list " + name);
+                while (c.moveToNext()) out.add(new DocNode(cr, tree, c.getString(0), c.getString(1) == null ? "" : c.getString(1), DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))));
+            } catch (RuntimeException e) {
+                throw new IOException("cannot list " + name + ": " + e);
+            }
+            return out;
+        }
+    }
+
+    private static void emulatorCopy(ContentResolver cr, Uri tree, File to, String titleId) throws IOException {
+        EmulatorSave.Scan s = EmulatorSave.scan(new DocNode(cr, tree, DocumentsContract.getTreeDocumentId(tree), to.getName(), true), titleId);
+        if (!s.narrow()) { copyTree(cr, tree, to); return; }
+        if (!to.isDirectory() && !to.mkdirs()) throw new IOException("cannot make " + to);
+        List<List<EmulatorSave.Node>> empty = new ArrayList<>(s.ways);
+        empty.addAll(s.others);
+        for (List<EmulatorSave.Node> p : empty) { File d = under(to, p); if (!d.isDirectory() && !d.mkdirs()) throw new IOException("cannot make " + d); }
+        long[] left = {SaveZip.MAX_FILES, SaveZip.MAX_BYTES};
+        for (List<EmulatorSave.Node> p : s.found) copyTree(cr, tree, ((DocNode) p.get(p.size() - 1)).doc, under(to, p), left);
+    }
+
+    private static File under(File to, List<EmulatorSave.Node> path) throws IOException {
+        File f = to;
+        for (EmulatorSave.Node n : path) {
+            String safe = CopyPlan.safeName(n.name());
+            if (safe == null) throw new IOException("a folder in " + f.getName() + " has a name the app cannot use: " + n.name());
+            f = new File(f, safe);
+        }
+        return f;
+    }
+
+    private static void emulator(MainActivity a, Game g, File from, String what, Runnable after) {
+        EmulatorSave.Look look = EmulatorSave.look(from, g.titleId);
+        String why = EmulatorSave.refuse(from, look, g.titleId);
+        if (why != null) {
+            after.run();
+            Ui.explain(a, "Not imported", "That is not the save of " + g.name + ". Nothing was changed.", why).setPositiveButton("OK", null).show();
+            return;
+        }
+        if (look.found.isEmpty()) { confirm(a, g, from, what, after); return; }
+        if (look.found.size() == 1) { confirm(a, g, look.found.get(0).dir, "the save of " + g.name + " found in " + what, after); return; }
+        String[] labels = new String[look.found.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = EmulatorSave.label(look.found.get(i));
+        boolean[] picked = {false};
+        new dev.peanuts.ui.Sheet(a).setTitle(look.found.size() + " users have a save of " + g.name + ". Import which?")
+                .setItems(labels, (d, w) -> { picked[0] = true; confirm(a, g, look.found.get(w).dir, "the save of " + g.name + " found in " + what, after); })
+                .setNegativeButton("Cancel", null).setOnDismissListener(d -> { if (!picked[0]) after.run(); }).show();
+    }
+    // PEANUTS end
 
     private static String name(ContentResolver cr, Uri u, String or) {
         try (Cursor c = cr.query(u, new String[] {DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
@@ -301,7 +365,8 @@ final class SaveUi {
 
     private static void copyTree(ContentResolver cr, Uri tree, String doc, File to, long[] left) throws IOException {
         if (!to.isDirectory() && !to.mkdirs()) throw new IOException("cannot make " + to);
-        String[] cols = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE};
+        String[] cols = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE,
+                         DocumentsContract.Document.COLUMN_LAST_MODIFIED};   // PEANUTS: a file keeps its time, which tells one user's save from another's (EmulatorSave.label)
         try (Cursor c = cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, doc), cols, null, null, null)) {
             if (c == null) throw new IOException("cannot list " + to.getName());
             byte[] buf = new byte[1 << 16];
@@ -318,6 +383,7 @@ final class SaveUi {
                         o.write(buf, 0, k);
                     }
                 }
+                if (!c.isNull(3) && c.getLong(3) > 0) f.setLastModified(c.getLong(3));   // PEANUTS: the file's own time (EmulatorSave.label)
             }
         }
     }

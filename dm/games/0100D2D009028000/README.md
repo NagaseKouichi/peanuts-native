@@ -6,7 +6,7 @@ Base 1.0.0 (v0) and update 1.0.3 (v196608); the shader tables are built against 
 
 Boots and plays on Android with a Turnip driver: two runs from a new save into player control, about 8 and 9 minutes each (2026-12-05). No shader was missing from the library in any run. The Qualcomm system driver draws coloured blocks and lost the GPU after about 80 s (below).
 
-- **Frame rate.** The game asks for present interval 2 itself (`WindowInitialize ... interval 2`), so it runs at 30 fps on a 60 Hz panel, and the profile sets no frame-rate key: the game keeps its own pacing ([FPS-METHODS.md](../../../peanuts/docs/FPS-METHODS.md), method J). In the 9-minute run at that pacing: 36 frame-rate readings, median 30.0 fps; frame time median 33.3 ms, the slowest 300-frame window's p95 51.3 ms; 45 of 15,888 frames dropped, 18 of them in the window up to frame 600, after the first level load. Game speed was not measured.
+- **Frame rate.** The game asks for present interval 2 itself (`WindowInitialize ... interval 2`), so it runs at 30 fps on a 60 Hz panel, and the profile sets no frame-rate key: the game keeps its own pacing ([FPS-METHODS.md](../../../peanuts-docs/development/FPS-METHODS.md), method J). In the 9-minute run at that pacing: 36 frame-rate readings, median 30.0 fps; frame time median 33.3 ms, the slowest 300-frame window's p95 51.3 ms; 45 of 15,888 frames dropped, 18 of them in the window up to frame 600, after the first level load. Game speed was not measured.
 - **60 fps is not offered.** A run with `DM_PRESENT_INTERVAL=display` (interval 1) reached 60 fps (median 59.9, readings 44.2 to 63.1), but dropped 2,007 of 25,906 frames, with p95 up to 51.2 ms per 300-frame window. Whether the game steps by elapsed time at 60 was not measured, so no cap is offered.
 - **Load.** Both runs have one frame of about 4.9 s at 14 to 19 s (a load: over 5 s of CPU time across the game's threads and about 134,000 page faults).
 - **Memory.** The footprint peaked at 1,992 MiB. `mem_used` is computed from the rewritten 1.0.3 modules (68 MiB rounded, plus 4 MiB; `profile_guess.py`, `mem_used`). `mem_reserve` and `mem_alias` are the survey's estimate. Neither was measured at run time.
@@ -44,3 +44,5 @@ Only 1.0.3 was run.
 - The Qualcomm system driver: the coloured blocks and the GPU hang are not looked into.
 - Memory layout not measured; the 39-bit address space (`address_space 39`) is not set or tried.
 - Not run on the AYN Thor or on another Android phone, on the Mac or on an iPhone.
+
+On the release list from 0.2.0 (`peanuts/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->

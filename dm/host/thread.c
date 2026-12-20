@@ -27,7 +27,7 @@ void guest_thread_init(void) {
     pthread_setspecific(g_keyown, own);
 }
 // The thread's kernel ID at TLR[0x110], the one svcGetThreadId answers (hle_thread.c's thr_t id, never 0: 0 is the owner word of an unlocked mutex). Without it every
-// unlocked SDK 22 mutex reads as the caller's and the first heap lock aborts (docs/reference/threads.md)
+// unlocked SDK 22 mutex reads as the caller's and the first heap lock aborts (peanuts-docs/reference/threads.md)
 void guest_thread_set_id(uint64_t id) { *(uint32_t *)((uint8_t *)dm_slot_get(tlr) + 0x110) = (uint32_t)id; }
 
 // Gate stacks (entry.S dm_gate): the SVC gate's register frame and the host's SVC handlers run on a stack of the thread's own, never below the guest's sp, as on Horizon, whose kernel leaves a

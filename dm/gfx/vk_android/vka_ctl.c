@@ -1,4 +1,4 @@
-// Live control of the replay while the game runs (android/TESTING.md "Live control"): the host's DM_CTL reader (hle_hid.c ctl_main, a thread polling the file every 100 ms;
+// Live control of the replay while the game runs (peanuts-docs/development/android/TESTING.md "Live control"): the host's DM_CTL reader (hle_hid.c ctl_main, a thread polling the file every 100 ms;
 // the launcher points DM_CTL at <app files>/ctl.txt) hands the Android-only lines to dm_gfx_ctl / dm_gfx_ctl_env here:
 //   "env KEY=VALUE"   queued, applied at the next frame boundary: the first submission after the next present (vka_ctl_sub, under the host's submit lock, so no submission is
 //                     being recorded). It sets the value for VKA_ENV readers (an override table, read before the process environment) and in the environment (setenv, for host
@@ -68,11 +68,22 @@ double vka_env_slow(vka_envc *c, const char *key, double def) {
     return v;
 }
 
+double vka_env_opt_slow(vka_envc *c, const char *key, const char *opt, double def) {   // as vka_env_slow, for one option of the value
+    uint32_t g = atomic_load(&vka_env_gen);
+    char b[1024]; double v = def;
+    if (str_get(key, b, sizeof b)) { const char *o = vka_opt_find(b, opt); if (o && *o && *o != ',') v = strtod(o, NULL); }
+    uint32_t cur = atomic_load_explicit(&c->gen, memory_order_relaxed);
+    if (cur != UINT32_MAX && (int32_t)(g - cur) > 0 && atomic_compare_exchange_strong_explicit(&c->gen, &cur, UINT32_MAX, memory_order_acquire, memory_order_relaxed)) {
+        atomic_store_explicit(&c->v, v, memory_order_relaxed); atomic_store_explicit(&c->gen, g, memory_order_release);
+    }
+    return v;
+}
+
 // Switches read once (at start, or when a device object is made): a live change is logged as taking effect at the next start
 static const char *const g_restart[] = {"DM_RES_SCALE", "DM_RES_SCALE_POT", /* PEANUTS: the resolution scale (vka_resscale.inc) */ "DM_VK_VALIDATE", "DM_VK_DRIVER", "DM_VK_HOOKDIR", "DM_VK_PLACED", "DM_VK_PREFAULT", "DM_VK_PCACHE", "DM_VK_GUEST_FPCR", "DM_VK_COMPILE_TRACE", /* PEANUTS: compile wrappers are installed at device creation */ "DM_VK_SHLIB", "DM_VK_SHLIB_CHECK", "DM_VK_GS_CLAIM", "DM_VK_GS_FILL", "DM_VK_QUAD_SHFL", /* PEANUTS */ "DM_VK_FB_LOOP", /* PEANUTS: the device extensions (vka_dev.c) */ "DM_VK_SUBGROUP_PIN", "DM_VK_GPL", "DM_VK_MESH", "DM_VK_SUBGROUP_GS", "DM_VK_SHUFFLE_LDS", "DM_VK_ONE_LANE", "DM_VK_ONE_LANE_BASE", "DM_VK_ADPF", "DM_VK_ADPF_PIPELINE", "DM_VK_NANSCAN",
                                         "DM_VK_NANSCAN_STEP", "DM_VK_NANSCAN_DRAWS", "DM_VK_NANSCAN_SERIAL", "DM_VK_NANSCAN_FS", "DM_VK_WORKER",
                                         "DM_VK_WORKER_FRAMES", "DM_VK_TEST_HANG", "DM_LSFG_DLL", "DM_FPS", "NXHOST_VK_SELFTEST", "DM_CTL", "DM_VK_PREWARM", "DM_VK_PREWARM_MAX", "DM_VK_PREWARM_FILE", "DM_VK_LC_GLOBAL",
-                                        "DM_VK_PSO_ASYNC", "DM_VK_SPV_OVERRIDE", "DM_VK_TL_HOST", "DM_VK_TABLE_POOL", /* PEANUTS: handle tables through the pool (vka_shader.c tabpool) */ "DM_VK_XFB", /* PEANUTS: transform feedback (vka_tf.c) */ "DM_VK_UBWC_RAWVIEW", /* PEANUTS: the device extension (vka_dev.c) */ "DM_VK_RC_GPU", /* PEANUTS: the device extension (vka_dev.c, vka_exec.c) */ "DM_VK_DEPTH_ONLY_BLEND", /* PEANUTS: read at pipeline creation (vka_pso.c pstate_fill) */ NULL};
+                                        "DM_VK_PSO_ASYNC", "DM_VK_SPV_OVERRIDE", "DM_VK_TL_HOST", "DM_VK_TABLE_POOL", /* PEANUTS: handle tables through the pool (vka_shader.c tabpool) */ "DM_VK_CS_IMG_UBO", /* PEANUTS: compute UBO_PTR storage images (vka_shader.c csimg_of) */ "DM_VK_XFB", /* PEANUTS: transform feedback (vka_tf.c) */ "DM_VK_UBWC_RAWVIEW", /* PEANUTS: the device extension (vka_dev.c) */ "DM_VK_RC_GPU", /* PEANUTS: the device extension (vka_dev.c, vka_exec.c) */ "DM_VK_DEPTH_ONLY_BLEND", /* PEANUTS: read at pipeline creation (vka_pso.c pstate_fill) */ NULL};
 // Switches the replay reads again after a change (VKA_ENV, or at use); a table, so the log line can say which kind a key is
 static const char *const g_live[] = {"DM_VK_TABLE_PREMAKE", /* PEANUTS: a table's first textures made at the draw (vka_draw.c make_images) */ "DM_VK_DRAW", "DM_VK_STATS", "DM_VK_HANG_S", "DM_VK_HANG_EXIT", "DM_VK_FRAME_RATE", "DM_VK_FRAME_RATE_HOLD", "DM_VK_PCACHE_SAVE_S", "DM_VK_GPL_GIVEUP", "DM_VK_GPL_PROBE", "DM_VK_PREWARM_KEEP", "DM_VK_PRETRANSFORM", "DM_VK_FSR", "DM_VK_FSR_SHARP", "DM_VK_TEX_TRACK",
                                      "DM_VK_CHUNK", "DM_VK_PASS_CLEARS", "DM_VK_PASS_KEEP", "DM_VK_DYN_FILTER", "DM_VK_DS_PASS" /* PEANUTS(upstream-candidate) */, "DM_VK_PROF", "DM_VK_ROWS", "DM_VK_SYNCLOG", "DM_VK_UBWC", "DM_VK_IMG_UPGRADE", "DM_VK_DONE_LAST", "DM_VK_AFF_REPLAY", "DM_VK_AFF_ALL",

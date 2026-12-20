@@ -1,0 +1,9 @@
+# Android: fresh save to the title (Start, from about 11 s), A; Right to Well-Rounded, A; nine Rights to the SMG, A; A on the first
+# difficulty, then wave 1 from about 47 s with no input: the SMG fires on its own and holds the wave (a melee weapon standing still does
+# not), and the wave lasts 20 s (Odin 2, Turnip T30, 2026-12-08). The presses are in seconds; a fixed character and weapon, not Random.
+android_save	new
+android_keys	14:A,18:Right,21:A,24:Right,26:Right,28:Right,30:Right,32:Right,34:Right,36:Right,38:Right,40:Right,43:A,46:A
+android_secs	72
+android_reach	3900@70
+android_window	50	15
+android_shots	55,65

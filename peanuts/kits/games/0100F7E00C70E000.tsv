@@ -1,5 +1,7 @@
 # kit notes	format 1
-version	1.1.3	2026-12-07	0.1.11
+version	1.1.4	2026-12-10	0.2.0	2521480852289e511d35aac5fc213110a47fea877e11c2ca61c733fe8e8c495c
+changed	Its settings use the app's newer names, and one that only repeated the app's default is gone. Nothing changes in play.	igawa6	2349
+version	1.1.3	2026-12-07	0.2.0
 changed	The app now finds the buffers that never change and reads them in place for every game, so this kit no longer sets it. Hogsmeade should stay as smooth; not yet played on a phone with this kit.	igawa6
 version	1.1.2	2026-12-01	0.1.10	362914b99f8c7f2f035539ec71bce720a480926fe9ba8409e6e391e9b55f9f6b
 fixed	Smoother in Hogsmeade at 60 fps.	tapionallanaire,igawa6	1172,1173

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The README's features and credits (README.md and peanuts/docs/README.github.md) and the whole list in peanuts/docs/CONTRIBUTORS.md, written from:
+"""The README's features and credits (README.md and peanuts-docs/project/README.github.md) and the whole list in peanuts-docs/project/CONTRIBUTORS.md, written from:
 
 - peanuts/contributors.tsv: one row for each thing a contributor made (login, area, feature, text, pull requests), the people in the
-  order they are listed in. A row with a feature is also a row of the features table. Pull requests only where they matter;
+  order they are listed in. A row with a feature is also a row of the features table. Pull requests only where they matter. A row whose
+  area is Role gives a person's role in its text, written beside the name as "@login | role";
 - peanuts/games.json (peanuts/scripts/games_catalog.py): the games each contributor brought.
 
     python3 peanuts/scripts/credits.py            # write the parts between the markers of both READMEs, and CONTRIBUTORS.md
@@ -18,10 +19,11 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = 'peanuts/contributors.tsv'
-READMES = ('README.md', 'peanuts/docs/README.github.md')
-LIST = 'peanuts/docs/CONTRIBUTORS.md'   # everyone and everything, nothing folded
+READMES = ('README.md', 'peanuts-docs/project/README.github.md')
+LIST = 'peanuts-docs/project/CONTRIBUTORS.md'   # everyone and everything, nothing folded
 MAIN = ('intermission88', 'davdxpx', 'tapionallanaire', 'g0giberry')   # shown; everyone else is in the folded part
 OPEN = MAIN[:3]   # written out in the README, as on 2026-12-01; everyone else folded on their own
+ROLE = 'Role'   # the area of a row that names a person's role, not something they made
 FROM = 'written by peanuts/scripts/credits.py from peanuts/contributors.tsv. Edit that file, not this part -->'
 PARTS = {name: (f'<!-- PEANUTS begin: the {name}, {FROM}', f'<!-- PEANUTS end: the {name} -->') for name in ('features', 'contributors')}
 
@@ -60,9 +62,13 @@ def features(root=ROOT):
 
 
 def contributors(root=ROOT, fold=True):
-    brought, made = games(root), {}
+    brought, made, role = games(root), {}, {}
     for login, area, feature, text, prs in rows(root):
-        made.setdefault(login, []).append((area, feature, text, prs))
+        if area == ROLE:
+            role[login] = text
+            made.setdefault(login, [])
+        else:
+            made.setdefault(login, []).append((area, feature, text, prs))
     lost = sorted(set(brought) - set(made))
     if lost:
         raise ValueError(f'{SOURCE}: no row for {", ".join(lost)}, who brought a game')
@@ -70,9 +76,11 @@ def contributors(root=ROOT, fold=True):
     def block(login):
         folded = fold and login not in OPEN
         if folded:   # README: one folded entry per person, the name on the summary line and the link inside (a link in a summary would open on a tap)
-            lines = [f'<details>\n<summary><b>{login}</b></summary>', '', f'[github.com/{login}](https://github.com/{login})', '']
+            name = f'<b>@{login}</b> | {role[login]}' if login in role else f'<b>{login}</b>'
+            lines = [f'<details>\n<summary>{name}</summary>', '', f'[github.com/{login}](https://github.com/{login})', '']
         else:
-            lines = [f'#### {person(login)}', '']
+            name = f'[@{login}](https://github.com/{login}) | {role[login]}' if login in role else person(login)
+            lines = [f'#### {name}', '']
         if login in brought:
             lines.append(f'- **Brought to Peanuts Native:** {", ".join(brought[login])}')
         for area, feature, text, prs in made[login]:

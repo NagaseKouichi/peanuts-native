@@ -3,7 +3,7 @@
 component enabled in the SPH's OmapTargets (word 18), a component in its own slot, and the depth (OmapDepth, word 19 bit 1) is two registers after the last of them:
 4 x (enabled targets) + 1. Ryujinx counted components (PopCount(OmapTargets) + 1), right only when every enabled target writes all four; Ocarina of Time's agl depth
 passes (OmapTargets 0x100, 0x30, 0x10f, 0x3f) write their depth to R5 or R9 and the count read R2, R3, R6 or R7
-(docs/reference/shaders.md#a-pixel-shader-with-partial-colour-masks-wrote-the-wrong-depth). Each program moves i + 0.5 into Ri, so the constant stored to the depth names
+(peanuts-docs/reference/shaders.md#a-pixel-shader-with-partial-colour-masks-wrote-the-wrong-depth). Each program moves i + 0.5 into Ri, so the constant stored to the depth names
 the register (the method of Swap2-Native's test of the same name, MIT). Needs DMSH_TEST_XLATE (the translator) like the other translator tests."""
 import json, os, re, struct, subprocess, tempfile, unittest
 from pathlib import Path

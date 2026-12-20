@@ -21,7 +21,7 @@ Update 1.4.1 (v720896) over the base game, SDK 18.3.5. Unity 2022.3.44f1 IL2CPP 
 - `nninitStartup` hands application pool − used memory to `StandardAllocator::Initialize(nullptr, size)` as one address region (0.91 GB at alias +0.06 GB, returning to `main+0xbe7d60`) and never calls `SetMemoryHeapSize`. The NSP script's heap check chose the 1 GB pool, and every run below used it.
 - The node area and the region alignment take the SDK-wide function-matched cuts (`sdk+0x13be4c` / `+0x13bee0` and `sdk+0x13c034` / `+0x13c03c` / `+0x13c040`, [implementation 4 of each](../../../dm/tools/sdk_patches.py)).
 - **Current:** 2.73 GB resident and 1.27 GB of GPU memory at most over 40 minutes of the first maps, 2.18 GB and 0.95 GB over 40 minutes of attract battles, both windowless. No growth over either. The NSP script's run command reads 4.0 GB resident: it opens the 1.67 GB prebuilt pipeline archive, and at frame 300 it reads 2.95 GB against 1.29 GB without that archive.
-- **The alias region is not close to full, though its mark says so:** over 40 minutes of attract battles the high-water mark reached +4.27 GB of 4.38 GB with at most 1.82 GB of live regions; over 40 minutes of the first maps it reached +4.25 GB with at most 2.01 GB mapped. That follows from how the SDK places regions ([An alias high-water mark near the top is not exhaustion](../../../docs/reference/memory.md#an-alias-high-water-mark-near-the-top-is-not-exhaustion)). With `DM_ALIAS_SIZE=0xC0000000` (3 GB) the end of the table stayed at +2.99 GB for about 10 minutes of attract battles, with no red line and no crash. Later chapters are not measured.
+- **The alias region is not close to full, though its mark says so:** over 40 minutes of attract battles the high-water mark reached +4.27 GB of 4.38 GB with at most 1.82 GB of live regions; over 40 minutes of the first maps it reached +4.25 GB with at most 2.01 GB mapped. That follows from how the SDK places regions ([An alias high-water mark near the top is not exhaustion](../../../peanuts-docs/reference/memory.md#an-alias-high-water-mark-near-the-top-is-not-exhaustion)). With `DM_ALIAS_SIZE=0xC0000000` (3 GB) the end of the table stayed at +2.99 GB for about 10 minutes of attract battles, with no red line and no crash. Later chapters are not measured.
 
 ## Files and shaders
 
@@ -45,8 +45,8 @@ Update 1.4.1 (v720896) over the base game, SDK 18.3.5. Unity 2022.3.44f1 IL2CPP 
 
 ## Found on this game
 
-- [An alias high-water mark near the top is not exhaustion](../../../docs/reference/memory.md#an-alias-high-water-mark-near-the-top-is-not-exhaustion).
-- Existing [Function-matched cuts](../../../docs/reference/rewriter.md#function-matched-cuts-for-unregistered-builds) work on this `sdk` build without a row of its own.
+- [An alias high-water mark near the top is not exhaustion](../../../peanuts-docs/reference/memory.md#an-alias-high-water-mark-near-the-top-is-not-exhaustion).
+- Existing [Function-matched cuts](../../../peanuts-docs/reference/rewriter.md#function-matched-cuts-for-unregistered-builds) work on this `sdk` build without a row of its own.
 - **Not faults (resolved):** the black beyond the map edges is in the game's own tutorial pictures. The grey wisps that come and go over the maps are a drifting cloud layer: they move across land and buildings between frames, and are absent from the same spot at other moments. Black between scenes lasts 0.6 s at most (400 frames over 248 s of Auto battles). The hard-edged black strip and block in the Enemy Phase band look authored: the next frame resolves into the banner's sliding text, and the same shapes came up in two transitions. None of this was compared with a Switch.
 
 ## Open

@@ -1,6 +1,8 @@
 """vk_android_upgrade.py: a shader library of an older DMSH_VK_CHAIN rewritten into this tree's version without the translator. Small synthetic libraries written by
 vk_android_build.py's own write_library (through the upgrader's borrow): the hop path for each known version and unknown ones (exit 3), the unchecked marker, a dual module made
 again as dual_source of the stored base module, a type-2 sampler record rewritten, the header restamped, and no partial file after an error. No game files needed."""  # PEANUTS: the in-place shader upgrade (0.1.8)
+import contextlib
+import io
 import os
 import shutil
 import struct
@@ -10,6 +12,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 TOOLS = REPO / 'dm/gfx/tools'
@@ -23,7 +26,10 @@ VK = delta.VK
 UPGRADE = TOOLS / 'vk_android_upgrade.py'
 OLD, MID, SAMP = 'c679ddfbc5db', 'c9337a3f4e01', '68162be2976c'
 OLD_ABI = '3d4e8bb1e1e8'
-NEW, NEW_ABI = U.committed('DMSH_VK_CHAIN'), U.committed('DMSH_VK_ABI')
+TREE = U.committed('DMSH_VK_CHAIN')
+# The table's end: the one version no hop starts from. The upgrade tests run as a tree of that version, since this tree's DMSH_VK_CHAIN moves with every tools change
+# and the table follows only when a hop is written (none since 0.1.8: 0.1.9 rebuilt the translator, #572, and no older library upgrades in place)
+NEW, NEW_ABI = next((h[1], h[3]) for h in U.HOPS if h[1] not in {g[0] for g in U.HOPS})
 T2 = 'fp_t_cb720898_2000005A'      # handle type 2: sampler ID in uniform slot 7, byte 0 (test_vk_android_type2_sampler.py)
 T3 = 'fp_t_cb65538_3041005C'       # handle type 3: left alone
 
@@ -112,6 +118,9 @@ def write_lib(path, version, abi, ents, chain=None):
 class Upgrade(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.d, True)
+        # a tree at the table's end (NEW above): its committed version and abi, and the abi its tools give
+        for target, name, value in ((U, 'committed', {'DMSH_VK_CHAIN': NEW, 'DMSH_VK_ABI': NEW_ABI}.get), (delta, 'abi_digest', lambda: NEW_ABI)):
+            patch = mock.patch.object(target, name, value); patch.start(); self.addCleanup(patch.stop)
         self.base = assemble(FS)
         self.vs = assemble(FS.replace('OpEntryPoint Fragment %main "main" %o0 %o1', 'OpEntryPoint Fragment %main "main" %o0').replace('OpDecorate %o1 Location 1', 'OpDecorate %o1 Location 2'))
 
@@ -123,9 +132,17 @@ class Upgrade(unittest.TestCase):
             (0x20, VK['STAGE_VS'], [rec(6, VK['KIND_SAMP_ID'], 3, 0)], b'', [mod(VK['MOD_BASE'], self.vs)])])
         return p
 
-    def cli(self, *args):
-        r = subprocess.run([sys.executable, str(UPGRADE), *map(str, args)], capture_output=True, text=True, env=dict(os.environ, J='2'))
-        return r.returncode, r.stdout
+    def cli(self, *args, **env):
+        """main() in this process (the tree's version is patched in setUp, which a child process would not see): (exit code, what it printed)"""
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, dict(env, J='2')), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = U.main([str(a) for a in args])
+        return code, out.getvalue()
+
+    def test_the_script_runs(self):
+        """The file as a program, on this tree as it is: the usage line and exit 1 without arguments"""
+        r = subprocess.run([sys.executable, str(UPGRADE)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1); self.assertIn('usage: vk_android_upgrade.py', r.stderr)
 
     def test_path_known_versions(self):
         self.assertEqual(self.cli('--path', self.old_lib()), (0, f'{OLD} {MID} {SAMP} {NEW}\n'))
@@ -178,11 +195,11 @@ class Upgrade(unittest.TestCase):
 
     def test_other_inputs_refused(self):
         p = self.old_lib()
-        run = lambda inputs: subprocess.run([sys.executable, str(UPGRADE), '--path', str(p)], capture_output=True, text=True, env=dict(os.environ, J='2', DM_VK_UPGRADE_INPUTS=inputs))
-        self.assertEqual(run('0123456789ab').returncode, 0)   # the library's own
-        r = run('ba9876543210')
-        self.assertEqual(r.returncode, 3); self.assertIn('shader inputs', r.stdout)
-        self.assertEqual(run('unknown').returncode, 0)   # an app without the digest checks nothing more
+        run = lambda inputs: self.cli('--path', p, DM_VK_UPGRADE_INPUTS=inputs)
+        self.assertEqual(run('0123456789ab')[0], 0)   # the library's own
+        code, out = run('ba9876543210')
+        self.assertEqual(code, 3); self.assertIn('shader inputs', out)
+        self.assertEqual(run('unknown')[0], 0)   # an app without the digest checks nothing more
 
     def test_stale_marker_of_the_target_goes(self):
         old = self.old_lib(); new = self.d / 'stale/v/dmsh_vk.lib'
@@ -247,13 +264,20 @@ class Upgrade(unittest.TestCase):
 
 
 class Table(unittest.TestCase):
-    def test_hops_reach_this_tree(self):
-        """Every hop's versions are 12 hex digits and the table reaches this tree's DMSH_VK_CHAIN with its ABI from c679ddfbc5db (0.1.7)"""
+    def test_hops_are_one_path(self):
+        """Every hop's versions are 12 hex digits and the table is one path from c679ddfbc5db (0.1.7) to its end. This tree's DMSH_VK_CHAIN is either that end, with
+        this tree's ABI, or a version the table does not reach: then no library has a path, and the app translates as before"""
         for h in U.HOPS:
             self.assertRegex(h[0] + h[1] + h[2] + h[3], r'^[0-9a-f]{48}$')
-        hops = U.path_of(OLD, OLD_ABI)
-        self.assertEqual([h[1] for h in hops][-1], NEW)
-        self.assertEqual(hops[-1][3], delta.abi_digest())
+        self.assertEqual(len({h[0] for h in U.HOPS}), len(U.HOPS))
+        hops = U.path_of(OLD, OLD_ABI, NEW)
+        self.assertEqual(len(hops), len(U.HOPS))
+        self.assertEqual((hops[-1][1], hops[-1][3]), (NEW, NEW_ABI))
+        if TREE == NEW:
+            self.assertEqual(NEW_ABI, delta.abi_digest()); self.assertEqual(NEW_ABI, U.committed('DMSH_VK_ABI'))
+        else:
+            for h in U.HOPS:
+                with self.subTest(version=h[0]), self.assertRaises(U.NoPath): U.path_of(h[0], h[2])
 
     def test_refusal(self):
         """A hop that cannot be derived for some entries refuses libraries holding them (has_stage)"""

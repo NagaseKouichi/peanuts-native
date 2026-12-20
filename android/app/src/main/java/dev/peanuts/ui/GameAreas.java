@@ -18,7 +18,7 @@ public final class GameAreas {
     private GameAreas() {}
 
     public static final String GRAPHICS = "graphics", MODS = "mods", SAVES = "saves", OPTIONS = "options", CONTROLS = "controls", COMPANION = "companion",
-            BUILD = "build", FILES = "files", HELP = "help", ADVANCED = "advanced", AMIIBO = "amiibo";
+            BUILD = "build", FILES = "files", HELP = "help", ADVANCED = "advanced", AMIIBO = "amiibo", ONLINE = "online";
     public static final String MORE = "More";
 
     /** One area: its key, its label on its tile and over its page, its Peanuts icon, and the line the bottom screen and a phone's page show under its name */
@@ -39,6 +39,7 @@ public final class GameAreas {
             new Area(BUILD, "Build", "build", "Makes the game from your files: the base, its update and DLC, where it goes and how long it takes."),
             new Area(FILES, "Files", "storage", "The game's files, its pack, its folders and its shortcut."),
             new Area(HELP, "Help", "info", "Your play time, the newest log for a bug report, and the game's details."),
+            new Area(ONLINE, "Peanuts Online", "peanuts_online", "Everything about playing this game over the internet: online play with Nextendo, who plays, and why it may be off."),   // Peanuts Online, for a game Nextendo knows (dev.peanuts.online.OnlineArea); its tile sits beside Peanuts Local's
             new Area(ADVANCED, "Advanced", "settings", "For testing and troubleshooting. Each switch starts at Auto.")));
 
     public static Area area(String key) {
@@ -72,13 +73,12 @@ public final class GameAreas {
 
     static {
         group(GRAPHICS, "Driver", "GPU driver", "driver");
-        group(GRAPHICS, "Picture", "Resolution", "resolution", "Window", "window", "3D scene", "scene", "Upscaling quality", "pie", "Graphics quality", "quality",
-                "Console mode", "docked", "Resolution scale", "scale", "Upscaler", "upscale", "Motion clarity", "clarity", "Sharpness", "contrast",
+        group(GRAPHICS, "Picture", "Resolution", "resolution", "Window", "window", "3D scene", "scene", "Console mode", "docked", "Resolution scale", "scale", "Upscaler", "upscale", "Motion clarity", "clarity", "Sharpness", "contrast",
                 "Temporal sharpness", "contrast", "FSR sharpness", "contrast", "Display", "display", "Aspect ratio", "aspect");
-        group(GRAPHICS, "Speed", "Frame rate cap", "gauge", "Hold 60 fps", "lock", "Full game speed", "fast-forward", "Dynamic resolution", "dynamic");
+        group(GRAPHICS, "Speed", "Frame rate cap", "gauge", "Hold 60 fps", "lock", "Full game speed", "fast-forward", "Dynamic resolution", "dynamic", "Frame generation", "frame-gen");
         group(OPTIONS, "Game options", "Switch 2 Edition", "cartridge", "Full vegetation", "leaf", "Hidden layers off", "layers", "Cheats", "mods",
-                "Cheat files", "folder", "Link Play", "link", "Game language", "language", "Time of day", "sun", "amiibo", "amiibo");
-        group(CONTROLS, "Controls", "Rumble", "rumble", "Button mapping", "buttons", "Motion sensitivity", "aim");
+                "Cheat files", "folder", "Link Play", "link", "Game language", "language", "amiibo", "amiibo");
+        group(CONTROLS, "Controls", "Rumble", "rumble", "Button mapping", "buttons", "On-screen controller", "touch-controls", "Motion sensitivity", "aim");
         group(COMPANION, "Companion", "Dual-screen companion", "companion", "Install from file", "pack-in", "Second screen", "screens-cover");
         group(SAVES, "Saves", "Back up saves", "save-up", "Restore saves", "history", "Import save", "save-down", "Copy to another user", "users",
                 "Delete save data", "trash");

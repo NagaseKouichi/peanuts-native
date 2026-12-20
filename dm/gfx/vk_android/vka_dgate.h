@@ -1,5 +1,5 @@
-// Default gates (docs/development.md "Default gates"): a DM_VK_* switch whose default changed keeps the default it had before for a game whose baseline (game.tsv)
-// is below the epoch the change came with, so a default flip reaches a game only when its profile takes it. The default gates come from docs/env_switches.tsv
+// Default gates (peanuts-docs/development/development.md "Default gates"): a DM_VK_* switch whose default changed keeps the default it had before for a game whose baseline (game.tsv)
+// is below the epoch the change came with, so a default flip reaches a game only when its profile takes it. The default gates come from peanuts-docs/reference/env_switches.tsv
 // through vka_dgates.h (dm/tools/env_switches.py writes it). vka_env_slow (vka_ctl.c) takes a default gate's old default when the switch is not set (env.txt, the
 // launcher, live control), and logs one "[gate]" line for the switch in the run. Not the GPU's gates of vka_dev.c (vka_gate_add).
 // Header only, no Vulkan headers: dm/host/tests/t_android_dgate.c tests it.

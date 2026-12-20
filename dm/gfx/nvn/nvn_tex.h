@@ -1,5 +1,6 @@
 // NVN texture storage layout (Tegra X1 block-linear), see nvn_tex.c.
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct {
@@ -36,3 +37,12 @@ int nvn_tex_sparse_tiles(const nvn_texdesc *d, uint32_t *tw, uint32_t *th, uint3
 // linear 2D texture over the same memory. One row is n texels, its byte length rounded up to align (the linear-texture row alignment); more rows are full 16384-texel rows. 0 when n or bpb is 0
 #define NVN_TBUF_ROW 16384u
 int nvn_tbuf_rows(uint64_t n, uint32_t bpb, uint32_t align, uint32_t *w, uint32_t *h, uint32_t *row);
+// Row stride in bytes of a linear texture's storage: explicit d->stride when set, else the layout's implicit stride (l->layer_size / d->height), else fallback.
+size_t nvn_tex_linear_stride(const nvn_texdesc *d, const nvn_texlayout *l, size_t fallback);
+// Validate and copy a 2D linear WriteTexels region from src into dst_base, calling prepare(dst, span) before writing if non-NULL.
+// Returns 1 when rows were written, 0 for a valid empty region, -1 for an invalid region or layout, and -2 for an invalid storage or source stride.
+int nvn_tex_write_linear(const nvn_texdesc *d, const nvn_texlayout *l, unsigned level, unsigned layer0,
+                         int xoffset, int yoffset, int zoffset, int width, int height, int depth,
+                         size_t row_stride, uint8_t *dst_base, const uint8_t *src,
+                         size_t *out_stride, size_t *out_src_stride,
+                         void (*prepare)(void *dst, size_t len));

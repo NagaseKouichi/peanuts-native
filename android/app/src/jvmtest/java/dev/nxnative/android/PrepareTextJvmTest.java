@@ -206,6 +206,8 @@ public final class PrepareTextJvmTest {
         check(full.contains("Free some space") && !full.contains("ENOSPC") && f.detail.contains("ENOSPC while writing"), "the recovery action on the card, the tool's words in Details: " + full);
         f = PrepareText.toolStopped(step, -9, "Killed", log);
         check(f.text.contains("Android closed it") && !f.text.contains("memory") && f.id.equals(PrepareText.ID_KILLED), "killed: Android closed it, no claim of why: " + f.text);
+        f = PrepareText.toolStopped(step, 1, "[RED] RuntimeError: the worker (pid 31200) ended with exit code -9 instead of answering (EOFError('Ran out of input')) (split_pool.py:95)", log);
+        check(f.text.contains("Android closed it") && !f.text.contains("memory") && f.id.equals(PrepareText.ID_KILLED), "worker sigkill: Android closed it: " + f.text);
         check(PrepareText.failureSummary(step, "Legacy error", "").equals("Legacy error"), "old job without separate details");
         check(PrepareText.failureSummary(step, "", "").equals(step + " stopped. " + PrepareText.RETRY_SHARE), "empty failure");
         // a game file whose index points outside it (shader_split.py damaged(), GitHub issue #561): no Retry, its cause for the build, the file in the player's words
@@ -215,6 +217,21 @@ public final class PrepareTextJvmTest {
         check(f.fix.equals(PrepareText.FIX_NONE) && f.cause.equals(PrepareText.CAUSE_DAMAGED) && f.text.contains("arc › data.trpfs") && !f.text.contains("Retry")
                 && f.detail.contains("0x2081e2f5a"), "a damaged game file: no Retry, its cause: " + f.text);
         check(PrepareText.failureSummary(step, f.text, f.detail).equals(f.text), "a damaged game file: the card's line");
+        // PEANUTS end
+        // PEANUTS begin: Hades' base game built anyway (#2184): its guest Vulkan path is for the update's main only, so no Retry, its cause for the build (the
+        // game's sheet, review of #2294), and the card names that version
+        f = PrepareText.toolStopped("Converting the game's code", 1, "[RED] Hades " + PrepareText.GUEST_VULKAN_ONLY + " version 1.0.38233 (v589824); the main build packed "
+                + "here is c7c02b758c0e18407e87f68971d26c7f, so this version cannot be played: build the game with that version", log);
+        plain(f.text, "a guest Vulkan game's other version");
+        check(f.id.equals(PrepareText.ID_GUEST_VULKAN) && f.fix.equals(PrepareText.FIX_NONE) && f.cause.equals(PrepareText.CAUSE_GUEST_VULKAN) && f.text.equals("Converting the game's code "
+                + "stopped. This game plays only from version 1.0.38233 (v589824), the version its own Vulkan shaders were checked with. Add that update to the game, then build again."),
+                "guest Vulkan: " + f.text);
+        check(f.detail.startsWith("build-guest-vulkan-version: Converting the game's code, code 1, Hades draws") && f.detail.contains("c7c02b758c0e18407e87f68971d26c7f"),
+                "guest Vulkan: the build IDs in Details: " + f.detail);
+        check(PrepareText.failureSummary("Converting the game's code", f.text, f.detail).equals(f.text), "guest Vulkan: the card's line");
+        f = PrepareText.toolStopped("Finishing up", 1, "[RED] this game " + PrepareText.GUEST_VULKAN_ONLY, log);
+        check(f.fix.equals(PrepareText.FIX_NONE) && f.cause.equals(PrepareText.CAUSE_GUEST_VULKAN) && f.text.equals("Finishing up stopped. This game plays only from the version "
+                + "its own Vulkan shaders were checked with. Add that update to the game, then build again."), "guest Vulkan without a version, said once: " + f.text);
         // PEANUTS end
 
         // The progress line never says "0 of 0"

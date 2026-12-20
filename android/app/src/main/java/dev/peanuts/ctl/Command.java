@@ -10,7 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * The control interface's one door (peanuts/docs/CONTROL.md):
+ * The control interface's one door (peanuts-docs/development/CONTROL.md):
  * <pre>adb shell am start -n &lt;package&gt;/dev.peanuts.ctl.Command -e cmd &lt;name&gt; [-e &lt;argument&gt; &lt;value&gt; ...] [-e id &lt;token&gt;]</pre>
  * The manifest guards it with android.permission.DUMP: Android checks that permission against whoever starts the activity, adb's shell holds it and an
  * ordinary app cannot. The activity draws nothing and finishes at once; the command's outcome goes to &lt;app files&gt;/ctl/status.json and one log line

@@ -17,7 +17,7 @@ local_play	0
 # Console mode: handheld by default on a phone (no built-in gamepad) of 12 GB or less: docked on a Galaxy S24 Ultra (11 GB) froze for 1.2-3 s four times a minute through
 # Hogsmeade, each with a burst of the low-memory killer, at GPU 22-24 ms a frame; handheld held 30 fps in two minutes of the same walk (2026-11-24). The AYN Thor (12 GB, a
 # handheld) held 30 docked at GPU 13-17 ms, so devices with a built-in gamepad keep docked
-screen_mode_handheld	low_ram
+screen_mode	low_ram
 # PEANUTS end
 
 # ---- Versions ----
@@ -60,7 +60,6 @@ shader_note	Hogwarts Legacy shaders
 
 # PEANUTS: frame rate, FPSLocker Warehouse 0100F7E00C70E000/0C00FC37B0610FBD.yaml (1.0.5): r.DynamicRes.FrameTimeBudget, t.MaxFPS, r.VSync off. Unreal steps by elapsed time; marked experimental (README, Frame rate)
 fps_limit_present	1
-fps_limit_max	60
 # PEANUTS: Game owned (its own 30 fps, interval 2) until the player picks a limit. Since 0.1.8 fps_limit_present puts the game on the frame limit list, whose default is Game owned; this row is a safety net. In 0.1.7 the launcher passed the main screen's cap of 60 and FPSLocker interval 1 with no limit, an uncapped 24-37 fps that heated a Galaxy S24 Ultra into its GPU throttle (2026-11-24)
 fps_owned_default	1
 # PEANUTS: the thermal cap on Android (opt-in): a frame limit above 30 holds 30 while the phone is severe or worse (README, Frame rate)

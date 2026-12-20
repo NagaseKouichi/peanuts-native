@@ -31,9 +31,9 @@ Status: brought up on the Mac on 2026-10-31: the logos and the opening movie, th
 
 ## Files and shaders
 
-- **Resolved: offline depth metadata.** Update 1.1.2 selects near-zero NVN depth in `run/final.log` (through frame 4,500), with no later GL switch. A short isolated boot reproduced the call with matching registered module IDs; evidence is in `01003E601E324000-work/depth-mode-audit/boot-20261031/` beside the NSPs. The profile now declares `depth_mode zero` for the [shared archive mechanism](../../../docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree). This confirms the input; rebuilt archive acceptance and performance were not retested.
+- **Resolved: offline depth metadata.** Update 1.1.2 selects near-zero NVN depth in `run/final.log` (through frame 4,500), with no later GL switch. A short isolated boot reproduced the call with matching registered module IDs; evidence is in `01003E601E324000-work/depth-mode-audit/boot-20261031/` beside the NSPs. The profile now declares `depth_mode zero` for the [shared archive mechanism](../../../peanuts-docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree). This confirms the input; rebuilt archive acceptance and performance were not retested.
 - One pak, `Nicola/Content/Paks/Nicola-Switch_0_P.pak` (7.4 GB, 172,665 files, version 11 with the magic 0xcc from the end, Oodle and Zlib blocks; the profile's `romfs_marker`): the cooked packages, CRIWARE `.awb` banks (BGM, English and Japanese voices) and `.usm` movies, and the two shader code archives. The index is AES-256 encrypted, and so are 41 config files.
-- **Resolved: no window of `main` holds the pak key.** The callback that hands the key to the engine loads two 16-byte literals from separate places and stores them as one; `uepak.py` now reads such keys from the code: [An Unreal pak key split into two 16-byte literals](../../../docs/reference/shaders.md#an-unreal-pak-key-split-into-two-16-byte-literals).
+- **Resolved: no window of `main` holds the pak key.** The callback that hands the key to the engine loads two 16-byte literals from separate places and stores them as one; `uepak.py` now reads such keys from the code: [An Unreal pak key split into two 16-byte literals](../../../peanuts-docs/reference/shaders.md#an-unreal-pak-key-split-into-two-16-byte-literals).
 - Shaders: `ShaderArchive-Global-SF_GLSL_SWITCH.ushaderbytecode` (1,554 shaders) and `ShaderArchive-Nicola-SF_GLSL_SWITCH.ushaderbytecode` (46,743), stored in the pak, every shader an LZ4 block (`uepak.py` `lz4_shaders`, no host run). 47,298 unique shaders (3,823 vertex, 40,605 pixel, 2,831 compute, 39 geometry); the Mac libraries took 2 h 12 min to compile on the first build.
 - One geometry shader seen in play writes only the layer, and its vertex shader draws with its layer entry points instead (the host's general rule).
 
@@ -50,14 +50,14 @@ Status: brought up on the Mac on 2026-10-31: the logos and the opening movie, th
 
 ## Mac routes
 
-- The work folder's `run/ctl.sh` drives a run started with `DM_CTL` (`wait S` / `snap NAME`), and `run/ab.sh <tag> [VAR=value…]` boots, continues from the autosave in the first slot, presses the stick left for 0.6 s and takes shots before and after (the frame-rate check above): [05, Scripted input](../../../docs/agents/05-debugging.md#scripted-input-and-thread-scheduling).
+- The work folder's `run/ctl.sh` drives a run started with `DM_CTL` (`wait S` / `snap NAME`), and `run/ab.sh <tag> [VAR=value…]` boots, continues from the autosave in the first slot, presses the stick left for 0.6 s and takes shots before and after (the frame-rate check above): [05, Scripted input](../../../peanuts-docs/agents/05-debugging.md#scripted-input-and-thread-scheduling).
 
 ## Found on this game
 
 General mechanisms used here:
 
-- **An Unreal pak key split into two 16-byte literals in `main`'s code** (`uepak.py` `code_keys`): [An Unreal pak key split into two 16-byte literals](../../../docs/reference/shaders.md#an-unreal-pak-key-split-into-two-16-byte-literals), [01, Compressed RomFS content](../../../docs/agents/01-extract.md#compressed-romfs-content).
-- **Offline depth metadata:** [Offline pipeline archive and profile depth disagree](../../../docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree).
+- **An Unreal pak key split into two 16-byte literals in `main`'s code** (`uepak.py` `code_keys`): [An Unreal pak key split into two 16-byte literals](../../../peanuts-docs/reference/shaders.md#an-unreal-pak-key-split-into-two-16-byte-literals), [01, Compressed RomFS content](../../../peanuts-docs/agents/01-extract.md#compressed-romfs-content).
+- **Offline depth metadata:** [Offline pipeline archive and profile depth disagree](../../../peanuts-docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree).
 
 ## Open
 
@@ -66,6 +66,6 @@ General mechanisms used here:
 
 ## Android FPSLocker method
 
-The owner prefers the [matching FPSLocker Warehouse config](https://github.com/masagrator/FPSLocker-Warehouse/blob/v4/SaltySD/plugins/FPSLocker/patches/01003E601E324000/A6BD61CFB142E663.yaml). Reviewed `fpslocker` rows in game.tsv now apply that config's memory writes for this exact main build on Android: r.VSync off, t.MaxFPS follows the selected cap, and the dynamic-resolution frame budget follows it where the config specifies one. The generic host's [restricted evaluator](../../../docs/reference/frame-rate.md#reviewed-fpslocker-warehouse-memory-writes-on-android) takes precedence over its legacy UE limiter writes. No executable patch or shader rebuild is needed.
+The owner prefers the [matching FPSLocker Warehouse config](https://github.com/masagrator/FPSLocker-Warehouse/blob/v4/SaltySD/plugins/FPSLocker/patches/01003E601E324000/A6BD61CFB142E663.yaml). Reviewed `fpslocker` rows in game.tsv now apply that config's memory writes for this exact main build on Android: r.VSync off, t.MaxFPS follows the selected cap, and the dynamic-resolution frame budget follows it where the config specifies one. The generic host's [restricted evaluator](../../../peanuts-docs/reference/frame-rate.md#reviewed-fpslocker-warehouse-memory-writes-on-android) takes precedence over its legacy UE limiter writes. No executable patch or shader rebuild is needed.
 
 Default target is 60; experimental 90/120 choices use a high-refresh screen. A target is not a performance guarantee, and complete gameplay-speed/physics coverage above 60 is unverified. Bounded Android/Turnip validation at the 120 target: about 118.6–119 fps in light opening frames, falling to about 53.7–55 in the forest/tutorial view; 130.8 s wall with no recorded crash. This does not establish sustained 120 gameplay. Other platforms retain the existing method described above.

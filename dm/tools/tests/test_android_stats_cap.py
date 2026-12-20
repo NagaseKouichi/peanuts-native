@@ -63,7 +63,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('@Override public void cap(int v) { h.cap(v); }', link)
 
     def test_profiles(self):
-        for tid, rows in (('010065301A2E0000', ('fps_limit_present\t1', 'fps_modes\t20,30,60')), ('0100F7E00C70E000', ('fps_limit_present\t1', 'fps_limit_max\t60'))):
+        for tid, rows in (('010065301A2E0000', ('fps_limit_present\t1', 'fps_modes\t20,30,60')), ('0100F7E00C70E000', ('fps_limit_present\t1',))):
             t = (REPO / 'dm/games' / tid / 'game.tsv').read_text(encoding='utf-8')
             for r in rows:
                 with self.subTest(game=tid, row=r):
@@ -88,6 +88,8 @@ OWNED_BEFORE = {
     '01008FE00E2F6000',   # PEANUTS: One Piece Pirate Warriors 4 (#714): 30 and 60 fps both at normal game speed on the contributor's runs
     '010021C000B6A000',   # PEANUTS: The Binding of Isaac: Afterbirth+ (#1188): 20, 30 and 60 fps at normal game speed with Repentance on an AYN Thor; starts at 60
     '0100C9302832C000',   # PEANUTS: K-Pop Rising 1.0.6962: Game owned and 60 fps verified on Thor.
+    '010029200B6AA000',   # PEANUTS: The Walking Dead: The Complete First Season: 30, 60 and 120 fps verified at normal 1x speed on OnePlus Pad 2 and AYN Thor; starts at 60
+    '0100E8B028B54000',   # PEANUTS: Trails in the Sky 2nd Chapter (Asia) (#1899): caps up to 60 with per-cap frame times on the contributor's runs; starts at 60
 }
 
 

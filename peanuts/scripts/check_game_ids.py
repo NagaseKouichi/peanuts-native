@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared code must not name a game (peanuts/docs/ARCHITECTURE.md, rule P5).
+"""Shared code must not name a game (peanuts-docs/project/ARCHITECTURE.md, rule P5).
 
 Finds game title IDs (16 hex digits, 0100... or 0400..., system titles left out) and game build IDs (the main= build of
 any dm/games/<title ID>/game.tsv) in shared decision code: dm/host, dm/gfx, dm/tools, dm/peanuts, scripts,
@@ -129,7 +129,7 @@ def load_allowlist(root):
 def write_allowlist(root, found):
     rows = sorted({(p, i, k) for p, _, i, k, _ in found})
     head = ('# Game IDs that shared code names today (peanuts/scripts/check_game_ids.py). This list only shrinks: each row is a game\n'
-            '# that a profile key or a profile row should describe instead (peanuts/docs/ARCHITECTURE.md). path\tid\tkind\n')
+            '# that a profile key or a profile row should describe instead (peanuts-docs/project/ARCHITECTURE.md). path\tid\tkind\n')
     (root / ALLOWLIST).write_text(head + ''.join(f'{p}\t{i}\t{k}\n' for p, i, k in rows), encoding='utf-8')
     return len(rows)
 

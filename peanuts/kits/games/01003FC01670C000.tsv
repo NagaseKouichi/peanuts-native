@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.0.1	2026-12-07	0.1.11
+version	1.0.1	2026-12-07	0.2.0	4c867183d023599f6eef47b5c5f08673afc2887eeac07f451366e50caee4db36
 changed	The memory alignment the game's engine needs is part of the app for every game now, so this kit no longer sets it. Nothing changes in play.	igawa6
 version	1.0.0	2026-11-25	0.1.8	475d2c34ccabbfc5b003340aaad968a0485bfff5e25387bdeed388cd746d9d82
 about	The profile comes from Banana Native.

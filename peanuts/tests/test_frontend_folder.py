@@ -69,6 +69,13 @@ class UpstreamNames(unittest.TestCase):
         for name in ('getDeclaredMethod("fromJson", JSONObject.class)', 'getDeclaredMethod("ready", g.getClass())', 'o.getString("title_id")', 'o.getString("name")'):
             self.assertIn(name, folder)
 
+    def test_an_untested_build_is_built(self):
+        # #2530: a build of an untested version plays after Play's question, so the game page and this folder count it as built, as the cover does
+        game = read(UP / 'Game.java')
+        ready = game[game.index('static boolean ready(Game g) {'):]
+        self.assertIn('if (k != BuildCheck.Kind.OK && k != BuildCheck.Kind.UNSUPPORTED && k != BuildCheck.Kind.ROMFS) return false;', ready)
+        self.assertIn('&& (b.kind == BuildCheck.Kind.UNSUPPORTED || b.kind == BuildCheck.Kind.ROMFS);', read(UP / 'MainActivity.java'), 'the kinds Play starts after its question')
+
     def test_a_list_that_does_not_read_whole_changes_nothing(self):
         folder = read(LAUNCH / 'FrontendFolder.java')
         listed = folder[folder.index('private static Map<String, Listed> listed('):folder.index('/** Title ID → name of every game')]
@@ -132,7 +139,7 @@ class Settings(unittest.TestCase):
         # a kind of Library › Folders' folder list (issue #546): request 74, one folder at most, after the build folders
         kinds = read(FOLDERS / 'FolderKinds.java')
         self.assertRegex(kinds, r'FRONTEND = new FolderKind\("frontend", "Frontend folder", "Frontend", "external",[^;]*?, 74, 1, false,')
-        self.assertIn('Arrays.asList(GAMES, ADDONS, BUILDS, MEDIA, FRONTEND)', kinds)
+        self.assertIn('Arrays.asList(GAMES, ADDONS, BUILDS, SAVES, MEDIA, FRONTEND)', kinds)
         for other in ('REQ_SAVE = 71', 'REQ_ZIP = 72, REQ_DIR = 73'):
             self.assertIn(other, read(UI / 'BuildLogUi.java') + read(UI / 'PackImportUi.java'))
         # 74 is outside LibrarySettings' own range (60 to 70): its picker's answer finds the kind before that range is checked
@@ -143,7 +150,7 @@ class Settings(unittest.TestCase):
         self.assertIn('LibrarySettings.askAccess(a, k.hooks.accessNeed(', read(UI / 'LibraryFolders.java'))
         self.assertIn("to write the games' files into", kinds)
         sections = read(UI / 'SettingsSections.java')
-        self.assertRegex(sections, r'r\("Build folder", "folder-build"\),\s+r\("Frontend pictures", "picture"\),\s+r\("Frontend folder", "external"\)')
+        self.assertRegex(sections, r'r\("Build folder", "folder-build"\),\s+r\("Saves folder", "folder-saves"\),\s+r\("Frontend pictures", "picture"\),\s+r\("Frontend folder", "external"\)')
         self.assertIn('put(m, "Frontend folder", ', read(UI / 'SettingsHelp.java'))
         self.assertTrue((APP / 'peanuts/res/drawable/pi_external.xml').is_file() or any(APP.glob('*/res/drawable*/pi_external.xml')))
 

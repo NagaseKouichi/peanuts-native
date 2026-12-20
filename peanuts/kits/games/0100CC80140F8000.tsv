@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.0.1	2026-12-07	0.1.11
+version	1.0.1	2026-12-07	0.2.0	2f6407836bc14c241c92911861d6b6012dcc5a40d41da6e86f630147d98c3173
 changed	The fix for a crash on Qualcomm's own older drivers is part of the app for every game now, so this kit no longer sets it. Turnip drivers are not affected.	igawa6
 version	1.0.0	2026-12-01	0.1.10	97f15f7bfab9990e893d1470d13b6b6c3d1987040d80db3a719568181c15fb6f
 about	The profile comes from Banana Native.

@@ -1,13 +1,10 @@
 package dev.peanuts.ui;
 
 import android.app.Activity;
-import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.Insets;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -33,9 +30,10 @@ import dev.nxnative.android.R;
  * (PEANUTS hook) hands the column to {@link #lay}, which takes every row out of its card and puts it into its section's group, rows keeping their own
  * listeners (and the fields MainActivity and LibrarySettings keep them in, so their values still update). One section shows at a time:
  * <ul>
- * <li>A window 600 dp wide or more (the Thor's top screen, a tablet, a phone on its side): the sections in a sidebar at the left, each with its Peanuts icon,
- * the selected one on banana yellow; the section's rows at the right, in upstream's scrolling column.</li>
- * <li>A narrow phone: the section's page, with a button of three lines at its top that opens a drawer of the sections.</li>
+ * <li>A window 600 dp wide or more that is not a tablet (the Thor's top screen, a phone on its side): the sections in a sidebar at the left, each with its
+ * Peanuts icon, the selected one on banana yellow; the section's rows at the right, in upstream's scrolling column.</li>
+ * <li>A tablet, and a narrower window (a phone upright): the sections first, as tiles across a tablet, and on a phone as cards that say what each section
+ * is set to (overview); a section's page has Back to them, and Back from them goes to Home.</li>
  * </ul>
  * The section that shows is kept while the app runs, so Back from Advanced, a game's page or another screen comes back to it.
  */
@@ -50,12 +48,12 @@ public final class SettingsPage {
     private static boolean wide;
     private static DeviceScreens.Kind kind = DeviceScreens.Kind.PHONE;   // two screens, a foldable, a handheld, a tablet or a phone: Screens' icon, tile and page say so
     private static final Map<View, String> rowIcons = new HashMap<>();   // the icon a row's tile shows now, for the rows whose icon follows their value
-    private static boolean tablet;               // a tablet (its smaller side 600 dp or more): the sections as tiles (the hub), a section's page with Back
-    private static boolean atHub = true;         // a tablet's Settings shows its tiles (again when Settings is opened from Home: homeBuilt)
+    private static boolean tablet;               // a tablet (its smaller side 600 dp or more): the sections as tiles (the hub); a phone upright has them as cards
+    private static boolean direct;               // not wide: a section was opened from outside (go: Profile, Builds, About's search), so Back leaves Settings from it, not to the sections
+    private static boolean atHub = true;         // not wide: Settings shows its sections, not one section's page (again when Settings is opened from Home: homeBuilt)
     private static LinearLayout hubPage;
     private static final Map<String, LinearLayout> pages = new HashMap<>();   // each section's column, built once per lay()
     private static final List<View> entries = new ArrayList<>();              // the sidebar's entries (wide)
-    private static Dialog drawer;
 
     /** One row Settings built, or a card of its own (About), with what followed it in its card (Library's line about keys and firmware) */
     private static final class Item {
@@ -76,8 +74,8 @@ public final class SettingsPage {
         wide = !tablet && a.getResources().getConfiguration().screenWidthDp >= WIDE_DP;
         kind = ScreensCard.kind(a);
         rowIcons.clear();
-        if (drawer != null) { drawer.dismiss(); drawer = null; }
         places.clear();
+        glances.clear();
         lastFocus.clear();
         explained = null;
         buildTag = null;
@@ -103,9 +101,11 @@ public final class SettingsPage {
         entries.clear();
         if (wide) sidebar(a, content);
         if (SettingsSections.section(current) == null) current = "library";
-        hubPage = tablet ? hub(a) : null;
-        if (tablet && atHub) showHub(false);
+        hubPage = wide ? null : hub(a);
+        boolean hub = atHub;   // a phone turned on its side shows the sidebar; upright again, its list comes back unless a section was picked meanwhile
+        if (!wide && hub) showHub(false);
         else show(current, false);
+        atHub = hub;
         if (wide && !content.isInTouchMode()) content.post(() -> {   // a controller: the focus starts on the selected section (a page that keeps its place moves it on after)
             if (pane != content) return;
             for (View e : entries) if (e.isSelected()) { e.requestFocus(); break; }
@@ -130,9 +130,7 @@ public final class SettingsPage {
     /** Every view and window of a's Settings let go (Gone); nothing when a newer activity laid Settings out since */
     static void forget(Activity a) {
         if (a != owner) return;
-        if (drawer != null) { try { drawer.dismiss(); } catch (RuntimeException ignored) { /* its window went with the activity */ } }
-        if (search != null) { try { search.dismiss(); } catch (RuntimeException ignored) { /* the same */ } }
-        drawer = null;
+        if (search != null) { try { search.dismiss(); } catch (RuntimeException ignored) { /* its window went with the activity */ } }
         search = null;
         owner = null;
         focusWatched = null;
@@ -144,6 +142,7 @@ public final class SettingsPage {
         entries.clear();
         rowIcons.clear();
         places.clear();
+        glances.clear();
         lastFocus.clear();
         ScreensCard.forget(a);
     }
@@ -155,18 +154,18 @@ public final class SettingsPage {
     }
 
     /**
-     * Home was built (BottomScreen.home, from MainActivity.buildHome): a tablet's Settings opens on the tiles of its sections next time. Nothing else
+     * Home was built (BottomScreen.home, from MainActivity.buildHome): Settings on a tablet or an upright phone opens on its sections next time. Nothing else
      * puts it back on them but Back from a section's page: Advanced, the GPU driver page or another screen over Settings, and Settings built again (a
      * value, a rotation, Back from Advanced), come back to the section they left
      */
-    static void homeBuilt() { atHub = true; }
+    static void homeBuilt() { atHub = true; direct = false; }
 
-    /** The section that shows (its key: library, console, …), or "hub" while a tablet shows the tiles of the sections */
-    public static String current() { return tablet && atHub ? "hub" : current; }
+    /** The section that shows (its key: library, console, …), or "hub" while a tablet shows the tiles of the sections or a phone their cards */
+    public static String current() { return !wide && atHub ? "hub" : current; }
 
     /**
-     * MainActivity.onBackPressed (PEANUTS hook): on a tablet, Back from a section's page goes to the tiles of the sections; true when it did. Elsewhere,
-     * and from the tiles, false: Back goes on as it did (Advanced closes, Settings goes back to Home)
+     * MainActivity.onBackPressed (PEANUTS hook): on a tablet or an upright phone, Back from a section's page goes to the sections; true when it did.
+     * With the sidebar, and from the sections, false: Back goes on as it did (Advanced closes, Settings goes back to Home)
      */
     public static boolean onBack(Activity a) {
         if (SetupPage.onBack(a)) return true;   // the first-run setup on Home: the step before
@@ -174,23 +173,30 @@ public final class SettingsPage {
         if (GamePage.onBack(a)) return true;   // a game's page in areas: an area back to its tiles
         if (BuildsPage.onBack(a)) return true;   // the Builds page: back to Home
         if (AboutPage.onBack(a)) return true;   // About's game search: out of the field first
-        if (!tablet || atHub || a != owner || pane == null || !pane.isAttachedToWindow()) return false;
+        if (wide || atHub || (direct && !tablet) || a != owner || pane == null || !pane.isAttachedToWindow()) return false;
         toHub();
         return true;
     }
 
     private static void toHub() { showHub(true); }
 
-    /** A tablet: the tiles of the sections in the pane, where the section's page was */
+    /** A phone's cards say what they are set to again, while the sections show: a scan ended (LibrarySettings.scanned) and the games count is there */
+    public static void glancesNow() {   // also on resume (MainActivity.onResumeViews): a controller paired in Android's settings meanwhile
+        if (atHub && !wide && pane != null && pane.isAttachedToWindow()) for (Runnable g : glances) g.run();   // not under Home: the cards are not on screen
+    }
+
+    /** A tablet or an upright phone: the sections in the pane, where the section's page was */
     private static void showHub(boolean animate) {
         if (hubPage == null || pane == null) return;
         atHub = true;
+        direct = false;
         if (hubPage.getParent() != pane) {
             pane.removeAllViews();
             if (hubPage.getParent() instanceof ViewGroup) ((ViewGroup) hubPage.getParent()).removeView(hubPage);
             pane.addView(hubPage, PUi.fill());
         }
         if (pane.getParent() instanceof ScrollView) ((ScrollView) pane.getParent()).scrollTo(0, 0);
+        for (Runnable g : glances) g.run();   // a phone's cards: what a section's page changed in place
         if (animate) Motion.enterPage(hubPage, 1);
         explained = null;
         if (owner != null) BottomScreen.explain(owner, null);
@@ -215,8 +221,9 @@ public final class SettingsPage {
     }
 
     /**
-     * A tablet's Settings opens on an overview of its sections, as a page of its own: Back to Home, "Settings" and the search, then the ten sections as
-     * tiles across the screen, each its icon, its name and what it holds; a tile opens the section's page, and Back from there comes back to the tiles
+     * Settings on a tablet or an upright phone opens on an overview of its sections, as a page of its own: Back to Home, "Settings" and the search, then
+     * the ten sections: across a tablet as tiles, each its icon, its name and what it holds; on a phone as cards of what each is set to (overview). One
+     * opens the section's page, and Back from there comes back to the sections
      */
     private static LinearLayout hub(Activity a) {
         LinearLayout col = new LinearLayout(a);
@@ -230,6 +237,7 @@ public final class SettingsPage {
         h.addView(title, PUi.weight());
         h.addView(iconButton(a, "search", R.drawable.ic_search, "Search settings", v -> openSearch(a)));
         col.addView(h);
+        if (!tablet) { overview(a, col); return col; }
         int avail = Math.min(a.getResources().getConfiguration().screenWidthDp, PAGE_DP) - 40;
         int cols = Math.max(3, Math.min(5, avail / 160));
         LinearLayout row = null;
@@ -253,7 +261,7 @@ public final class SettingsPage {
     private static View tile(Activity a, SettingsSections.Section s) {
         LinearLayout t = new LinearLayout(a);
         t.setOrientation(LinearLayout.VERTICAL);
-        t.setTag(new Entry(s.key, true));
+        t.setTag(new Entry(s.key));
         t.setMinimumHeight(PUi.dp(a, 148));
         int p = PUi.dp(a, 16);
         t.setPadding(p, p, p, p);
@@ -271,15 +279,224 @@ public final class SettingsPage {
         t.setClickable(true);
         t.setFocusable(true);
         t.setContentDescription(s.label + ". " + SettingsSections.summary(s, kind));
-        t.setOnClickListener(v -> {
-            Haptics.play(v, Haptics.Word.CLICK);
-            show(s.key, true);
-            LinearLayout page = pages.get(s.key);
-            if (page != null && !page.isInTouchMode()) page.post(() -> {   // a controller: on the section's first row (its tile has gone with the tiles)
-                for (View f : page.getFocusables(View.FOCUS_FORWARD)) if (!isIn(f, page.getChildAt(0))) { f.requestFocus(); return; }
-            });
-        });
+        t.setOnClickListener(v -> open(v, s.key));
         return t;
+    }
+
+    // ---- A phone upright: the sections at a glance ----
+
+    private static final List<Runnable> glances = new ArrayList<>();   // each card's line of what its section is set to, written again when the sections show
+
+    /**
+     * An upright phone's overview: About on top as the app's own card (its badge, its name, the peanuts cracked so far), then the everyday sections two by
+     * two, each card saying what its section is set to now (Graphics its driver and frame rate cap, App its theme and Home view, Console whether the keys
+     * and the firmware are in, Users who plays, with their picture), and Developer, for testers, as a row of its own at the end
+     */
+    private static void overview(Activity a, LinearLayout col) {
+        PUi.add(col, appCard(a), 14);
+        List<SettingsSections.Section> grid = new ArrayList<>();
+        for (SettingsSections.Section s : SettingsSections.ALL) if (!s.key.equals("about") && !s.key.equals("developer")) grid.add(s);
+        for (int i = 0; i < grid.size(); i += 2) {
+            LinearLayout row = PUi.row(a);
+            row.setBaselineAligned(false);
+            PUi.add(col, row, 10);
+            for (int k = i; k < i + 2; k++) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+                if (k > i) lp.setMarginStart(PUi.dp(a, 10));
+                row.addView(k < grid.size() ? card(a, grid.get(k)) : new android.widget.Space(a), lp);
+            }
+        }
+        SettingsSections.Section dev = SettingsSections.section("developer");
+        LinearLayout list = PUi.add(col, PUi.listCard(a), 14);
+        PUi.Setting r = new PUi.Setting(a, "", dev.label, v -> open(v, dev.key)).value(SettingsSections.brief(dev)).chevron(a);
+        likeUpstream(r.view);
+        tileIcon(r.view, icon(dev));
+        r.view.setTag(new Entry(dev.key));   // showHub puts a controller back on it
+        list.addView(r.view);
+    }
+
+    /** About as the overview's head: the app's badge (its theme's), its name, and the peanuts cracked so far */
+    private static View appCard(Activity a) {
+        SettingsSections.Section s = SettingsSections.section("about");
+        LinearLayout c = PUi.row(a);
+        c.setTag(new Entry(s.key));
+        c.setPadding(PUi.dp(a, 16), PUi.dp(a, 16), PUi.dp(a, 14), PUi.dp(a, 16));
+        c.setBackground(ThemeParts.pressable(a, ThemeParts.Part.CARD, PUi.col(a, R.color.bn_tint), PUi.dp(a, 22), PUi.col(a, R.color.bn_card_stroke), PUi.dp(a, 1)));
+        c.addView(Themes.badge(a, 56));
+        LinearLayout t = new LinearLayout(a);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setPadding(PUi.dp(a, 14), 0, PUi.dp(a, 8), 0);
+        t.addView(PUi.text(a, "Peanuts Native", 20, R.color.bn_text, 800));
+        TextView line = PUi.text(a, "", 13, R.color.bn_text_2, 400);
+        PUi.add(t, line, 2);
+        c.addView(t, PUi.weight());
+        c.addView(chevron(a));
+        Runnable g = () -> {
+            long n = Cracked.total(a);
+            line.setText(n > 0 ? AboutPage.number(n) + (n == 1 ? " peanut cracked" : " peanuts cracked") : SettingsSections.brief(s));
+            c.setContentDescription(s.label + ", Peanuts Native. " + line.getText());
+        };
+        g.run();
+        glances.add(g);
+        c.setClickable(true);
+        c.setFocusable(true);
+        c.setOnClickListener(v -> open(v, s.key));
+        return c;
+    }
+
+    /** A section's card on a phone: its icon (Users: the picture of who plays now) and its name, under them what it is set to now */
+    private static View card(Activity a, SettingsSections.Section s) {
+        LinearLayout t = new LinearLayout(a);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setTag(new Entry(s.key));
+        int p = PUi.dp(a, 14);
+        t.setPadding(p, p, p, p);
+        t.setMinimumHeight(PUi.dp(a, 108));
+        t.setBackground(ThemeParts.pressable(a, ThemeParts.Part.CARD, PUi.col(a, R.color.bn_card), PUi.dp(a, 20), PUi.col(a, R.color.bn_card_stroke), PUi.dp(a, 1)));
+        LinearLayout head = PUi.row(a);
+        LinearLayout faceBox = new LinearLayout(a);   // the picture is written again with the line (Users: who plays changed in place)
+        faceBox.addView(face(a, s));
+        head.addView(faceBox);
+        TextView name = PUi.text(a, s.label, 16, R.color.bn_text, 700);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams np = PUi.weight();
+        np.setMarginStart(PUi.dp(a, 10));
+        head.addView(name, np);
+        t.addView(head);
+        TextView line = PUi.text(a, "", 13, R.color.bn_text_2, 400);
+        line.setMaxLines(3);
+        line.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        PUi.add(t, line, 10);
+        Runnable g = () -> {
+            CharSequence x = glance(a, s);
+            line.setText(x);
+            t.setContentDescription(s.label + ". " + x);
+            if (s.key.equals("users")) { faceBox.removeAllViews(); faceBox.addView(face(a, s)); }
+        };
+        g.run();
+        glances.add(g);
+        if (s.key.equals("controls")) followControllers(a, t, g);
+        t.setClickable(true);
+        t.setFocusable(true);
+        t.setOnClickListener(v -> open(v, s.key));
+        return t;
+    }
+
+    /** The Controls card counts the controllers again when one comes or goes while it shows (registered while the card is on the window, as ControllersActivity.follow does for the row) */
+    private static void followControllers(Activity a, View card, Runnable glance) {
+        android.hardware.input.InputManager im = a.getSystemService(android.hardware.input.InputManager.class);
+        android.hardware.input.InputManager.InputDeviceListener l = new android.hardware.input.InputManager.InputDeviceListener() {
+            @Override public void onInputDeviceAdded(int id) { glance.run(); }
+            @Override public void onInputDeviceRemoved(int id) { glance.run(); }
+            @Override public void onInputDeviceChanged(int id) { }
+        };
+        card.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { im.registerInputDeviceListener(l, new android.os.Handler(android.os.Looper.getMainLooper())); glance.run(); }
+            @Override public void onViewDetachedFromWindow(View v) { im.unregisterInputDeviceListener(l); }
+        });
+    }
+
+    /** A card's picture, 34 dp: the section's icon on a row's tile, or for Users the picture of the user who plays now */
+    private static View face(Activity a, SettingsSections.Section s) {
+        int size = PUi.dp(a, 34);
+        if (s.key.equals("users")) {
+            List<dev.peanuts.users.UsersPort.User> users = dev.peanuts.users.UsersPort.list(a);
+            dev.peanuts.users.UsersPort.User now = player(a, users);
+            if (now != null) {
+                View f = dev.peanuts.users.UserFace.box(a, now.name, dev.peanuts.users.UserPictures.of(a.getFilesDir(), now.uid, users.indexOf(now)), 34, 11, false);
+                f.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                return f;
+            }
+        }
+        TextView tile = new TextView(a);
+        tile.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        tile.setBackground(ThemeParts.surface(a, ThemeParts.Part.TILE, PUi.col(a, R.color.bn_tint), PUi.dp(a, 11), 0, 0));
+        tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        Icons.tile(tile, icon(s));
+        return tile;
+    }
+
+    /** The user games start with now (UsersPort.defaultUid), the first one when that one is gone; null when there is none */
+    private static dev.peanuts.users.UsersPort.User player(Activity a, List<dev.peanuts.users.UsersPort.User> users) {
+        String uid = dev.peanuts.users.UsersPort.defaultUid(a);
+        for (dev.peanuts.users.UsersPort.User u : users) if (u.uid.equals(uid)) return u;
+        return users.isEmpty() ? null : users.get(0);
+    }
+
+    /**
+     * What a section's card says it is set to now, a line for each thing: its rows' values (SettingsSections.glance), Library the games Home shows (its All,
+     * as Rescan says) and then the play time or the folders, Console whether the keys and the firmware are in (what is missing in the accent colour), Controls
+     * how many controllers are connected, Users
+     * who plays and how many users there are; the section in a few words when there is nothing to show
+     */
+    private static CharSequence glance(Activity a, SettingsSections.Section s) {
+        List<String[]> facts = new ArrayList<>();
+        if (s.key.equals("library")) {
+            Library lib = Library.of(a);
+            if (lib != null && !lib.scanningNow()) facts.add(new String[] {"Games", String.valueOf(lib.gamesShown())});
+            List<String[]> played = SettingsSections.glance(s, SettingsPage::valueNow);
+            if (!played.isEmpty()) facts.addAll(played);
+            else facts.add(new String[] {"Folders", String.valueOf(dev.peanuts.PeanutsPrefs.roots(a).size())});
+        } else if (s.key.equals("console")) {   // a third word: missing, shown in the accent colour
+            facts.add(dev.peanuts.PeanutsPrefs.hasKeys(a) ? new String[] {"Keys", "Added"} : new String[] {"Keys", "Missing", "missing"});
+            facts.add(dev.peanuts.PeanutsPrefs.hasFonts(a) ? new String[] {"Firmware", "Added"} : new String[] {"Firmware", "Missing", "missing"});
+        } else if (s.key.equals("users")) {
+            List<dev.peanuts.users.UsersPort.User> users = dev.peanuts.users.UsersPort.list(a);
+            dev.peanuts.users.UsersPort.User now = player(a, users);
+            if (now != null) facts.add(new String[] {"Playing", now.name});
+            if (users.size() > 1) facts.add(new String[] {"Users", String.valueOf(users.size())});
+        } else if (s.key.equals("controls")) {   // the Controllers row names each controller, longer than a card shows: here only how many
+            facts.add(new String[] {"Controllers", dev.peanuts.controllers.ControllersActivity.connectedShort(dev.peanuts.controllers.ControllersActivity.connected(a))});
+        } else facts = SettingsSections.glance(s, SettingsPage::valueNow);
+        if (facts.isEmpty()) return SettingsSections.brief(s);
+        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder();
+        for (String[] f : facts) {
+            if (b.length() > 0) b.append('\n');
+            b.append(f[0]).append(": ");
+            int at = b.length();
+            b.append(f[1]);
+            boolean missing = f.length > 2;
+            b.setSpan(new android.text.style.ForegroundColorSpan(PUi.col(a, missing ? R.color.bn_accent : R.color.bn_text)), at, b.length(), 0);
+            b.setSpan(new android.text.style.TypefaceSpan(PUi.face(missing ? 700 : 600)), at, b.length(), 0);
+        }
+        return b;
+    }
+
+    /** The value a row of Settings shows now (its value line, or On or Off for a switch), by its title; null when no such row shows one */
+    private static CharSequence valueNow(String title) {
+        for (Map.Entry<View, Explained> e : places.entrySet()) {
+            if (e.getValue().title.equals(title) && e.getKey().getVisibility() == View.VISIBLE) return shown(e.getKey());
+        }
+        return null;
+    }
+
+    /** A row's value as it shows: On or Off for a switch, else its value line; null when it shows none */
+    private static CharSequence shown(View row) {
+        android.widget.Switch sw = toggle(row);
+        if (sw != null) return sw.isChecked() ? "On" : "Off";
+        TextView v = value(row);
+        return v != null && v.getVisibility() == View.VISIBLE ? v.getText() : null;
+    }
+
+    /** The chevron of a row that opens a page (PUi.Setting.chevron's) */
+    private static ImageView chevron(Activity a) {
+        ImageView ch = new ImageView(a);
+        ch.setImageDrawable(PUi.icon(a, R.drawable.ic_chevron, R.color.bn_text_2));
+        ch.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ch.setLayoutParams(new LinearLayout.LayoutParams(PUi.dp(a, 20), PUi.dp(a, 20)));
+        return ch;
+    }
+
+    /** A section's tile, card or row of the sections was pressed: its page shows */
+    private static void open(View v, String key) {
+        Haptics.play(v, Haptics.Word.CLICK);
+        direct = false;
+        show(key, true);
+        LinearLayout page = pages.get(key);
+        if (page != null && !page.isInTouchMode()) page.post(() -> {   // a controller: on the section's first row (its tile has gone with the sections)
+            for (View f : page.getFocusables(View.FOCUS_FORWARD)) if (!isIn(f, page.getChildAt(0))) { f.requestFocus(); return; }
+        });
     }
 
     /**
@@ -291,6 +508,7 @@ public final class SettingsPage {
         if (p == null || a != owner || pane == null || !pane.isAttachedToWindow()) return false;
         atHub = false;
         show(p.section.key, false);
+        direct = !wide && !tablet;   // a phone: Back leaves Settings from here, as it did before the sections
         if (p.group != null) scrollToGroup(p.group);
         return true;
     }
@@ -322,11 +540,11 @@ public final class SettingsPage {
         return out;
     }
 
-    /** The title of a settings row (Ui.Setting / PUi.Setting: its tile, then a column whose first line is the title), else null */
+    /** The title of a settings row (Ui.Setting / PUi.Setting: its tile, or Controllers' drawing in its place, then a column whose first line is the title), else null */
     static String title(View v) {
         if (!(v instanceof LinearLayout) || ((LinearLayout) v).getOrientation() != LinearLayout.HORIZONTAL) return null;
         LinearLayout r = (LinearLayout) v;
-        if (r.getChildCount() < 2 || !(r.getChildAt(0) instanceof TextView) || !(r.getChildAt(1) instanceof LinearLayout)) return null;
+        if (r.getChildCount() < 2 || !(r.getChildAt(0) instanceof TextView || r.getChildAt(0) instanceof dev.peanuts.controllers.PadView) || !(r.getChildAt(1) instanceof LinearLayout)) return null;
         LinearLayout col = (LinearLayout) r.getChildAt(1);
         if (col.getOrientation() != LinearLayout.VERTICAL || col.getChildCount() == 0 || !(col.getChildAt(0) instanceof TextView)) return null;
         return String.valueOf(((TextView) col.getChildAt(0)).getText()).trim();
@@ -340,6 +558,7 @@ public final class SettingsPage {
         LinearLayout r = (LinearLayout) row;
         android.content.Context c = r.getContext();
         View tile = r.getChildAt(0);
+        if (!(tile instanceof TextView)) return;   // a picture (Controllers' drawing) keeps its size
         ViewGroup.LayoutParams lp = tile.getLayoutParams();
         int tileDp = PUi.dp(c, 36);
         if (lp == null || lp.width <= tileDp) return;
@@ -443,11 +662,11 @@ public final class SettingsPage {
         return first;
     }
 
-    /** The top of a section's page: wide, its title over its line; a phone, the menu button, the title over "Settings" */
+    /** The top of a section's page: wide, its title over its line; a tablet or a phone, Back to the sections, the title over "Settings" */
     private static View top(Activity a, SettingsSections.Section s) {
         LinearLayout h = PUi.row(a);
         h.setMinimumHeight(PUi.dp(a, wide ? 48 : 56));   // wide: level with the sidebar's Back and "Settings"
-        if (!wide) h.addView(tablet ? PUi.back(a, v -> toHub()) : iconButton(a, "menu", R.drawable.ic_more, "Sections of Settings", v -> openDrawer(a)));
+        if (!wide) h.addView(PUi.back(a, v -> { if (direct && !tablet) back(a); else toHub(); }));
         LinearLayout t = new LinearLayout(a);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setPadding(PUi.dp(a, wide ? 4 : 14), 0, PUi.dp(a, 8), 0);
@@ -478,7 +697,7 @@ public final class SettingsPage {
     private static void show(String key, boolean animate) {
         LinearLayout page = pages.get(key);
         if (page == null || pane == null) return;
-        boolean changed = !key.equals(current) || (tablet && atHub);   // another section opens at its top; the same one built again stays where it was
+        boolean changed = !key.equals(current) || (!wide && atHub);   // another section opens at its top; the same one built again stays where it was
         current = key;
         atHub = false;
         if (page.getParent() != pane) {
@@ -497,6 +716,7 @@ public final class SettingsPage {
         if (key.equals(current)) return;
         Haptics.play(v, Haptics.Word.CLICK);
         ThemeParts.picked(v);
+        direct = false;   // picked in Settings itself: Back goes to the sections again
         show(key, true);
     }
 
@@ -529,29 +749,28 @@ public final class SettingsPage {
 
     // ---- The sections' entries ----
 
-    /** An entry's tag: its section, and whether it is the drawer's bigger kind */
+    /** The tag of a section's entry, tile or list row: its section */
     private static final class Entry {
         final String key;
-        final boolean big;
-        Entry(String key, boolean big) { this.key = key; this.big = big; }
+        Entry(String key) { this.key = key; }
     }
 
     /** One section's entry: its icon and label; the selected one on banana yellow (no bar at its edge) */
-    private static View entry(Activity a, SettingsSections.Section s, boolean big, View.OnClickListener l) {
+    private static View entry(Activity a, SettingsSections.Section s, View.OnClickListener l) {
         LinearLayout e = PUi.row(a);
-        e.setTag(new Entry(s.key, big));
-        e.setMinimumHeight(PUi.dp(a, big ? 48 : 34));
-        int pad = PUi.dp(a, big ? 14 : 10);
+        e.setTag(new Entry(s.key));
+        e.setMinimumHeight(PUi.dp(a, 34));
+        int pad = PUi.dp(a, 10);
         e.setPadding(pad, 0, pad, 0);
         ImageView ic = new ImageView(a);
         ic.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        int size = PUi.dp(a, big ? 22 : 20);
+        int size = PUi.dp(a, 20);
         e.addView(ic, new LinearLayout.LayoutParams(size, size));
-        TextView t = PUi.text(a, s.label, big ? 15 : 14, R.color.bn_text, 600);
+        TextView t = PUi.text(a, s.label, 14, R.color.bn_text, 600);
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tp = PUi.weight();
-        tp.setMarginStart(PUi.dp(a, big ? 14 : 10));
+        tp.setMarginStart(PUi.dp(a, 10));
         e.addView(t, tp);
         e.setFocusable(true);
         e.setClickable(true);
@@ -567,8 +786,7 @@ public final class SettingsPage {
         LinearLayout l = (LinearLayout) e;
         if (!(l.getTag() instanceof Entry)) return;
         Entry tag = (Entry) l.getTag();
-        boolean big = tag.big;
-        float r = PUi.dp(a, big ? 14 : 11);
+        float r = PUi.dp(a, 11);
         l.setBackground(on && !ThemeParts.slides(a) ? ThemeParts.surface(a, ThemeParts.Part.PRIMARY, PUi.col(a, R.color.bn_banana), r, 0, 0) : ThemeParts.pressable(a, ThemeParts.Part.ROW, Color.TRANSPARENT, r, 0, 0));
         l.setSelected(on);
         if (on) {   // the glass look: the mark slides to it (an entry being made gets it once it is in its card)
@@ -576,15 +794,16 @@ public final class SettingsPage {
             if (l.getParent() != null) mark.run(); else l.post(mark);
         }
         SettingsSections.Section s = SettingsSections.section(tag.key);
-        ((ImageView) l.getChildAt(0)).setImageDrawable(s == null ? null : Icons.get(a, icon(s), on ? Icons.Ink.ON_BANANA : big ? Icons.Ink.NORMAL : Icons.Ink.QUIET));
+        ((ImageView) l.getChildAt(0)).setImageDrawable(s == null ? null : Icons.get(a, icon(s), on ? Icons.Ink.ON_BANANA : Icons.Ink.QUIET));
         TextView t = (TextView) l.getChildAt(1);
-        t.setTextColor(PUi.col(a, on ? R.color.bn_on_banana : big ? R.color.bn_text : R.color.bn_text_2));
+        t.setTextColor(PUi.col(a, on ? R.color.bn_on_banana : R.color.bn_text_2));
         t.setTypeface(PUi.face(on ? 700 : 600));
     }
 
     // ---- Wide: the sidebar ----
 
-    /** The sidebar at the left of upstream's scrolling column, in the same width and gutter (Ui.page's): Back and "Settings", then the entries in a card */
+    /** The sidebar at the left of upstream's scrolling column, in the same width and gutter (Ui.page's): Back and "Settings", then the entries in a card
+     *  that reaches down to the page's bottom gutter, the room shared out among its entries (a short window scrolls it as before) */
     private static void sidebar(Activity a, LinearLayout content) {
         if (!(content.getParent() instanceof ScrollView) || !(content.getParent().getParent() instanceof FrameLayout)) return;
         ScrollView scroll = (ScrollView) content.getParent();
@@ -594,6 +813,7 @@ public final class SettingsPage {
         ScrollView side = new Side(a);
         side.setClipToPadding(false);
         side.setVerticalScrollBarEnabled(false);
+        side.setFillViewport(true);
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
         LinearLayout h = PUi.row(a);
@@ -608,11 +828,11 @@ public final class SettingsPage {
         int p = PUi.dp(a, 5);
         card.setPadding(p, p, p, p);
         for (SettingsSections.Section s : SettingsSections.ALL) {
-            View e = entry(a, s, false, v -> picked(v, s.key));
+            View e = entry(a, s, v -> picked(v, s.key));
             entries.add(e);
-            PUi.add(card, e, 1);
+            PUi.add(card, e, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         }
-        PUi.add(col, card, 6);
+        PUi.add(col, card, 6, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         side.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(PUi.dp(a, SIDEBAR_DP), ViewGroup.LayoutParams.MATCH_PARENT);
         frame.addView(side, at + 1, sp);
@@ -622,7 +842,7 @@ public final class SettingsPage {
             int gutter = PUi.dp(a, a.getResources().getConfiguration().screenWidthDp < 360 ? 16 : 20);
             int edge = Math.max(gutter, (w - i.left - i.right - PUi.dp(a, PAGE_DP)) / 2);
             v.setPadding(edge + i.left + PUi.dp(a, SIDEBAR_DP + 18), i.top + PUi.dp(a, 8), edge + i.right, i.bottom + PUi.dp(a, 24));
-            side.setPadding(0, i.top + PUi.dp(a, 8), 0, i.bottom + PUi.dp(a, 16));
+            side.setPadding(0, i.top + PUi.dp(a, 8), 0, i.bottom + PUi.dp(a, 24));
             if (sp.leftMargin != edge + i.left) { sp.leftMargin = edge + i.left; side.setLayoutParams(sp); }
             if (scrim != null && scrim.getLayoutParams() != null && scrim.getLayoutParams().height != i.top) { scrim.getLayoutParams().height = i.top; scrim.requestLayout(); }
             return in;
@@ -761,7 +981,7 @@ public final class SettingsPage {
             @Override public void onViewDetachedFromWindow(View v) {
                 content.removeOnAttachStateChangeListener(this);
                 // Settings left (no new lay): Home, or Advanced over it. The section stays: Back from Advanced builds Settings again on it, and only Home's
-                // build (homeBuilt) puts a tablet's Settings on its tiles again
+                // build (homeBuilt) puts Settings on a tablet or an upright phone on its sections again
                 UI.post(() -> { if (pane == content && !content.isAttachedToWindow()) { explained = null; BottomScreen.explain(a, null); } });
             }
         });
@@ -909,10 +1129,8 @@ public final class SettingsPage {
                 View r = card.getChildAt(k);
                 Explained x = places.get(r);
                 if (x == null || r.getVisibility() != View.VISIBLE) continue;
-                android.widget.Switch sw = toggle(r);
-                TextView v = value(r);
-                CharSequence shown = sw != null ? (sw.isChecked() ? "On" : "Off") : v != null && v.getVisibility() == View.VISIBLE ? v.getText() : "";
-                e.rows.add(new CharSequence[] {x.title, shown});
+                CharSequence shown = shown(r);
+                e.rows.add(new CharSequence[] {x.title, shown != null ? shown : ""});
             }
         }
         explained = null;
@@ -929,8 +1147,7 @@ public final class SettingsPage {
      */
     private static void openSearch(Activity a) {
         if (search != null && search.isShowing()) return;
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
+        Sheet.Body box = new Sheet.Body(a);
         android.widget.EditText q = new android.widget.EditText(a);
         q.setHint("Search every setting");
         q.setTextSize(15);
@@ -944,10 +1161,8 @@ public final class SettingsPage {
             if (im != null) im.hideSoftInputFromWindow(v.getWindowToken(), 0);
             return true;
         });
-        box.addView(q, PUi.fill());
-        LinearLayout results = new LinearLayout(a);
-        results.setOrientation(LinearLayout.VERTICAL);
-        PUi.add(box, results, 4);
+        box.group(q);
+        Sheet.Body results = box.group(new Sheet.Body(a));
         android.app.AlertDialog d = PUi.sheet(a, "Search settings", box).setNegativeButton("Close", null).create();
         q.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence x, int st, int c, int af) {}
@@ -973,10 +1188,10 @@ public final class SettingsPage {
     }
 
     /** The results for the words typed so far */
-    private static void results(Activity a, android.app.AlertDialog d, LinearLayout out, String query) {
+    private static void results(Activity a, android.app.AlertDialog d, Sheet.Body out, String query) {
         out.removeAllViews();
         if (SettingsSearch.words(query).length == 0) {
-            PUi.add(out, PUi.small(a, "A row's name, a word of what it does or its value. Advanced's switches are found too."), 8);
+            out.note("A row's name, a word of what it does or its value. Advanced's switches are found too.");
             return;
         }
         List<View> rows = new ArrayList<>();
@@ -1000,8 +1215,8 @@ public final class SettingsPage {
         }
         List<Integer> hits = SettingsSearch.find(titles, texts, query);
         if (!hits.isEmpty()) {
-            PUi.add(out, PUi.section(a, "Settings"), 12);
-            LinearLayout card = PUi.add(out, PUi.listCard(a), 6);
+            out.group(PUi.section(a, "Settings"));
+            LinearLayout card = out.under(PUi.listCard(a));
             for (int i : hits) {
                 View row = rows.get(i);
                 Explained x = places.get(row);
@@ -1014,8 +1229,8 @@ public final class SettingsPage {
         }
         List<AdvancedPort.Hit> adv = AdvancedPort.find(a, query);
         if (!adv.isEmpty()) {
-            PUi.add(out, PUi.section(a, "Advanced"), 16);
-            LinearLayout card = PUi.add(out, PUi.listCard(a), 6);
+            out.group(PUi.section(a, "Advanced"));
+            LinearLayout card = out.under(PUi.listCard(a));
             int shown = Math.min(adv.size(), 5);
             for (int i = 0; i < shown; i++) {
                 AdvancedPort.Hit h = adv.get(i);
@@ -1032,13 +1247,14 @@ public final class SettingsPage {
                 card.addView(more.view);
             }
         }
-        if (hits.isEmpty() && adv.isEmpty()) PUi.add(out, PUi.small(a, "Nothing matches. Try another word, or a word of what the setting does."), 8);
+        if (hits.isEmpty() && adv.isEmpty()) out.note("Nothing matches. Try another word, or a word of what the setting does.");
     }
 
     /** A row found by the search: its section shows, scrolled to the row, the focus on it (a controller) or a calm highlight (touch), and it is explained */
     private static void jump(View row) {
         Explained x = places.get(row);
         if (x == null || pane == null) return;
+        direct = false;   // found by Settings' own search: Back goes to the sections again
         show(x.place.section.key, false);
         pane.post(() -> {
             if (!row.isAttachedToWindow() || !(pane.getParent() instanceof ScrollView)) return;
@@ -1075,61 +1291,5 @@ public final class SettingsPage {
             m.setAccessible(true);
             m.invoke(null, w);
         } catch (ReflectiveOperationException ignored) { /* touch still works */ }
-    }
-
-    // ---- A phone: the drawer ----
-
-    /** The drawer of the sections, over the page from the left: the app's badge, "Settings" and the version, a close button, the entries */
-    private static void openDrawer(Activity a) {
-        if (drawer != null && drawer.isShowing()) return;
-        Dialog d = new Dialog(a);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = new LinearLayout(a);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        int r = PUi.dp(a, 24);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(PUi.col(a, R.color.bn_card));
-        bg.setCornerRadii(new float[] {0, 0, r, r, r, r, 0, 0});
-        bg.setStroke(PUi.dp(a, 1), PUi.col(a, R.color.bn_card_stroke));
-        panel.setBackground(bg);
-        panel.setPadding(PUi.dp(a, 12), PUi.dp(a, 18), PUi.dp(a, 12), PUi.dp(a, 18));
-        LinearLayout h = PUi.row(a);
-        h.setPadding(PUi.dp(a, 6), 0, 0, PUi.dp(a, 14));
-        h.addView(Themes.badge(a, 44));
-        LinearLayout t = new LinearLayout(a);
-        t.setOrientation(LinearLayout.VERTICAL);
-        t.setPadding(PUi.dp(a, 12), 0, PUi.dp(a, 8), 0);
-        t.addView(PUi.text(a, "Settings", 22, R.color.bn_text, 800));
-        t.addView(PUi.text(a, dev.nxnative.android.BuildConfig.NX_PEANUTS_ID.isEmpty() ? "" : dev.nxnative.android.BuildConfig.NX_PEANUTS_ID, 12, R.color.bn_text_2, 400));
-        h.addView(t, PUi.weight());
-        ImageView close = iconButton(a, "close", R.drawable.ic_back, "Close", v -> d.cancel());
-        close.setLayoutParams(new LinearLayout.LayoutParams(PUi.dp(a, 40), PUi.dp(a, 40)));
-        h.addView(close);
-        panel.addView(h);
-        for (SettingsSections.Section s : SettingsSections.ALL)
-            PUi.add(panel, entry(a, s, true, v -> { picked(v, s.key); d.dismiss(); }), 4);
-        ScrollView sv = new ScrollView(a);
-        sv.setFillViewport(true);
-        sv.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        d.setContentView(sv);
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.setGravity(Gravity.START | Gravity.FILL_VERTICAL);
-            w.setLayout(PUi.dp(a, 300), ViewGroup.LayoutParams.MATCH_PARENT);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setDimAmount(0.65f);
-            w.getDecorView().setPadding(0, 0, 0, 0);
-            Motion.drawer(d);
-            watchFocus(w);   // a controller: the app's focus frame
-        }
-        d.setOnKeyListener((x, k, e) -> {   // B closes it, as a dialog of the app
-            if (k != KeyEvent.KEYCODE_BUTTON_B) return false;
-            if (e.getAction() == KeyEvent.ACTION_UP) x.cancel();
-            return true;
-        });
-        d.setOnDismissListener(x -> { if (drawer == d) drawer = null; });
-        drawer = d;
-        d.show();
     }
 }

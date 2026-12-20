@@ -1,0 +1,8 @@
+# Fresh save: 5 A presses through the title screen and Episode 1 menus into gameplay.
+android_save	new
+android_keys	12:A,16:A,20:A,24:A,28:A
+android_secs	90
+android_reach	2400@60
+android_window	45	15
+android_shots	50,58
+android_hang	20

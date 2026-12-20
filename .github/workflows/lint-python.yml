@@ -2,7 +2,7 @@
 # A ratchet: the findings the code had when this came in are in dm/tools/lint_python_baseline.tsv, so the job fails only on a new finding, and on a fixed one still
 # listed there (`python3 dm/tools/lint_python.py --update` shrinks it). On a pull request the baseline may not grow over the base branch's either.
 # ty (Astral's type checker, beta) runs beside it as advisory: its findings go to the job summary and never fail the build.
-# The tool versions are pinned in .github/requirements/lint.txt; docs/development.md has the commands.
+# The tool versions are pinned in .github/requirements/lint.txt; peanuts-docs/development/development.md has the commands.
 name: lint-python
 
 on:

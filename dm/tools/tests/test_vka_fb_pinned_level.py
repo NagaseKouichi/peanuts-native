@@ -1,7 +1,7 @@
 """PEANUTS(upstream-candidate): the level a mip-chain pass samples from its own target on the Android replay (dm/gfx/vk_android/vka_tex.c fb_samp_pin and
 fb_view_levels, run as they are in the production file, without a Vulkan device). A sampler that pins one level (a mip filter, minimum and maximum LOD the same whole
 number) samples that level alone; any other sampler keeps the view of the levels below the attachment. GitHub issue #170 (Breath of the Wild's Sheikah glow), reference:
-"Upsample pass reading the level above the one it renders" in docs/reference/rendering.md."""
+"Upsample pass reading the level above the one it renders" in peanuts-docs/reference/rendering.md."""
 from pathlib import Path
 import re
 import shutil
@@ -40,7 +40,7 @@ int main(void) {
     l0 = 0; nl = 5;
     assert(fb_view_levels(&l0, &nl, 2, pin_of(LML, 3, 3)) == 1 && l0 == 3 && nl == 1 && fetched(l0, nl, 3) == 3);
     l0 = 0; nl = 5;
-    assert(fb_view_levels(&l0, &nl, 2, -1) == 2 && l0 == 0 && nl == 2 && fetched(l0, nl, 3) == 1);   // the rule off (DM_VK_FB_PIN=0): the old cut, the wrong level
+    assert(fb_view_levels(&l0, &nl, 2, -1) == 2 && l0 == 0 && nl == 2 && fetched(l0, nl, 3) == 1);   // no pin (a sampler that pins nothing): the old cut, the wrong level
     // Its last step renders level 0 from level 1: the base level was left as is, attached level in the view; now level 1 alone
     l0 = 0; nl = 5;
     assert(fb_view_levels(&l0, &nl, 0, 1) == 1 && l0 == 1 && nl == 1);

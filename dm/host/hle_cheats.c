@@ -5,7 +5,7 @@
 // The host applies the enabled cheats once per presented frame (hle_nvn.c dump_frame -> dm_cheats_present) and at a fixed
 // ~60 Hz from its own thread when the game is not presenting (window minimized, graphics suspended, start-up).
 // The cheat VM follows the reference implementation (Atmosphère stratosphere/dmnt/source/cheat/impl/dmnt_cheat_vm.cpp and
-// docs/features/cheats.md; the semantics are written down in docs/reference/cheats.md) in word order, conditions, loops
+// docs/features/cheats.md; the semantics are written down in peanuts-docs/reference/cheats.md) in word order, conditions, loops
 // (jump-back counters) and register semantics. A pass resets the registers once, then runs the masters and the enabled
 // cheats in file order sharing them, as the reference's ResetState over its one concatenated program does; one
 // deliberate difference: each cheat runs as its own program (the reference concatenates them into one), so an unclosed
@@ -214,7 +214,7 @@ static void cheat_kill(cheat_t *c, const char *fmt, ...) {
 }
 
 // A memory access of a cheat failed (what: "read" / "write", at the guest address the VM computed; why: the page's state).
-// The reference discards the failure and goes on (docs/reference/cheats.md, "Behaviour on failure": "The cheat stays
+// The reference discards the failure and goes on (peanuts-docs/reference/cheats.md, "Behaviour on failure": "The cheat stays
 // enabled and the pass goes on. It is retried on the next pass"), and so does this: the caller leaves its destination
 // as it was. The cheat is never turned off, since the usual cause is a pointer the game has not set yet (start-up, a
 // loading screen) and the cheat must start working once it is. The first failure of a cheat logs one [RED] line, every
@@ -460,7 +460,7 @@ static int ins_dec(cheat_t *c, const uint32_t *p, int n, ins_t *o) {
 //              right now is what the copy itself answers
 //   -1         none of these (the host's own memory, a null pointer): refused without touching it. The reference reads
 //              any mapped page of the process, but the host process maps far more than the game's, none of it a cheat's
-// This is the reference's "What a read or write can reach is the kernel's rule, not the region" (docs/reference/cheats.md,
+// This is the reference's "What a read or write can reach is the kernel's rule, not the region" (peanuts-docs/reference/cheats.md,
 // Memory regions), restricted to the game's own memory. base is the kind's base for the player-facing name (addr_name)
 enum { WH_MAIN = 0, WH_HEAP = 1, WH_MODULE = 2, WH_GUEST = 3 };
 typedef struct { int kind; module_t *mod; uint64_t base; } where_t;
@@ -571,7 +571,7 @@ static int main_write_check(cheat_t *c, uint64_t addr, uint64_t len) {
     }
     if (off < main_rx_end()) {   // the text, to its last page as the loader sealed it
         if (!g_alias && !PN_CODE) {   // PEANUTS: on Android the write goes through peanuts_cheats.inc (no alias there)
-            cheat_kill(c, "%s", PLAT_IOS ? "code writes are not possible on the iPhone (the app's signed code pages)" : "code write without the writable alias of main");
+            cheat_kill(c, "%s", "code write without the writable alias of main");
             return -1;
         }
         int k = g_changed_state == 1 ? changed_hit(off, len) : -2;
@@ -694,7 +694,7 @@ static uint64_t g_looptop[16]; // the reference's loop tops, word indexes into t
                                // its start jumps to word 0 of its own cheat, never to an index inside another cheat's words
 static uint64_t g_static[256];              // the reference's static registers (C3): kept across passes, cleared on load
 
-// Region base for the memory-type nybble m, the reference's GetCheatProcessAddress table (docs/reference/cheats.md,
+// Region base for the memory-type nybble m, the reference's GetCheatProcessAddress table (peanuts-docs/reference/cheats.md,
 // Memory regions): 0 main NSO, 1 heap, 2 alias, 3 aslr, 4 non-relative (the offset is an absolute address), 5..F main
 // (the reference's default case). The bases come from the host's own layout: main from the loader, the heap and the
 // block from hle_svc.c (dm_guest_heap_range, svc_guest_range), and the alias region from the same file
@@ -822,7 +822,7 @@ static int vm_run(cheat_t *c) {
                 } else {
                     if (!region_ready(c, in.m)) return -1;   // the conditional reads the region it names
                     // The reference reads into a zeroed value and compares whatever is there afterwards: a failed read
-                    // (counted by cheat_read) compares against 0, as docs/reference/cheats.md has it ("opcodes 1 and C0
+                    // (counted by cheat_read) compares against 0, as peanuts-docs/reference/cheats.md has it ("opcodes 1 and C0
                     // compare against 0")
                     uint64_t src = 0;
                     cheat_read(c, region_base(in.m) + in.rel + (in.flags ? g_reg[in.x] : 0), in.t, &src);
@@ -872,7 +872,7 @@ static int vm_run(cheat_t *c) {
                 }
                 // The reference reads the T bytes straight into the register's storage (little-endian): a load narrower
                 // than 8 bytes replaces the low T bytes and keeps the upper ones, it does not zero-extend
-                // (docs/reference/cheats.md, opcode 5). A failed read leaves the register as it was (counted by cheat_read)
+                // (peanuts-docs/reference/cheats.md, opcode 5). A failed read leaves the register as it was (counted by cheat_read)
                 if (cheat_read(c, addr, in.t, &v0) == 0) g_reg[in.r] = (g_reg[in.r] & ~width_mask(in.t)) | (v0 & width_mask(in.t));
             } break;
             case 6: {   // store the value at reg[r] (+ reg[x] for o=1); reg[r] gains the width for I=1, like the reference
@@ -1003,7 +1003,7 @@ static void note_settle(cheat_t *c) {
 // One pass: the masters first, then the enabled cheats in file order, as the reference's LoadProgram orders them. The
 // keys are read once, then the registers and the saved values are reset, before the first cheat, and shared by every
 // cheat of the pass: the reference's Execute (one GetKeysHeld, then ResetState) over its one concatenated program
-// (docs/reference/cheats.md, "One program per pass"), which cheat_anchor.py's pointer chains rely on when they zero
+// (peanuts-docs/reference/cheats.md, "One program per pass"), which cheat_anchor.py's pointer chains rely on when they zero
 // register 15 behind themselves. Each cheat is still its own program (vm_run): the conditional depth starts at 0 and the
 // loop tops are reset for each (they index the cheat's own words), so an unclosed block cannot swallow the next cheat
 // and a stray loop end stays inside its own cheat. The static registers stay, and so does the previous-keys value of C4,
@@ -1102,9 +1102,7 @@ static void running_write(void *p) {
     free(j->path); free(j->build); free(j);
 }
 static void running_update(void) {
-#if !PLAT_MAC   // the Mac alone keeps safe mode (the header: iOS and Android apps usually end killed)
     return;
-#endif
     if (!g_dir[0] || atomic_load(&g_exiting)) return;
     int any = 0;
     for (int i = 0; i < g_ncheat && !any; i++) {
@@ -1468,7 +1466,7 @@ static void parse_file(const char *path) {
         }
         if (!cur) continue;   // words before any [Name] / {Name} header belong to nothing: the line is ignored (site files carry prose)
         // The words of the line. dmnt accumulates hex digits and cuts a word every 8, whitespace only separating
-        // (docs/reference/cheats.md, "The file"), so a token of hex digits whose length is a multiple of 8 is that many
+        // (peanuts-docs/reference/cheats.md, "The file"), so a token of hex digits whose length is a multiple of 8 is that many
         // words, glued ("0400000000123456"). A token of hex digits of any other length is not code on a Switch either
         // (the file fails there) and here makes the line malformed: a 7-digit word is a typo, never prose. A token with
         // a non-hex character is prose: alone it makes the line one to ignore, beside words it makes the line malformed.
@@ -1807,9 +1805,7 @@ static void load_all(void) {
     else if (g_main_mod && !g_alias) {
         alias_setup();
         if (g_alias) LOG("cheats: writable alias of main mapped");
-        else if (PLAT_IOS) LOG("cheats: the iPhone's code pages are signed: cheats write data only");
-        else if (PLAT_ANDROID) LOG("cheats: no writable alias of main on Android yet (plat_mem_alias, android/PORTING.md): cheats write data only");
-        else LOG("[RED] cheats: no writable alias of main (mach_vm_remap failed): cheats write data only");
+        else LOG("cheats: no writable alias of main on Android yet (plat_mem_alias, peanuts-docs/development/android/PORTING.md): cheats write data only");
     }
     if (g_alias || PN_CODE) changed_load();   // which text words a code write must leave alone (only where code can be written at all)   // PEANUTS: || PN_CODE, Android writes code too
     parse_file(g_path);
@@ -1841,10 +1837,6 @@ static void folder_flags(void) {
     char p[1100];
     flag_file(p, sizeof p, "off");
     atomic_store(&g_master, access(p, F_OK) != 0);
-#if PLAT_MAC   // iOS and Android keep no safe mode (running_update)
-    flag_file(p, sizeof p, "running");
-    g_safe = access(p, F_OK) == 0;
-#endif
     if (g_safe) LOG("[RED] cheats: the last run ended without a clean exit while cheats were on: every cheat starts off (the Cheats panel restores them)");
 }
 

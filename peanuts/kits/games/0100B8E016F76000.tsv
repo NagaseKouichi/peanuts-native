@@ -1,9 +1,9 @@
 # kit notes	format 1
-version	1.0.5	2026-12-07	0.1.11
+version	1.0.5	2026-12-07	0.2.0	a2e479180cfe5cad96b19d0c6a53d2b7c407e54125b91a9d55851ff319f5a594
 changed	Large memory joins now follow how much memory the phone has free, for every game, so this kit no longer sets its own limit. Missing textures and the black box stay fixed.	igawa6
-version	1.0.4	2026-12-07	0.1.11
+version	1.0.4	2026-12-07	0.2.0
 changed	The game's GPU timing is now what the app does for every game, so this kit no longer sets it. Nothing changes in play.	igawa6
-version	1.0.3	2026-12-07	0.1.11
+version	1.0.3	2026-12-07	0.2.0
 changed	Textures the game fills itself are now kept up to date by the app for every game, so this kit no longer sets it. The picture stays the same.	igawa6
 version	1.0.2	2026-11-28	0.1.10	fb51fca2318ee78ae3fe1de60c56e9a00570f402b9071e8cf9984366c4796873
 shaders	Builds read only the files that hold shaders, so the shader step is faster.	igawa6

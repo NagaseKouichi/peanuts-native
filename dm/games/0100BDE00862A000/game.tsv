@@ -1,0 +1,38 @@
+# Game profile of Mario Tennis Aces (Switch, update 3.1.0 = v786432)
+# Format: see dm/games/README.md
+# PEANUTS: a Peanuts Native profile (Banana Native has none for this title); whole file Peanuts' own
+# SDK 4.5.0 (2018), Camelot's engine on NintendoWare (Atk / G3d / Ui2d / Vfx / Font) and Pia 5.9.0, NVN.
+# Shaders: 21,703 (compute 30, domain 2, geometry 3, hull 2, pixel 14,935, vertex 6,731; BNSH / BFSHA in the RomFS and in main).
+
+# ---- Identity ----
+title_id	0100BDE00862A000
+program_id	0100BDE00862A000
+
+# ---- App ----
+name	Mario Tennis Aces
+ipa	MarioTennisAces.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v786432	3.1.0	main=32487e7e3d94954e6eb824abe489b2fc	subsdk0=303578054faefc2198114b62e408c498	sdk=e01ad5381c948c4ec3b0bb210b08d5c8
+package	v786432
+shader_versions	v786432
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 sdk
+romfs_marker	movie/oplay.webm
+zip_store	.bfsar:.bfsha:.narc:.nptl:.webm
+
+# ---- Memory ----
+# main requests a 3,221 MiB heap from the app pool (3,285 MiB − 64 MiB); the log's heap region cap is 3,328 MiB
+mem_reserve	0x100000000
+mem_alias	0x10000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon (Big Brain Academy: Brain vs. Brain sets a heap only then)
+sys_resource	0x0
+
+# ---- Shader split ----
+shader_groups	/model/=model /texture/=texture /snd/=snd /layout/=layout /effect/=effect /entrance/=entrance /audience/=audience /npc/=npc /gimmickparam/=gimmickparam /msg/=msg /movie/=movie /ssg_system/=ssgsystem /shader/=shader /json/=json /font/=font /ssg_develop/=ssgdevelop /gimmickmap/=gimmickmap
+shader_note	Mario Tennis Aces shaders

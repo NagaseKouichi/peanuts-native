@@ -29,6 +29,7 @@ static_assert(EDEN_DSMOD_TEXTURE_REQUIRE_RENDER_TARGET ==
 static_assert(EDEN_DSMOD_TEXTURE_REQUIRE_SRGB == VideoCore::DSMod::ReadbackRequireSrgb);
 static_assert(EDEN_DSMOD_TEXTURE_REQUIRE_UNORM == VideoCore::DSMod::ReadbackRequireUnorm);
 static_assert(EDEN_DSMOD_TEXTURE_REQUIRE_REDRAWN == VideoCore::DSMod::ReadbackRequireRedrawn);
+static_assert(EDEN_DSMOD_TEXTURE_DECODE_BLOCKS == VideoCore::DSMod::ReadbackDecodeBlocks);
 
 constexpr auto Timeout = std::chrono::milliseconds{EDEN_DSMOD_TEXTURE_TIMEOUT_MS};
 constexpr auto RateWindow = std::chrono::seconds{1};

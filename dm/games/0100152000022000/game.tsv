@@ -55,3 +55,6 @@ aspect_plan	2c336a9bcf79c3040ce506cdd391b578	area_height_u32	m0xf74518	d0020000
 # (2026-11-29). The play hints: the game's short name, its local mode, where the player's name shows
 local_play	tested	Mario Kart|Wireless Play|race
 # PEANUTS end
+# Online play on Nextendo Network (dev.peanuts.online.Nextendo): offered, not tested yet with Peanuts' own online host. The version
+# Nextendo plays comes from its signed game catalog
+online_play	nextendo

@@ -640,11 +640,8 @@ public final class ModsTab {
     private static void type(Shown s, Bind b) {
         AlertDialog.Builder db = dialog(s.a);
         Context c = db.getContext();
-        float dp = c.getResources().getDisplayMetrics().density;
         long max = CheatValues.max(b.cheat.valueWidth);
-        android.widget.FrameLayout box = new android.widget.FrameLayout(c);   // as upstream's text dialog (TextInput): the field in the sheet's margins
-        box.setPadding(Math.round(20 * dp), 0, Math.round(20 * dp), 0);
-        EditText e = new EditText(c);
+        EditText e = new EditText(c);   // the field alone: Sheet puts it in its column, on the panel's edges
         e.setHint("0 to " + max);   // no message line: in landscape the keyboard leaves room for the title, the field and the buttons only
         e.setInputType(InputType.TYPE_CLASS_NUMBER);
         e.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
@@ -652,8 +649,7 @@ public final class ModsTab {
         e.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(Long.toString(max).length())});
         e.setText(Long.toString(b.number));
         e.setSelection(0, e.getText().length());   // typing replaces it
-        box.addView(e);
-        AlertDialog d = db.setTitle(b.cheat.name).setView(box)
+        AlertDialog d = db.setTitle(b.cheat.name).setView(e)
                 .setPositiveButton("Set", (x, w) -> typed(s, b, e.getText().toString())).setNegativeButton("Cancel", null).create();
         e.setOnEditorActionListener((v, id, ev) -> {
             boolean enter = ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER && ev.getAction() == KeyEvent.ACTION_DOWN;
@@ -687,34 +683,20 @@ public final class ModsTab {
     // ---- Details ----
 
     /** The app's dialog sheet (Theme.Banana.Dialog: its card and yellow text buttons) also in the game's process, whose own theme is the system's */
-    private static AlertDialog.Builder dialog(Activity a) { return new AlertDialog.Builder(a, R.style.Theme_Banana_Dialog); }
+    private static AlertDialog.Builder dialog(Activity a) { return new dev.peanuts.ui.Sheet(a, R.style.Theme_Banana_Dialog); }
 
     /** Y or a long press: what the cheat does, why it is not possible when it is not, its source and its code */
     static void details(Shown s, Bind b) {
         AlertDialog.Builder db = dialog(s.a);
         Context c = db.getContext();
-        LinearLayout box = new LinearLayout(c);
-        box.setOrientation(LinearLayout.VERTICAL);
-        // The sheet's own side margin (dialogPreferredPadding, as its title and a message such as Restart's have), so the text starts under the title
-        android.util.TypedValue tv = new android.util.TypedValue();
-        int p = c.getTheme().resolveAttribute(android.R.attr.dialogPreferredPadding, tv, true)
-                ? android.util.TypedValue.complexToDimensionPixelSize(tv.data, c.getResources().getDisplayMetrics()) : Math.round(24 * c.getResources().getDisplayMetrics().density);
-        box.setPadding(p, Math.round(8 * c.getResources().getDisplayMetrics().density), p, 0);
-        TextView what = new TextView(c);
-        what.setText(line(b));
-        what.setTextSize(15);
-        box.addView(what);
-        TextView from = new TextView(c);
-        from.setText("From " + b.source + "." + (b.group.isEmpty() ? "" : " In " + b.group + "."));
-        from.setTextSize(13);
-        from.setPadding(0, Math.round(8 * c.getResources().getDisplayMetrics().density), 0, 0);
-        box.addView(from);
+        dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(c);   // Sheet puts the scroll below on the panel's edges
+        box.text(line(b));
+        box.note("From " + b.source + "." + (b.group.isEmpty() ? "" : " In " + b.group + "."));
         TextView code = new TextView(c);
         code.setText(String.join("\n", changed(b) ? CheatValues.lines(b.cheat, b.number) : b.cheat.lines));   // with the number set in the tab
         code.setTypeface(Typeface.MONOSPACE);
         code.setTextSize(12);
-        code.setPadding(0, Math.round(10 * c.getResources().getDisplayMetrics().density), 0, 0);
-        box.addView(code);
+        box.group(code);
         android.widget.ScrollView sv = new android.widget.ScrollView(c);
         sv.setFocusable(false);   // as AlertDialog's own message: the controller's focus goes to the buttons
         sv.addView(box);
@@ -774,7 +756,7 @@ public final class ModsTab {
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         r.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView chip = chip(c, m.hasCode() ? "Needs a build" : "Next start");
+        TextView chip = chip(c, m.misplaced() ? "Not read" : m.hasCode() ? "Needs a build" : "Next start");   // as the Mods section's (ModsSection.modRow)
         if (m.hasCode()) { chip.setTextColor(0xFF2A1D0C); ((GradientDrawable) chip.getBackground()).setColor(YELLOW); }
         r.addView(chip);
         Switch sw = new Switch(c);

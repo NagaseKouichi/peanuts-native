@@ -3,47 +3,50 @@ package dev.peanuts.ui;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
-import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.SweepGradient;
 import android.graphics.drawable.Drawable;
 import android.view.View;
-import android.view.ViewOutlineProvider;
 
 /**
- * The ring around a starting game's cover (StartView, the bottom screen and the game's own start page) in the chosen theme: the cover becomes round
- * and the ring is the theme's own (Aurora's light from green to violet, Contours' two map lines around it, Horizon's sunset, Paper's ink line).
- * Classic keeps its rounded square in banana yellow, as before.
+ * The ring around a starting game's cover (StartView, the bottom screen and the game's own start page) in the chosen theme: a frame of the theme's own
+ * (Aurora's light from green to violet, Contours' two map lines around it, Horizon's sunset, Paper's ink line) in the cover's rounded square, its
+ * corners round the cover's in every look, Glass's too. Classic keeps its frame in banana yellow, as before.
  */
 final class ThemeRing {
     private ThemeRing() {}
 
-    /** StartView: the ring view and the cover's tile, laid out around each other */
-    static void apply(View ring, View tile) {
+    /** StartView: the ring view round the cover's tile; corner: the corner radius at the ring's bounds (the cover's plus the gap between them) */
+    static void apply(View ring, float corner) {
         String k = Themes.current(ring.getContext());
         if (Themes.CLASSIC.equals(k)) return;
         float d = ring.getResources().getDisplayMetrics().density;
-        ring.setBackground(new Ring(k, d, ring.getContext().getColor(dev.nxnative.android.R.color.bn_accent)));
-        tile.setOutlineProvider(new ViewOutlineProvider() {
-            @Override public void getOutline(View v, Outline o) { o.setOval(0, 0, v.getWidth(), v.getHeight()); }
-        });
-        tile.setClipToOutline(true);
+        ring.setBackground(new Ring(k, d, ring.getContext().getColor(dev.nxnative.android.R.color.bn_accent), corner));
+        // its fade without a layer: a layer is cut at the view's bounds, and the lines outside them (Contours' map lines, Monochrome's outer line, the glass
+        // glow, Winter's bow) showed only where they cross the corners
+        ring.forceHasOverlappingRendering(false);
     }
+
+    /** The corner radius of a line offset px outside the ring's bounds (negative: inside), concentric with the frame's corner at its bounds */
+    static float cornerAt(float corner, float offset) { return Math.max(0f, corner + offset); }
 
     private static final class Ring extends Drawable {
         private final String key;
-        private final float d;
+        private final float d, corner;
         private final int accent;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF at = new RectF();
         private int alpha = 255;
 
-        Ring(String key, float d, int accent) {
+        Ring(String key, float d, int accent, float corner) {
             this.key = key;
             this.d = d;
             this.accent = accent;
+            this.corner = corner;
             p.setStyle(Paint.Style.STROKE);
         }
 
@@ -108,7 +111,7 @@ final class ThemeRing {
                     stroke(c, cx, cy, r - 3.5f * d, 1.2f);
                     break;
                 case Themes.WINTER:   // a wreath, with a bow at the bottom
-                    Winter.ring(c, p, cx, cy, r, d, alpha);
+                    Winter.ring(c, p, cx, cy, r, d, alpha, corner);
                     break;
                 case Themes.CUSTOM:   // the player's accent
                     p.setColor(accent);
@@ -123,9 +126,12 @@ final class ThemeRing {
             }
         }
 
+        /** A line widthDp wide whose outer edge is a square r from the middle (half the bounds: on them), its corners round the cover's */
         private void stroke(Canvas c, float cx, float cy, float r, float widthDp) {
-            p.setStrokeWidth(widthDp * d);
-            c.drawCircle(cx, cy, r - widthDp * d / 2, p);
+            float w = widthDp * d, h = r - w / 2, k = cornerAt(corner, r - Math.min(getBounds().width(), getBounds().height()) / 2f - w / 2);
+            p.setStrokeWidth(w);
+            at.set(cx - h, cy - h, cx + h, cy + h);
+            c.drawRoundRect(at, k, k, p);
         }
 
         @Override public void setAlpha(int a) { alpha = a; invalidateSelf(); }

@@ -35,6 +35,9 @@ public interface BuildListener {
     /** A compressed game file (.nsz, .xcz) that does not check out: damaged, cut off, not the player's keys, or compressed with settings the importer cannot
      *  read ({@link Compressed#failure}, whose words say what to do): the card opens the sheet, with nothing added to the message */
     String FILE_DAMAGED = "file_damaged";
+    /** PEANUTS: the game plays only from another version than the one built (a guest Vulkan game: PrepareText.CAUSE_GUEST_VULKAN, #2184), so a Retry stops the
+     *  same way: the card opens the game page, where that update is added, and its message says which version */
+    String VERSION_UNPLAYABLE = "version_unplayable";
     /** The game's build kit (Kits) is not on the phone and could not be downloaded (no internet, GitHub busy, a checksum that does not match): nothing was
      *  started; the card offers "Try again" and "Use a kit file…" */
     String NO_KIT = "no_kit";

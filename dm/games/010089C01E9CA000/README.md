@@ -22,13 +22,13 @@ On the Mac (2026-10-29, a short gameplay check): the Thunderful logo, the title 
 
 ## Shaders
 
-- **Resolved: offline depth metadata.** Update 1.5.1 selects near-zero NVN depth in `run/r3.log` (through frame 2,400), with no later GL switch. A short isolated boot reproduced the call with matching registered module IDs; evidence is in `010089C01E9CA000-work/depth-mode-audit/boot-20261031/` beside the NSPs. The profile now declares `depth_mode zero` for the [shared archive mechanism](../../../docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree). This confirms the input; rebuilt archive acceptance and performance were not retested.
+- **Resolved: offline depth metadata.** Update 1.5.1 selects near-zero NVN depth in `run/r3.log` (through frame 2,400), with no later GL switch. A short isolated boot reproduced the call with matching registered module IDs; evidence is in `010089C01E9CA000-work/depth-mode-audit/boot-20261031/` beside the NSPs. The profile now declares `depth_mode zero` for the [shared archive mechanism](../../../peanuts-docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree). This confirms the input; rebuilt archive acceptance and performance were not retested.
 - **Current:** 79 distinct shaders from the `.nvns` GLSLC files in `Core/Game2.pak`, all translated for the Mac.
 - **Open:** the prewarm list (`pso_manifest.tsv`) is empty. On the first Mac boot, before the build had a pipeline archive, draws waited for pipelines a few times: 20–95 ms on the title and the menus, and one frame of 399 ms when the first mission loaded (12 draws, 350 ms). A run after the NSP script's prebuild found its bases in the archive. A list recorded through the title and the first mission would spare the iPhone's first start those waits.
 
 ## Movies
 
-- **Current:** the logo and the intro (`Core/Movies/*.webm`) are VP9 1080p, decoded by `movie::Decoder` into the game's NVN texture (mode 2), through [VP9 on host threads with libvpx](../../../docs/reference/movies.md#vp9-on-host-threads-with-libvpx) and [Decoding into the client's NVN texture](../../../docs/reference/movies.md#decoding-into-the-clients-nvn-texture). The intro's 2,377 packets took 5.9 ms each on average to decode. It plays to its end; A, B and + do not skip it.
+- **Current:** the logo and the intro (`Core/Movies/*.webm`) are VP9 1080p, decoded by `movie::Decoder` into the game's NVN texture (mode 2), through [VP9 on host threads with libvpx](../../../peanuts-docs/reference/movies.md#vp9-on-host-threads-with-libvpx) and [Decoding into the client's NVN texture](../../../peanuts-docs/reference/movies.md#decoding-into-the-clients-nvn-texture). The intro's 2,377 packets took 5.9 ms each on average to decode. It plays to its end; A, B and + do not skip it.
 - **Open:** while the intro plays, about one frame in four takes 23–29 ms on the CPU (frame p95 24–30 ms, GPU under 1 ms), against 16.7 ms elsewhere; each such frame re-uploads the 7.9 MB movie texture. Where the time goes (the CPU conversion into the texture, or the game waiting for an output) is not measured.
 
 ## Memory
@@ -42,7 +42,7 @@ On the Mac (2026-10-29, a short gameplay check): the Thunderful logo, the title 
 
 ## Found on this game
 
-- **Offline depth metadata:** [Offline pipeline archive and profile depth disagree](../../../docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree).
+- **Offline depth metadata:** [Offline pipeline archive and profile depth disagree](../../../peanuts-docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree).
 
 ## Open
 

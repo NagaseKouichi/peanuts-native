@@ -13,7 +13,7 @@ app_category	public.app-category.games
 fps_limit_max	120
 fps_limit_present	1
 # PEANUTS: Unity fixedDeltaTime, in ticks at 141120000 Hz.
-fps_memory	f74b633e480e4e161f80a7c16a467f2a	step_ticks_u32	0xa5477e8/0x50	1	141120000:1
+fpslocker	f74b633e480e4e161f80a7c16a467f2a	step_ticks_u32	0xa5477e8/0x50	1	141120000:1
 
 # ---- Versions ----
 build	v3080192	1.0.6.1267	main=f74b633e480e4e161f80a7c16a467f2a	subsdk0=1e59dde5383b9cfb60f3e67e92add78b	sdk=a5813da32d12ef17099152ca79c9b24d

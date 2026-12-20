@@ -1,4 +1,4 @@
-// Long play under the dirty-page tracker (nvn_dirty.c), counting the memory maps its write protections leave in placed pool memory (docs/reference/memory.md "Write
+// Long play under the dirty-page tracker (nvn_dirty.c), counting the memory maps its write protections leave in placed pool memory (peanuts-docs/reference/memory.md "Write
 // tracking of small textures fills the process's memory maps"). On the phone a placed pool is the GPU kernel driver's mapping (kgsl), whose pieces never merge again
 // once mprotect has split them; the Mac merges, so the test models the driver: every boundary an mprotect call of the tracker cuts inside the range stays cut, and the
 // range's maps are the cuts plus one. A pool's compaction (vka_mem.c compact: the CPU map made again at the same address) clears the cuts.

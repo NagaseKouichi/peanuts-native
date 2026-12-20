@@ -19,7 +19,7 @@ import java.util.Set;
  * <li>the icon inside the .nup, in its base package's meta block (SPEC §5, type 3): the importer writes it since #158 (dm/peanuts/import/nximport.c pkg_meta), the
  *     nup packer and scripts/nup_meta.py do too. Read by upstream's own reader, Nup.peek(f).gameMeta(), through reflection as {@link Upstream} reads Nup.</li>
  * </ul>
- * The app never writes into a .nup (android/NUP.md: scripts/nup_meta.py does, when the user runs it). No Android classes: NupIconJvmTest runs it.
+ * The app never writes into a .nup (peanuts-docs/development/android/NUP.md: scripts/nup_meta.py does, when the user runs it). No Android classes: NupIconJvmTest runs it.
  */
 final class NupIcon {
     private NupIcon() {}

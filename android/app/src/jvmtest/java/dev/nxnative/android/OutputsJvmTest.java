@@ -125,6 +125,14 @@ public final class OutputsJvmTest {
         File old = new File(root, "old-split");
         tool(old);
         check(!Outputs.complete(old), "a folder without the marker is not complete");
+        write(new File(old, "complete"), "complete\n");
+        check(!Outputs.complete(old), "a pre-fix NUP or folder split is not reusable");
+        check(Outputs.complete(old, true), "a direct NSP/XCI split can keep its old marker");
+        Outputs.begin(old);
+        check(!Outputs.complete(old, true), "begin invalidates a legacy marker too");
+        tool(old);
+        Outputs.finish(old);
+        check(Outputs.complete(old) && Outputs.complete(old, true), "a completed rescan is reusable");
 
         // Job.deleteTree on a folder that holds outputs takes the marker before the rest
         Outputs.begin(split);

@@ -29,7 +29,7 @@ public final class GameAreasJvmTest {
             yes(!ar.line.contains("·") && !ar.line.contains("—") && !ar.line.contains("–"), ar.key + "'s line has no separator glyph or dash");
             eq(ar, GameAreas.area(ar.key));
         }
-        eq("[Graphics, Mods & Cheats, Saves, Game options, Controls, amiibo, Companion, Build, Files, Help, Advanced]", labels);   // PEANUTS: the Build area
+        eq("[Graphics, Mods & Cheats, Saves, Game options, Controls, amiibo, Companion, Build, Files, Help, Peanuts Online, Advanced]", labels);   // PEANUTS: the Build area
         eq(null, GameAreas.area("nope"));
 
         // L1 / R1: round, among the areas the page has
@@ -47,10 +47,11 @@ public final class GameAreasJvmTest {
         eq("graphics/Picture/docked", GameAreas.place("Console mode", null, "📺"));
         eq("graphics/Picture/display", GameAreas.place("Display", "Picture", "📺"));
         eq("graphics/Speed/lock", GameAreas.place("Hold 60 fps", "Speed", "🎯"));
+        eq("graphics/Speed/frame-gen", GameAreas.place("Frame generation", "Speed", "✨"));   // on / off for this game (#893)
         eq("controls/Controls/aim", GameAreas.place("Motion sensitivity", "Controls", "🎯"));
+        eq("controls/Controls/touch-controls", GameAreas.place("On-screen controller", "Controls", "🎮"));
         eq("options/Game options/cartridge", GameAreas.place("Switch 2 Edition", null, "🎮"));
         eq("options/Game options/language", GameAreas.place("Game language", "Game options", "🌐"));
-        eq("options/Game options/sun", GameAreas.place("Time of day", "Game options", "🕒"));
         eq("saves/Saves/save-up", GameAreas.place("Back up saves", null, "💾"));
         eq("saves/Saves/users", GameAreas.place("Copy to another user", null, ""));
         eq("build/Prepare/prism", GameAreas.place("Prepare again", "Pack", "🔁"));   // PEANUTS: upstream's Prepare rows in the Build area

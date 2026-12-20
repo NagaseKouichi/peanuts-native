@@ -1,3 +1,5 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	4f296daecc250e378178857e427c733f13c3a007a39a4d74d52ff90c47e5510f
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-27	0.1.9	529b1ef7fab50cfcac205c376f03325c86eb2c7a327cf023ab32feeac71d13d0
 new	Builds the base game 1.0.0 and update 1.0.2, as an experiment. Play it with a Turnip driver.	tapionallanaire	579

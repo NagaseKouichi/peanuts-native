@@ -505,8 +505,18 @@ int mk8_cups_menu_text(const char **pane, uint32_t *label) {
     return 1;
 }
 
-// The extra cups' pages are there, but never in local wireless play (DM_COOP, hle_coop.c): another console without the same mod has no track 123
-static int pages(void) { return g.ncups && !getenv("DM_COOP"); }
+// The extra cups' pages are there, but not in local wireless play with a console that may lack the mod: it has no track 123. Local wireless is on as hle_coop.c
+// node_make reads DM_COOP (unset, empty, "off" and "0" are off). Since 0.2.0 every plain start of this game has it on (Peanuts Local's ready start, DM_COOP=auto),
+// which hid the extra cups in every start (GitHub issue #2546). Such a start carries its mods value (DM_COOP_MODS, read as hle_coop.c c_mods reads it), and the
+// co-op module lets in only a console with the same value, which covers the cups table and every track file: with a value that is not zero the pages stay. Zero
+// is also the value of a console with no mods at all, which may then join (a DM_COOP line typed by hand, without the launcher's value): they go as before
+static int pages(void) {
+    if (!g.ncups) return 0;
+    const char *c = getenv("DM_COOP");
+    if (!c || !*c || !strcmp(c, "off") || !strcmp(c, "0")) return 1;
+    const char *m = getenv("DM_COOP_MODS");
+    return m && strlen(m) == 16 && strspn(m, "0123456789abcdefABCDEF") == 16 && strtoull(m, NULL, 16) != 0;
+}
 // The page after (d 1) or before (d -1) page p, around: without the pass there is none of its cups
 static int page_step(int p, int d) {
     int n = 2 + (g.ncups + 11) / 12;

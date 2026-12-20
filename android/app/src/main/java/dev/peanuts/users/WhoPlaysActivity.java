@@ -28,14 +28,15 @@ import dev.peanuts.ui.PUi;
 /**
  * "Who's playing?" (Settings › Users), with two or more users: big profile cards over the app's drifting peanuts on the top screen, under its peanut badge.
  * <ul>
- * <li>When the app opens (its icon, a cold start: {@link #appOpened}): the user playing now picked already; the bottom screen shows them, Continue as X and
- * "Always X", which stops this question and the one before a game from a shortcut or a frontend (the setting's Don't ask). The pick is the user games start
+ * <li>When the app opens (its icon, a cold start: {@link #appOpened}): the user playing now picked already; a card plays, "Always X" under the cards stops
+ * this question and the one before a game from a shortcut or a frontend (the setting's Don't ask). The pick is the user games start
  * with (UsersPort.setDefault), so every game started in the app plays as them; the picture at Home's top right (ProfileButton) switches later. Back keeps the
  * user playing now.</li>
  * <li>Before a game that starts without the app, from a home screen shortcut or a frontend ({@link #ask}): the user who played this game last picked
- * already; the bottom screen shows the game, Play as X and "Always X for this game". The pick goes to that game only (WhoPlays.EXTRA, GameActivity: DM_USER).
+ * already; a card plays, "Always X for this game" is under the cards. The pick goes to that game only (WhoPlays.EXTRA, GameActivity: DM_USER).
  * Back starts nothing. It runs in a task of its own (the manifest's empty taskAffinity), so Home never shows in between.</li>
  * </ul>
+ * A second screen shows the picked user (or the game) with Continue as X (or Play as X), for touch.
  */
 public final class WhoPlaysActivity extends Activity {
     static final String EXTRA_GAME = "dev.peanuts.game";
@@ -92,6 +93,7 @@ public final class WhoPlaysActivity extends Activity {
     private final java.util.Map<String, View> cards = new java.util.HashMap<>();
     private Bottom bottom;
     private dev.nxnative.android.BananaBackgroundView bananas;
+    private LinearLayout alwaysHolder;   // "Always X" under the cards, made anew for the picked user
 
     @SuppressWarnings("deprecation")   // the untyped overload, the only one before API 33
     private Intent untypedGame() { return getIntent().getParcelableExtra(EXTRA_GAME); }
@@ -118,7 +120,7 @@ public final class WhoPlaysActivity extends Activity {
         setContentView(root);
         bottom = new Bottom(this, inline);
         frame.addView(top(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        bottom.set(this::panel);
+        bottom.set(Bottom.onSecondScreen(this) ? this::panel : null);   // one screen: the cards play on a tap, Always is under them
         dev.nxnative.android.PadFocus.watch(getWindow());   // a controller's focus frame, as on Home and in Settings
     }
 
@@ -144,32 +146,33 @@ public final class WhoPlaysActivity extends Activity {
                 : (name != null ? name : "This game") + " keeps a save for each user.", 14, R.color.bn_text_2, 400);
         sub.setGravity(Gravity.CENTER);
         PUi.add(col, sub, 4, PUi.wrap());
-        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
-        hs.setHorizontalScrollBarEnabled(false);
-        hs.setClipToPadding(false);
-        hs.setClipChildren(false);   // the picked card is drawn a little larger than its place
+        TileGrid grid = new TileGrid(this, 140, 18, 8).centred();   // every user on the screen, in rows the width holds (two on a phone held upright): no card cut at the edge
+        grid.setClipChildren(false);   // the picked card is drawn a little larger than its place
+        grid.setClipToPadding(false);
         col.setClipChildren(false);
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setClipChildren(false);
-        row.setClipToPadding(false);
-        row.setPadding(PUi.dp(this, 12), PUi.dp(this, 12), PUi.dp(this, 12), PUi.dp(this, 12));
-        hs.addView(row);
+        grid.setPadding(PUi.dp(this, 12), PUi.dp(this, 12), PUi.dp(this, 12), PUi.dp(this, 12));
         View focus = null;
         for (int i = 0; i < users.size(); i++) {
             UsersPort.User u = users.get(i);
             View c = card(u, i);
-            LinearLayout.LayoutParams lp = PUi.wrap();
-            if (i > 0) lp.leftMargin = PUi.dp(this, 18);
-            row.addView(c, lp);
+            grid.addView(c);
             if (u.uid.equals(picked)) focus = c;
         }
-        LinearLayout.LayoutParams lp = PUi.wrap();
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = PUi.dp(this, 20);
-        col.addView(hs, lp);
+        col.addView(grid, lp);
+        alwaysHolder = new LinearLayout(this);
+        alwaysHolder.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(getResources().getConfiguration().screenWidthDp >= 600 ? PUi.dp(this, 480) : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        alp.topMargin = PUi.dp(this, 14);
+        col.addView(alwaysHolder, alp);
+        always();
         if (focus != null) { View f = focus; f.post(f::requestFocus); }
         Feel.page(col, 0);
-        return col;
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);   // two rows of users and more are taller than the Thor's top screen
+        scroll.setFillViewport(true);
+        scroll.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
     }
 
     private static GradientDrawable cardBg(Context c, boolean on) {
@@ -186,7 +189,7 @@ public final class WhoPlaysActivity extends Activity {
         c.setFocusable(true);
         c.setClickable(true);
         c.setContentDescription(u.name);
-        c.addView(UserFace.box(this, u.name, UserPictures.of(getFilesDir(), u.uid, index), 150, 14, false));
+        c.addView(UserFace.box(this, u.name, UserPictures.of(getFilesDir(), u.uid, index), 120, 14, true));   // the tile's width, as the Users page's cards
         TextView n = PUi.text(this, u.name, 18, R.color.bn_text, 700);
         n.setPadding(0, PUi.dp(this, 6), 0, 0);
         c.addView(n, PUi.wrap());
@@ -208,7 +211,22 @@ public final class WhoPlaysActivity extends Activity {
             v.animate().scaleX(on ? 1.035f : 1f).scaleY(on ? 1.035f : 1f).setDuration(180).start();
         }
         always = false;
+        always();
         bottom.refresh();
+    }
+
+    /** "Always X" for the picked user, under the cards: the D-pad reaches it on every screen. When the app opens it is the setting's Don't ask, before a game that game's own */
+    private void always() {
+        alwaysHolder.removeAllViews();
+        UsersPort.User u = user(picked);
+        LinearLayout box = PUi.listCard(this);
+        PUi.Setting s = new PUi.Setting(this, "", game == null ? "Always " + u.name : "Always " + u.name + " for this game", null)
+                .value(game == null ? "Skips this question and the one before games from shortcuts or frontends" : "Skips this question for this game")
+                .toggle(this, always, (b, on) -> { Feel.toggled(b, on); always = on; });
+        s.view.setOnClickListener(v -> s.toggle.toggle());
+        box.addView(s.view);
+        UserFace.rowIcon(this, s.view, "user");
+        alwaysHolder.addView(box);
     }
 
     private UsersPort.User find(String uid) { for (UsersPort.User u : users) if (u.uid.equals(uid)) return u; return null; }
@@ -217,7 +235,7 @@ public final class WhoPlaysActivity extends Activity {
     /** Whether this user has a save of the game: a file in their folder of its save (UserSaves.has: the game's save folder, a picked one as well) */
     private boolean hasSave(String uid) { return tid != null && dev.nxnative.android.UserSaves.has(this, tid, uid); }
 
-    // ---- The bottom screen: the game, Play as, Always ----
+    // ---- The second screen: the game or the picked user, Play as or Continue as, for touch ----
 
     private View panel(Context c) {
         if (game == null) return appPanel(c);
@@ -248,12 +266,6 @@ public final class WhoPlaysActivity extends Activity {
         col.addView(card, PUi.fill());
         PUi.Action play = PUi.action(c, R.drawable.ic_play, "Play as " + u.name, PUi.Kind.PRIMARY, Feel.launch(v -> play()));
         PUi.add(col, play, 12);
-        LinearLayout box = PUi.add(col, PUi.listCard(c), 12);
-        PUi.Setting s = new PUi.Setting(c, "", "Always " + u.name + " for this game", null).value("Skips this question for this game")
-                .toggle(c, always, (b, on) -> { Feel.toggled(b, on); always = on; });
-        s.view.setOnClickListener(v -> s.toggle.toggle());
-        box.addView(s.view);
-        UserFace.rowIcon(c, s.view, "user");
         return col;
     }
 
@@ -283,12 +295,6 @@ public final class WhoPlaysActivity extends Activity {
         card.addView(text, PUi.weight());
         col.addView(card, PUi.fill());
         PUi.add(col, PUi.button(c, "Continue as " + u.name, PUi.Kind.PRIMARY, Feel.launch(v -> play())), 12);
-        LinearLayout box = PUi.add(col, PUi.listCard(c), 12);
-        PUi.Setting s = new PUi.Setting(c, "", "Always " + u.name, null).value("Skips this question and the one before games from shortcuts or frontends")
-                .toggle(c, always, (b, on) -> { Feel.toggled(b, on); always = on; });
-        s.view.setOnClickListener(v -> s.toggle.toggle());
-        box.addView(s.view);
-        UserFace.rowIcon(c, s.view, "user");
         return col;
     }
 

@@ -1,4 +1,4 @@
-"""dev.peanuts.mods.ModShaders (the shaders a files mod brings, android/SHADERS.md "Shaders a mod brings"): which mods of a start still need their shaders
+"""dev.peanuts.mods.ModShaders (the shaders a files mod brings, peanuts-docs/development/android/SHADERS.md "Shaders a mod brings"): which mods of a start still need their shaders
 translated (enabled, with files, neither a library nor the answer "none" for this shader version), the DM_VK_SHLIB_MODS line of a start (first mod first), and the
 wait's text from the packer's log. Plain Java on the JVM (android/app/src/jvmtest/java/dev/peanuts/mods/ModShadersJvmTest.java); skipped without a JDK. The
 wiring checks say that the start, the install and the packer use it as the host and the tool expect."""

@@ -1,0 +1,11 @@
+# Fresh save: the presses at frames 300 and 450 take the opening prompts, and the "Please select a game mode." screen (Village in the Shade / in the Sunshine) is up by about 45 s
+# with the player sprite under its street lamp. Screenshots only while it is up: by 58 s the screen is black, and later the game is on a map with no further presses
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
+save	new
+keys	f300:A,f450:A
+secs	60
+quick	60
+reach	2400@50
+window	40	10
+shots	45,50
+hang	20

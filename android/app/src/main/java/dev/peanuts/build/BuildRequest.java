@@ -24,6 +24,7 @@ public final class BuildRequest {
     public File replaceNup;
     /** Import again's second choice, when the new file does not fit beside the old one: the old .nup is deleted before the import (the player was told the risk) */
     public boolean deleteOldFirst;
+    public boolean plainNsp;   // Plaintext NSP used directly as the dump.
 
     public BuildRequest() {}
 
@@ -67,9 +68,30 @@ public final class BuildRequest {
         return n.length() > 80 ? n.substring(0, 80).trim() : n;
     }
 
+    /**
+     * The update and DLC files this build leaves out (GitHub issue #2494): a dump folder as the base skips the import, and only the import takes in separate
+     * files; the pack reads a dump folder's DLC from inside it (dlc/ or addons/, scripts/pack_dump.py). Empty for an NSP/XCI, a .nup or a direct NSP/XCI folder
+     */
+    public List<File> leftOut() {
+        List<File> out = new ArrayList<>();
+        // a direct folder is NspDirect.isDirect, written out: NspDirect needs the importer's classes, and the JVM tests compile this class without them
+        if (base == null || !base.isDirectory() || new File(base, "nsp-direct.tsv").isFile()) return out;
+        for (File f : inputs()) if (!f.equals(base)) out.add(f);
+        return out;
+    }
+
+    /** The ready message's sentence for {@link #leftOut}, "" when nothing is left out */
+    public String leftOutNote() {
+        List<File> l = leftOut();
+        if (l.isEmpty()) return "";
+        boolean upd = update != null && l.contains(update), dlc = l.size() > (upd ? 1 : 0);
+        return " " + (upd && dlc ? "Its update and DLC files" : upd ? "Its update file" : "Its DLC files") + " beside it were not taken in: a game built from a dump"
+                + " folder has only what the folder holds. To play with them, build the game from its NSP or XCI together with them.";
+    }
+
     /** Whether base needs the importer (an NSP/XCI); a .nup or a dump folder passes through */
     public boolean needsImport() {
-        if (base == null || base.isDirectory()) return false;
+        if (base == null || plainNsp || base.isDirectory()) return false;
         String l = base.getName().toLowerCase(java.util.Locale.ROOT);
         return l.endsWith(".nsp") || l.endsWith(".xci") || l.endsWith(".nsz") || l.endsWith(".xcz");
     }

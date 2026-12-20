@@ -1,6 +1,7 @@
 """Saved frame-limit values and opt-in high-rate choices, using the production Java policy (FrameRateCaps.java with Profile.java). PEANUTS: also the rules of the
 fps cap audit fixes (2026-11-24): saved caps moved between the two lists (migrate), caps above the display (B5), the fps_target list's 40 and 45 and the host's answer,
-the profile's fps_target as the default (B3), opt-in present pacing up to 60 (B1). Per release game: test_android_frame_rate_games.py."""
+the profile's fps_target as the default (B3), opt-in present pacing up to 60 (B1). And before a first run (GitHub issue #2238): the rates the host will hold by the
+profile's fps_lock rows and the pack's main.fixups.tsv (startRates), unknown without them. Per release game: test_android_frame_rate_games.py."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,9 +18,14 @@ public class FrameRateCapsTest {
     static void check(boolean ok) { if (!ok) throw new AssertionError(); }
     static void same(int[] a, int... b) { if (!Arrays.equals(a, b)) throw new AssertionError(Arrays.toString(a) + " != " + Arrays.toString(b)); }
     static Profile profile(String fps) {   // the frame rate columns of a NX_PROFILES line: "13=1,15=60,..."
-        String[] c = new String[43]; Arrays.fill(c, ""); c[0] = "0100000000001000"; c[2] = "0";
+        String[] c = new String[56]; Arrays.fill(c, ""); c[0] = "0100000000001000"; c[2] = "0";
         for (String kv : fps.split(";")) if (!kv.isEmpty()) c[Integer.parseInt(kv.substring(0, kv.indexOf('=')))] = kv.substring(kv.indexOf('=') + 1);
         return Profile.parse(String.join("\\t", c)).get(0);
+    }
+    static java.util.Map<String, String> fixups(String... kv) {   // a main.fixups.tsv header as MncfMain.header gives it: names upper case
+        java.util.Map<String, String> m = new java.util.HashMap<>();
+        for (int i = 0; i + 1 < kv.length; i += 2) m.put(kv[i], kv[i + 1]);
+        return m;
     }
     public static void main(String[] args) {
         check(Arrays.equals(FrameRateCaps.rates(60), new int[] {-2, 0, 45, 40, 30, 20}));
@@ -69,20 +75,42 @@ public class FrameRateCapsTest {
         // "Above 60 fps is experimental" only where something above 60 is offered
         check(FrameRateCaps.above60(FrameRateCaps.paceOffered(limit, 120)) && !FrameRateCaps.above60(FrameRateCaps.paceOffered(limit, 60)) && !FrameRateCaps.above60(FrameRateCaps.paceCaps(trails1)));
 
-        // The fps_target list: Game owned, 60, 30, 20, 15 before a run; 40 and 45 with the engine rows' rates (fps_rates); the host's answer when it has one; fps_modes restricts
-        same(FrameRateCaps.targetCaps(plain, -1), 0, 60, 30, 20, 15);
+        // The fps_target list: the rates the host holds (its answer, else startRates before a first run); -1, not known before a run: Game owned alone (#2238); fps_modes restricts
+        same(FrameRateCaps.targetCaps(plain, -1), 0);
         Profile sword = profile("41=60;42=40,45"), sparking = profile("41=60;35=60");
-        same(FrameRateCaps.targetCaps(sword, -1), 0, 60, 45, 40, 30, 20, 15);
-        same(FrameRateCaps.targetCaps(sparking, -1), 0, 60);
+        same(FrameRateCaps.targetCaps(sword, -1), 0);
+        same(FrameRateCaps.targetCaps(sparking, -1), 0);
+        same(FrameRateCaps.targetCaps(sparking, 63), 0, 60);
         same(FrameRateCaps.targetCaps(plain, 0), 0);   // the game picks its own rate
         same(FrameRateCaps.targetCaps(plain, 63), 0, 60, 45, 40, 30, 20, 15);   // an Unreal game whose t.MaxFPS was found: all six
         same(FrameRateCaps.targetCaps(sword, 1 | 2 | 4 | 32), 0, 60, 30, 20, 15);   // a vsync row: divisors of 60 only
-        same(FrameRateCaps.targetCaps(null, -1), 0, 60, 30, 20, 15);
+        same(FrameRateCaps.targetCaps(null, -1), 0);
         check(FrameRateCaps.rateBit(15) == 0 && FrameRateCaps.rateBit(45) == 4 && FrameRateCaps.rateBit(60) == 5 && FrameRateCaps.rateBit(90) == -1);
         // a stored cap the list does not offer: the nearest offered at or below, else the lowest; Default, Game owned and a Game owned only list leave it
         int[] base = {0, 60, 30, 20, 15};
         check(FrameRateCaps.targetCap(45, base) == 30 && FrameRateCaps.targetCap(120, base) == 60 && FrameRateCaps.targetCap(-1, base) == -1 && FrameRateCaps.targetCap(0, base) == 0);
-        check(FrameRateCaps.targetCap(45, FrameRateCaps.targetCaps(sword, -1)) == 45 && FrameRateCaps.targetCap(30, new int[] {0, 60}) == 60 && FrameRateCaps.targetCap(30, new int[] {0}) == 30);
+        check(FrameRateCaps.targetCap(45, FrameRateCaps.targetCaps(sword, FrameRateCaps.startRates(sword, null))) == 45 && FrameRateCaps.targetCap(30, new int[] {0, 60}) == 60 && FrameRateCaps.targetCap(30, new int[] {0}) == 30);
+        check(FrameRateCaps.targetCap(30, FrameRateCaps.targetCaps(plain, -1)) == 30);   // a cap saved before a first run is kept, the host applies what it can
+
+        // startRates, before a first run: what the host will read at the start (hle_fpslock.c lock_find). No pack: the profile alone, every main with a rate row (fps_rates)
+        check(FrameRateCaps.startRates(sword, null) == 63 && FrameRateCaps.startRates(plain, null) == -1 && FrameRateCaps.startRates(null, null) == -1);
+        String b1 = "0123456789abcdef0123456789abcdef", b2 = "fedcba9876543210fedcba9876543210";
+        Profile ticks = profile("54=" + b1 + ",ticks_u32,@0x1f0,1,19200000,frame ticks"), fps = profile("54=" + b1 + ",fps_f32,0x50/0x8,2,0,frame rate");
+        Profile both = profile("54=" + b1 + ",vsyncs_i32,@0x20,1,0,interval"), mode = profile("54=" + b2 + ",mode_u32,@0x30,1,0,mode");
+        both.fpsLocks += ";" + b1 + ",fps_f64,@0x28,1,0,simulation rate";   // two rows (profile() splits its columns at ';')
+        check(FrameRateCaps.startRates(ticks, fixups("BUILD_ID", b1)) == (1 | 2 | 4 | 32));   // a vsync kind: 60, 30, 20 and 15
+        same(FrameRateCaps.targetCaps(ticks, FrameRateCaps.startRates(ticks, fixups("BUILD_ID", b1))), 0, 60, 30, 20, 15);
+        check(FrameRateCaps.startRates(ticks, fixups("BUILD_ID", b2)) == -1);   // rows of another build: the host reads none
+        check(FrameRateCaps.startRates(ticks, fixups("BUILD_ID", b1.toUpperCase())) == 39);
+        check(FrameRateCaps.startRates(fps, fixups("BUILD_ID", b1)) == 63 && FrameRateCaps.startRates(both, fixups("BUILD_ID", b1)) == 63);   // a rate kind: all six
+        check(FrameRateCaps.startRates(mode, fixups("BUILD_ID", b2)) == 63);   // a mode switch: any rate, as the host's rate_ok takes it
+        check(FrameRateCaps.startRates(plain, fixups("BUILD_ID", b1, "FPS_TARGET_PTR", "0x1234")) == 63);   // a target frame rate the rewriter found: any rate
+        check(FrameRateCaps.startRates(plain, fixups("BUILD_ID", b1, "UE_CVAR:T.MAXFPS", "0x10")) == 39);   // Unreal: 60, 30, 20, 15 (40 and 45 after a run)
+        check(FrameRateCaps.startRates(plain, fixups("UE_CVAR:RHI.SYNCINTERVAL", "0x10")) == 39 && FrameRateCaps.startRates(plain, fixups("UE_CVAR:NVN.SYNCINTERVAL", "0x10")) == 39);
+        check(FrameRateCaps.startRates(plain, fixups("BUILD_ID", b1, "UE_CVAR:R.STREAMING.POOLSIZE", "0x10")) == -1);   // the texture pool is no frame limit
+        check(FrameRateCaps.startRates(plain, fixups("BUILD_ID", b1)) == -1 && FrameRateCaps.startRates(null, fixups()) == -1);   // nothing found: unknown until the first run
+        Profile only60 = profile("35=60;54=" + b1 + ",fps_f32,@0x8,1,0,rate");
+        same(FrameRateCaps.targetCaps(only60, FrameRateCaps.startRates(only60, fixups("BUILD_ID", b1))), 0, 60);   // fps_modes still restricts
 
         // B3: with no own or recommended cap, the profile's fps_target wins over the main screen's default 60; a main screen cap the player set wins over it
         check(FrameRateCaps.targetDefault(profile("41=30"), null) == -1);

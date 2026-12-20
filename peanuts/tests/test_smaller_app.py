@@ -1,4 +1,4 @@
-"""An update from an app that carried every game's tables to one that downloads build kits (peanuts/docs/BUILD-KITS.md, From a bundled app): the one question
+"""An update from an app that carried every game's tables to one that downloads build kits (peanuts-docs/development/BUILD-KITS.md, From a bundled app): the one question
 (dev.peanuts.ui.SmallerApp) and what a build in a bundled app removes. Which files a built game plays with is test_generic_profile_install.py."""
 import unittest
 from pathlib import Path

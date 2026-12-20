@@ -62,13 +62,13 @@ class Wiring(unittest.TestCase):
         rp = read(INGAME / 'ReportProvider.java')
         self.assertIn('throw new SecurityException("session reports are read-only")', rp)
         self.assertIn('!n.contains("/")', rp, 'only a file of the reports folder')
-        doc = read(REPO / 'peanuts/docs/SESSION-REPORT.md')
+        doc = read(REPO / 'peanuts-docs/development/SESSION-REPORT.md')
         for field in re.findall(r'\\"(\w+)\\":', read(INGAME / 'Session.java')):
             self.assertIn(f'`{field}`', doc, f'SESSION-REPORT.md names the JSON field {field}')
 
     def test_smoother_next_start_has_its_switch(self):
         self.assertIn('ShaderWatch.on(a, tid, on)', read(TAB))
-        self.assertNotIn('until that tab is open', read(REPO / 'docs/env_switches.tsv'))
+        self.assertNotIn('until that tab is open', read(REPO / 'peanuts-docs/reference/env_switches.tsv'))
 
     def test_texts(self):
         for f in (TAB, INGAME / 'Power.java', LAUNCHER / 'InGamePeanuts.java'):

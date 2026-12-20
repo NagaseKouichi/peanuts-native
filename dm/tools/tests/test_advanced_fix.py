@@ -1,6 +1,6 @@
 """dm/tools/advanced_fix.tsv, the fix finder's table (columns in its header and in dm/tools/advanced_fix.py): each rule is a log_rules.tsv id (or exit:<kind>, a verdict kind of
 LogDigest.java), each row a friendly or advanced Advanced row the player can set and that accepts the value (advanced_switches.accepts, as AdvancedTable.Row.accepts), the
-sentence is short plain ASCII, and wiki/Troubleshooting.md carries the table advanced_fix.py writes, so every row's label is named there."""
+sentence is short plain ASCII, and peanuts-docs/players/troubleshooting/start-and-crashes.md carries the table advanced_fix.py writes, so every row's label is named there."""
 import sys
 import unittest
 from pathlib import Path
@@ -48,7 +48,7 @@ class AdvancedFix(unittest.TestCase):
         self.assertTrue(advanced_switches.accepts(a['DM_VK_TEX_STATS'], 'a=b'))
 
     def test_wiki_names_every_row_and_is_current(self):
-        wiki = (REPO / 'wiki/Troubleshooting.md').read_text(encoding='utf-8')
+        wiki = (REPO / 'peanuts-docs/players/troubleshooting/start-and-crashes.md').read_text(encoding='utf-8')
         for r in self.rows: self.assertIn(self.adv[r['advanced_id']]['label'], wiki)
         self.assertEqual(wiki, advanced_fix.wiki_text(advanced_fix.table(self.rows, self.adv, self.rules)), 'run dm/tools/advanced_fix.py --write')
 

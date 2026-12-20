@@ -27,6 +27,8 @@ void dm_pad_set_player(int player, uint64_t buttons, int32_t lx, int32_t ly, int
 void dm_pad_players(uint32_t mask);   // bit p: player p + 1 has a controller; player 1 always counts as connected (the keyboard, the touch gamepad, DM_KEYS)
 // PEANUTS begin: the companion runtime's side of the pad (hle_hid.c, dm/peanuts): player 1's state before the gate, and the gate fill applies to what the game reads
 void dm_pad_raw(uint32_t *npad, uint64_t *buttons, int32_t axes[4]);
+// The companion's virtual pad for player 1: a source of its own, ORed with keyboard / touch (dm_input_set), so neither writes over the other
+void dm_companion_pad_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry);
 extern void (*_Atomic dm_pad_gate)(int slot, uint64_t *buttons, int32_t axes[4]);
 // PEANUTS end
 uint32_t dm_pad_usable(void);   // bit p: the game reads player p + 1 (its npad is supported; every player in a one-player game), for pad_slot_fill

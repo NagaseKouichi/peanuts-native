@@ -1,4 +1,4 @@
-"""dm/tools/pr_risk.py: the lines of a contributor's diff a reviewer must read and say in the report (docs/agents/07-pr-review.md)"""
+"""dm/tools/pr_risk.py: the lines of a contributor's diff a reviewer must read and say in the report (peanuts-docs/agents/07-pr-review.md)"""
 import os  # PEANUTS: GIT_ENV
 import pathlib
 import subprocess

@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.1.1	2026-12-07	0.1.11
+version	1.1.1	2026-12-07	0.2.0	ba8755bbd10f7cf9f423eee1b326ccb69516ebc1433134e0545376cdef25694f
 changed	Particle effects that pick their textures while the game runs now load through the app's own check for every game, so this kit no longer turns them on. Effects look the same.	igawa6	2057
 version	1.1.0	2026-11-21	0.1.6	6bb4ee1410c3fbc0ead3c1148d0698b4f9412c02f7039d8e979f0d504e5cca58
 new	Display Fill: the picture takes the shape of your screen. Not tested on this game.	igawa6

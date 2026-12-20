@@ -3,14 +3,9 @@
 //       iOS defaults to real audio output (the product must have sound), tests that want silence set DM_AUDIO=0 explicitly; Mac defaults to the silent sink (replay / gate checks are silent), DM_AUDIO=1 for real audio output.
 // The contents of AudioOut / AudioOutBuffer / AudioOutParameter are read and written only through the interfaces below; the host defines its own internal layout and only writes the front part of the structs (AudioOut: the SDK's own fields, au_info).
 #include "hle.h"
-#if PLAT_APPLE
-#include <AudioToolbox/AudioToolbox.h>
-typedef AudioUnit au_t; typedef OSStatus au_status_t;
-#else
 #include <aaudio/AAudio.h>
 #include "android/av_android.h"
 typedef struct aa_out *au_t; typedef int32_t au_status_t;   // an AAudio stream per output (below), in the AudioUnit's place
-#endif
 #include <stdatomic.h>
 #include <unistd.h>
 
@@ -162,101 +157,6 @@ static void pull_device(aout *a, uint8_t *dst, uint64_t bytes) { pull_device_x(a
 
 static _Atomic uint64_t g_render_calls;   // Cumulative sound card callbacks (lifecycle verification: must keep growing after resume)
 uint64_t dm_audio_render_calls(void) { return atomic_load_explicit(&g_render_calls, memory_order_relaxed); }
-#if PLAT_APPLE
-static OSStatus au_render(void *ctx, AudioUnitRenderActionFlags *f, const AudioTimeStamp *ts, UInt32 bus, UInt32 frames, AudioBufferList *bl) {
-    (void)f; (void)ts; (void)bus; (void)frames;
-    aout *a = ctx;
-    atomic_fetch_add_explicit(&g_render_calls, 1, memory_order_relaxed); atomic_fetch_add_explicit(&a->cb_n, 1, memory_order_relaxed);
-    {
-        // At each 2000-callback checkpoint publish a snapshot for the watchdog: LOG takes a stdio lock and must never run here or in the release-event notifier.
-        // A busy logger leaves its mailbox full; keep accumulating then, rather than waiting, overwriting its snapshot or losing counts.
-        uint32_t qd = atomic_load(&a->q_tail) - atomic_load(&a->q_head);
-        if (!a->st_calls || frames < a->st_fmin) a->st_fmin = frames; if (frames > a->st_fmax) a->st_fmax = frames; a->st_qsum += qd;
-        a->st_count++;
-        if (++a->st_calls % 2000 == 0 && !atomic_load_explicit(&a->st_pending, memory_order_acquire)) {
-            uint64_t un = atomic_load(&a->under_n), ubb = atomic_load(&a->under_b);
-            a->st_report = (audio_stats){a->st_calls, a->st_count, a->st_qsum, un - a->st_u0, ubb - a->st_ub0, a->st_fmin, a->st_fmax};
-            atomic_store_explicit(&a->st_pending, 1, memory_order_release);
-            a->st_fmin = ~0u; a->st_fmax = 0; a->st_qsum = a->st_count = 0; a->st_u0 = un; a->st_ub0 = ubb;
-        } }
-    pull_device(a, bl->mBuffers[0].mData, bl->mBuffers[0].mDataByteSize);
-    { static int mute = -1; if (mute < 0) { const char *e = getenv("DM_AUDIO_MUTE"); mute = e && atoi(e); }   // diagnostic: the whole real-output path (AudioUnit callback pacing, background take-over) but with the output silenced (lifecycle tests on the Mac without noise)
-      if (mute) memset(bl->mBuffers[0].mData, 0, bl->mBuffers[0].mDataByteSize); }
-    return noErr;
-}
-#if !TARGET_OS_IPHONE
-// Mac DefaultOutput's default 512 device frames can exceed the PCM a game has queued, producing zero-filled gaps.
-// Request about 5 ms of device frames, as front_ios.m asks of the iOS audio session; reapply on device or output-rate changes within the supported range.
-// DM_DBG_AU_FRAMES=N asks N frames instead (1024 = the iOS default, which reproduces the crackling)
-static void au_buffer(AudioUnit au, const char *why) {
-    AudioDeviceID device = kAudioObjectUnknown; UInt32 sz = sizeof device;
-    if (AudioUnitGetProperty(au, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, &sz) || device == kAudioObjectUnknown) return;
-    AudioStreamBasicDescription df; sz = sizeof df;
-    OSStatus st = AudioUnitGetProperty(au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &df, &sz);
-    if (st || !(df.mSampleRate > 0)) { LOG("[RED] audio device buffer: cannot read the output sample rate (status %d)", (int)st); return; }
-    const char *e = getenv("DM_DBG_AU_FRAMES");
-    UInt32 fr = e ? (UInt32)atoi(e) : (UInt32)(df.mSampleRate / 200 + 0.5);
-    AudioValueRange range; sz = sizeof range;
-    if (!e && !AudioUnitGetProperty(au, kAudioDevicePropertyBufferFrameSizeRange, kAudioUnitScope_Global, 0, &range, &sz)) {
-        if (fr < range.mMinimum) fr = (UInt32)range.mMinimum;
-        if (fr > range.mMaximum) fr = (UInt32)range.mMaximum;
-    }
-    // Changing the buffer can itself notify the stream-format listener. Do not write an unchanged value again.
-    UInt32 actual = 0; sz = sizeof actual;
-    st = AudioUnitGetProperty(au, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0, &actual, &sz);
-    if (st || actual != fr) st = AudioUnitSetProperty(au, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0, &fr, sizeof fr);
-    if (!st) { sz = sizeof actual; st = AudioUnitGetProperty(au, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0, &actual, &sz); }
-    LOG("%saudio device buffer: %u frames at %.0f Hz%s (requested %u, status %d)", st ? "[RED] " : "", actual, df.mSampleRate, why ? why : "", fr, (int)st);
-}
-static void au_device_changed(void *ctx, AudioUnit au, AudioUnitPropertyID id, AudioUnitScope scope, AudioUnitElement el) {
-    (void)ctx;
-    if (el == 0 && ((id == kAudioOutputUnitProperty_CurrentDevice && scope == kAudioUnitScope_Global) ||
-                   (id == kAudioUnitProperty_StreamFormat && scope == kAudioUnitScope_Output)))
-        au_buffer(au, ", after output changed");
-}
-#endif
-static void au_dispose(au_t au) {
-#if !TARGET_OS_IPHONE
-    // Disposal clears CurrentDevice and notifies listeners. Remove them before the unit tears down its device.
-    AudioUnitRemovePropertyListenerWithUserData(au, kAudioOutputUnitProperty_CurrentDevice, au_device_changed, NULL);
-    AudioUnitRemovePropertyListenerWithUserData(au, kAudioUnitProperty_StreamFormat, au_device_changed, NULL);
-#endif
-    AudioUnitUninitialize(au); AudioComponentInstanceDispose(au);
-}
-static OSStatus au_create(aout *a) {
-    AudioComponentDescription d = {.componentType = kAudioUnitType_Output,
-#if TARGET_OS_IPHONE
-                                   .componentSubType = kAudioUnitSubType_RemoteIO,
-#else
-                                   .componentSubType = kAudioUnitSubType_DefaultOutput,
-#endif
-                                   .componentManufacturer = kAudioUnitManufacturer_Apple};
-    AudioComponent c = AudioComponentFindNext(NULL, &d);
-    a->au = NULL; if (!c || AudioComponentInstanceNew(c, &a->au)) { a->au = NULL; return -1; }
-    unsigned ch = (unsigned)device_channels(a);
-    AudioStreamBasicDescription f = {.mSampleRate = RATE, .mFormatID = kAudioFormatLinearPCM,
-                                     .mFormatFlags = kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
-                                     .mBytesPerPacket = 2u * ch, .mFramesPerPacket = 1, .mBytesPerFrame = 2u * ch,
-                                     .mChannelsPerFrame = ch, .mBitsPerChannel = 16};
-    AURenderCallbackStruct cb = {au_render, a};
-#if !TARGET_OS_IPHONE
-    const AudioUnitPropertyID props[] = {kAudioOutputUnitProperty_CurrentDevice, kAudioUnitProperty_StreamFormat};
-    for (unsigned i = 0; i < sizeof props / sizeof *props; i++) {
-        OSStatus st = AudioUnitAddPropertyListener(a->au, props[i], au_device_changed, NULL);
-        if (st) LOG("[RED] audio: cannot listen for output property %u (status %d)", (unsigned)props[i], (int)st);
-    }
-    au_buffer(a->au, NULL);
-#endif
-    OSStatus st = AudioUnitSetProperty(a->au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof f);
-    if (!st) st = AudioUnitSetProperty(a->au, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof cb);
-    if (!st) st = AudioUnitInitialize(a->au);
-    if (st) { au_dispose(a->au); a->au = NULL; }
-    return st;
-}
-static au_status_t au_start(au_t au) { return AudioOutputUnitStart(au); }
-static void au_stop(au_t au) { AudioOutputUnitStop(au); }
-static void au_teardown(au_t au) { AudioUnitUninitialize(au); AudioComponentInstanceDispose(au); }   // after a media services reset: the listeners went with the old session
-#else
 // AAudio: one low-latency stream per output, PCM16 at 48 kHz with the output's device channels (a six-channel output is downmixed by pull_device, as on Apple), whose data callback
 // pulls exactly the frames it is asked for, as au_render does. The buffer is two bursts, at least 5 ms (the Mac's request; DM_DBG_AU_FRAMES=N asks N frames). A device that will
 // not open at 48 kHz gets a stream at its own rate and the linear resampler of av_android.h. A stream that is disconnected (headphones out, a Bluetooth route change) stops calling
@@ -420,7 +320,6 @@ static void au_stop(au_t o) {
 }
 static void au_dispose(au_t o) { if (o) { aa_close(o); free(o); } }
 static void au_teardown(au_t o) { au_dispose(o); }
-#endif
 // OpenAudioOut runs on the game's thread, and creating the AudioUnit takes about 24 KB of stack (measured on the Mac: component lookup, instance, Initialize), more than some game threads have
 // left (Super Mario 3D World's save thread has 8 KB in all; Pokémon: Let's Go overflowed here at startup, PR #36). So it runs on a host thread, once per AudioOut (it predates the big-stack entry, which Start / Stop / Close use)
 static void *au_create_th(void *a) { return (void *)(intptr_t)au_create(a); }
@@ -452,11 +351,7 @@ static void backend_stop(aout *a) {
     if (a->backend == BK_AU) { au_stop(a->au); a->backend = BK_NONE; }
     else if (a->backend == BK_NULL) null_stop(a);
 }
-#if PLAT_APPLE
-static int real_audio(void) { const char *e = getenv("DM_AUDIO"); return e ? atoi(e) != 0 : TARGET_OS_IPHONE; }
-#else
 static int real_audio(void) { const char *e = getenv("DM_AUDIO"); return e ? atoi(e) != 0 : 1; }   // as iOS: the product has sound, DM_AUDIO=0 for the silent sink
-#endif
 // Start the AudioUnit of an output whose backend is BK_NONE (callers hold g_aos_lock). When the device refuses (the session is held by a call, or is being reset), the silent sink stands in and the watchdog retries
 static void au_go(aout *a, uint64_t now) {
     au_status_t st = a->au ? au_start(a->au) : -1;
@@ -478,11 +373,7 @@ static uint64_t wd_stall_ns(void) {
     if (!ns) {
         const char *e = getenv("DM_AUDIO_STALL_MS");
         int ms = e ? atoi(e) : 0;
-#if !PLAT_APPLE
         if (ms <= 0) ms = 3000;
-#else
-        if (ms <= 0) ms = WD_STALL_MS;
-#endif
         ns = (uint64_t)ms * 1000000ull;
     }
     return ns;
@@ -518,9 +409,7 @@ static void *au_watchdog(void *p) {
             aout *a = g_aos[i]; if (!a || !a->au) continue;
             uint64_t n = atomic_load_explicit(&a->cb_n, memory_order_relaxed);
             int lost = 0;
-#if PLAT_ANDROID
             if (a->au && atomic_load(&((struct aa_out *)a->au)->lost)) lost = 1;
-#endif
             if (a->backend != BK_AU || g_suspended) {
                 if (g_suspended) { a->wd_n = n; a->wd_t = t; }
             } else if (lost || (n == a->wd_n && t - a->wd_t > wd_stall_ns())) {

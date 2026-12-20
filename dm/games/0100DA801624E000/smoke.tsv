@@ -1,7 +1,8 @@
 # Fresh save past the Finji and Unity logos to the title, where New Game is selected (the first A; the second catches a late title and otherwise falls in the white fade),
 # then the opening fly-over, which needs no input, down to the fox standing on the beach from about 26 s (Odin 2, Qualcomm 512.676, 2026-12-06: frame 2354 at 40 s). The later presses land on the beach
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
 save	new
-keys	f600:A,f900:A,f1200:A,f1500:A
+keys	f300:A,f450:A,f600:A,f750:A
 secs	90
 quick	75
 reach	2400@60

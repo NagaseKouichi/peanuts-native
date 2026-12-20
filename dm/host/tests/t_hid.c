@@ -38,21 +38,19 @@ void dm_gfx_shot_at(long frame, const char *path) { (void)frame; (void)path; }
 void hle_bind_system_event(void *g, int autoclear) { (void)g; (void)autoclear; }
 void hle_signal_system_event(void *g) { g_signalled = g; g_signals++; }
 int hle_signal_bound_system_event(void *g) { g_signalled = g; g_signals++; return 1; }
-void dm_gfx_texlist(int target) { (void)target; }
-void dm_gfx_texraw(uint64_t serial, const char *path) { (void)serial; (void)path; }
 void dm_ctl_peek(uint64_t a, int n) { (void)a; (void)n; }
 void crash_dump_now(const char *why) { (void)why; }
 void dm_ctl_memdump(uint64_t a, uint64_t n, const char *path) { (void)a; (void)n; (void)path; }
 void dm_ctl_cvar_i32(uint64_t off, int32_t v) { (void)off; (void)v; }
 void dm_fps_target_set(int t, const char *src) { (void)t; (void)src; }
 void dm_ctl_cvar_f32(uint64_t off, float v) { (void)off; (void)v; }
-void dm_gfx_texdump_next(const char *path) { (void)path; }
-void dm_gfx_passdump_next(long n) { (void)n; }
 static int applet_depth, applet_opens, applet_closes_at_depth0;   // hle_oe.c: the applet stand-ins open and close their applet around the answer
 void dm_applet_enter(const char *name) { (void)name; applet_depth++; applet_opens++; }
 void dm_applet_leave(void) { applet_closes_at_depth0 += --applet_depth == 0; }
 
 static uint64_t buttons_of(uint32_t id, uint32_t style) { NpadState s; fill(&s, id, style); return s.attributes ? s.buttons & 0xffff : 0; }
+static uint64_t p2_seen;   // PEANUTS(upstream-candidate): DM_CTL p<n> lines
+static void p2_hold(void) { p2_seen = buttons_of(1, STYLE_FULLKEY); }   // what No2 reads while a DM_CTL p2 press is held
 static int32_t lx_of(uint32_t id) { NpadState s; fill(&s, id, STYLE_FULLKEY); return s.lx; }
 static void ids(const uint32_t *v, uint64_t n) { h_hid_SetIds(v, n); }
 
@@ -160,6 +158,17 @@ static void t_npads(void) {
     // Player 2 goes away: No2 disconnected, its input released
     dm_pad_players(0x1);
     CHECK(h_hid_GetStyle(&(uint32_t){1}) == 0 && atomic_load(&g_pad_btn[1]) == 0, "a disconnected player's npad and input are cleared");
+
+    // DM_CTL p2 lines: a scripted player 2 with no controller behind it (PEANUTS(upstream-candidate))
+    { char on[] = "on", a[] = "A~0.2", off[] = "off";
+      players_script(1, on);
+      CHECK(h_hid_GetStyle(&(uint32_t){1}) == STYLE_FULLKEY, "p2 on: player 2 connected");
+      dm_pad_players(0x1);
+      CHECK(h_hid_GetStyle(&(uint32_t){1}) == STYLE_FULLKEY, "the front end reporting its controllers again keeps the scripted player 2");
+      script_hold = p2_hold; players_script(1, a); script_hold = NULL;
+      CHECK(p2_seen == DM_BTN_A && atomic_load(&g_pad_btn[1]) == 0, "p2 A: No2 reads A while it is held, nothing after");
+      players_script(1, off);
+      CHECK(h_hid_GetStyle(&(uint32_t){1}) == 0, "p2 off: player 2 disconnected"); }
 
     // Handheld mode: player 1 on Handheld, player 2 on No2 (No1 stays empty)
     g_mode = 0; dm_pad_players(0x3); dm_pad_set_player(1, DM_BTN_L, 0, 0, 0, 0);
@@ -312,6 +321,48 @@ static void t_join(void) {
     pad_join_key(&j, &odin, DM_BTN_B, 1);
     CHECK(j.done == -1, "B from player 1 cancels");
 
+    // Player 1 just used stays (pad_join_keep): the handheld's own controls in someone's hands, a friend's controller joins after it
+    b[1] = 4; ctrl_arg_parse(&a, b);   // 2 to 4, take over
+    pad_join_start(&j, &a, two, 0xf); pad_join_keep(&j, &odin);
+    CHECK(j.keep == &odin, "kept: the taken-over player 1");
+    pad_join_key(&j, &xbox, DM_BTN_L, 1);
+    CHECK(pad_join_key(&j, &xbox, DM_BTN_R, 1) == 1 && j.player[0] == &odin && j.player[1] == &xbox && !j.player[2] && !j.provisional,
+          "a friend's first L + R: player 2 at once, player 1 stays");
+    pad_join_key(&j, &pro, DM_BTN_L, 1);
+    CHECK(pad_join_key(&j, &pro, DM_BTN_R, 1) == 2 && pad_join_key(&j, &xbox, DM_BTN_A, 1) == -1 && j.done == 1 && pad_join_count(&j) == 3, "the next is player 3; A ends it");
+    const void *three[DM_PLAYERS] = {&odin, &xbox, &pro};
+    pad_join_start(&j, &a, three, 0xf); pad_join_keep(&j, &odin);
+    pad_join_key(&j, &pro, DM_BTN_R, 1);
+    CHECK(pad_join_key(&j, &pro, DM_BTN_L, 1) == 1 && j.player[0] == &odin && j.player[1] == &pro && !j.player[2], "the other taken-over ones are cleared: they press L + R again");
+    pad_join_start(&j, &a, two, 0xf); pad_join_keep(&j, &odin);
+    pad_join_key(&j, &odin, DM_BTN_L, 1);
+    CHECK(pad_join_key(&j, &odin, DM_BTN_R, 1) == 0 && j.player[0] == &odin && !j.player[1] && !j.provisional, "the kept player 1's own L + R: player 1, once");
+    pad_join_key(&j, &odin, DM_BTN_L, 0); pad_join_key(&j, &odin, DM_BTN_L, 1);
+    CHECK(pad_join_key(&j, &odin, DM_BTN_R, 1) == -1 && pad_join_count(&j) == 1, "and again: nothing, no second place");
+    pad_join_start(&j, &a, two, 0xf); pad_join_keep(&j, &xbox);
+    CHECK(!j.keep, "only player 1 is kept");
+    pad_join_start(&j, &a, two, 0xf); pad_join_keep(&j, &odin); pad_join_gone(&j, &odin);
+    CHECK(!j.keep && j.player[0] == &xbox, "the kept one goes: nothing is kept, player 2 moves up");
+    pad_join_key(&j, &pro, DM_BTN_L, 1); pad_join_key(&j, &pro, DM_BTN_R, 1);
+    CHECK(j.player[0] == &pro && !j.player[1], "then the first L + R starts again as on the console");
+    b[1] = 1; ctrl_arg_parse(&a, b);   // one player
+    pad_join_start(&j, &a, two, 0xf); pad_join_keep(&j, &odin);
+    pad_join_key(&j, &xbox, DM_BTN_L, 1); pad_join_key(&j, &xbox, DM_BTN_R, 1);
+    CHECK(j.player[0] == &xbox && !j.keep, "one player: nothing kept, the one that presses L + R plays");
+
+    // The on-screen controls by the screen's button (pad_join_first): player 1 when it is open or over the taken-over players
+    static char touch;
+    b[1] = 4; ctrl_arg_parse(&a, b);
+    pad_join_start(&j, &a, NULL, 0xf);
+    CHECK(pad_join_first_free(&j, &touch) && pad_join_first(&j, &touch) == 0 && j.player[0] == &touch, "player 1 open: the on-screen controls take it");
+    CHECK(!pad_join_first_free(&j, &touch) && pad_join_first(&j, &touch) == -1, "not twice");
+    pad_join_key(&j, &xbox, DM_BTN_L, 1);
+    CHECK(pad_join_key(&j, &xbox, DM_BTN_R, 1) == 1 && j.player[0] == &touch, "a friend's controller joins as player 2");
+    pad_join_start(&j, &a, two, 0xf); pad_join_keep(&j, &odin);
+    CHECK(pad_join_first(&j, &touch) == 0 && j.player[0] == &touch && !j.player[1] && !j.provisional && !j.keep, "over the taken-over players: they are cleared");
+    pad_join_key(&j, &odin, DM_BTN_L, 1); pad_join_key(&j, &odin, DM_BTN_R, 1);
+    CHECK(j.player[1] == &odin && !pad_join_first_free(&j, &pro), "the controller joins after it; player 1 is taken for good");
+
     b[2] = 0; b[1] = 4; b[0] = 1; ctrl_arg_parse(&a, b);   // no take over: everyone joins again
     pad_join_start(&j, &a, held, 0xff);
     CHECK(pad_join_count(&j) == 0, "no take over: nobody starts joined");
@@ -463,6 +514,28 @@ static void t_script_hold(void) {
     CHECK(buttons_of(0, STYLE_FULLKEY) == (DM_BTN_A | DM_BTN_B | DM_BTN_X), "a scripted hold survives controller updates after the press latch is consumed");
     CHECK(lx_of(0) == -0x7000, "the scripted stick wins over controller drift");
     CHECK(atomic_load(&g_shake_on), "controller updates do not stop a scripted shake");
+}
+// A held on the on-screen controls (dm_input_set, one touch-down and no further touch event) stays held in every read for 10 s of reads (600 at 60 a second) while the companion's
+// virtual pad publishes its own whole state each second (a stick back to the centre, a button let go): its path is its own, ORed in, and never writes over the touch path
+// (the 0.2.1 report: MK8D with A held on the on-screen controls, the game let go of A after a few seconds while the controls still drew it held)
+static void t_touch_hold_companion(void) {
+    g_mode = 1; dm_pad_players(1);
+    dm_input_set(0, 0, 0, 0, 0); dm_pad_set(0, 0, 0, 0, 0); dm_companion_pad_set(0, 0, 0, 0, 0); buttons_of(0, STYLE_FULLKEY);
+    dm_input_set(DM_BTN_A, 0, 0, 0, 0);   // the touch-down on A; nothing more from the touch path
+    int held = 0;
+    for (int read = 0; read < 600; read++) {
+        if (read % 60 == 30) dm_companion_pad_set(0, read % 120 == 30 ? 0x2000 : 0, 0, 0, 0);   // the companion's stick, then back to the centre
+        if (read % 60 == 45) { dm_companion_pad_set(DM_BTN_X, 0, 0, 0, 0); dm_companion_pad_set(0, 0, 0, 0, 0); }   // a companion button pressed and let go
+        held += (buttons_of(0, STYLE_FULLKEY) & DM_BTN_A) != 0;
+    }
+    CHECK(held == 600, "A held on the on-screen controls stays held in every read for 10 s while the companion publishes its pad");
+    dm_companion_pad_set(DM_BTN_B, 0x3000, 0, 0, 0);
+    CHECK(buttons_of(0, STYLE_FULLKEY) == (DM_BTN_A | DM_BTN_B) && lx_of(0) == 0x3000, "the companion's button and stick are ORed with the on-screen controls'");
+    dm_companion_pad_set(0, 0, 0, 0, 0); dm_input_set(0, 0, 0, 0, 0); buttons_of(0, STYLE_FULLKEY);
+    CHECK(buttons_of(0, STYLE_FULLKEY) == 0, "both let go: nothing held");
+    dm_companion_pad_set(DM_BTN_Y, 0, 0, 0, 0); dm_companion_pad_set(0, 0, 0, 0, 0);
+    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_Y && buttons_of(0, STYLE_FULLKEY) == 0, "a short companion press is latched until the game reads, once");
+    g_mode = 0; dm_pad_players(3);
 }
 static void t_script(void) {
     g_mode = 1; dm_pad_players(1);
@@ -708,6 +781,7 @@ int main(void) {
     t_slots();
     t_npads();
     t_script();
+    t_touch_hold_companion();
     t_vibration();
     t_rumble_log();
     t_motion_threads();

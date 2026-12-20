@@ -1,0 +1,38 @@
+# Game profile of Ori and the Blind Forest: Definitive Edition (Switch, update 1.0.2 = v131072)
+# Format: see dm/games/README.md
+# Unity 2018.4.1f1 (IL2CPP) with FMOD, SDK 8.2.0, NVN; subsdk0 is the movie module. Everything is under Data/: data.unity3d (one UnityFS file), FMOD banks and movies in StreamingAssets.
+# The shaders are 11,053 Unity Shader / ComputeShader stages from data.unity3d (unityfs.py), plus 4 of the player's GLSLC outputs in main.
+
+# ---- Identity ----
+title_id	010061D00DB74000
+program_id	010061D00DB74000
+
+# ---- App ----
+name	Ori and the Blind Forest: Definitive Edition
+ipa	OriAndTheBlindForestDefinitiveEdition.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v131072	1.0.2	main=9c4f2a47916b6a5478548adc62a3a87c	subsdk0=8df876f80ce4ceee62360b31405c452f	sdk=3ae34e689d7a35f13cbf42bfd672af8b
+package	v131072
+shader_versions	v131072
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 sdk
+romfs_marker	Data/data.unity3d
+zip_store	.dat:.mp4:.resource:.unity3d:.wmv
+
+# ---- Memory ----
+# the NPDM declares 16 MB of system resource (virtual address memory) and main sets a heap: the survey's guess, as for FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition
+# (Unity 2018.4, SDK 8), is a 5 GiB block (mem_reserve) with a 4.375 GiB alias region (mem_alias); the heap check sizes the heap region from the heap the game asks for.
+# The stack and the application pool are game.py's defaults (the pool is the Switch's 3,285 MiB, the most the game may map). No map was refused in any run.
+# Total PSS of the game process (dumpsys meminfo, every 3 minutes of 34-36 minute sessions on the OnePlus CPH2691, 12 GB): at most 1,975 MiB on Qualcomm's driver
+# (graphics 136 MiB) and 2,634 MiB on Turnip 27.0.0-R2 (graphics 786 MiB; 961 MiB of the total in swap), level from the sixth minute on
+mem_reserve	0x140000000
+mem_alias	0x118000000
+sys_resource	0x1000000
+
+# ---- Shader split ----
+shader_groups	/Data/=data
+shader_note	Ori and the Blind Forest: Definitive Edition shaders (Unity Shader objects)

@@ -76,7 +76,7 @@ int main(void) {
     CHECK(vkp_part(top, 4 * G, top + 3 * G + 4096, top + 4 * G, G, &lo, &hi) && lo == top + 3 * G && hi == top + 4 * G, "near the top");
 
     // the join cap (vka_mem.c join_cap): measured from MemAvailable past the texture cache's reserve, and the old 256 MiB under memory pressure, unless DM_VK_PLACE_JOIN_MB
-    // or the profile's place_join_mb fixes it
+    // fixes it
     { const uint64_t M = 1ull << 20;
       CHECK(vkp_join_cap_auto(0, 0, 0) == 256 * M, "MemAvailable not known: the old fixed 256 MiB");
       CHECK(vkp_join_cap_auto(300 * M, 0, 0) == 256 * M, "little free: never below 256 MiB");
@@ -87,12 +87,11 @@ int main(void) {
       CHECK(vkp_join_cap_auto(4000 * M, 1536 * M, 0) == 1232 * M, "a 12 GB phone under its eighth: half of 2464 MiB");
       CHECK(vkp_join_cap_auto(600 * M, 512 * M, 0) == 256 * M && vkp_join_cap_auto(400 * M, 512 * M, 0) == 256 * M, "the reserve takes it all: still the old 256 MiB (no old join refused)");
       CHECK(vkp_join_cap_auto(8000 * M, 512 * M, 1) == 256 * M, "memory under pressure: the old 256 MiB however much is available");
-      CHECK(vkp_join_mode(0, 0, 0) == -1, "no line, no row: measured");
-      CHECK(vkp_join_mode(0, 0, 512) == 512, "the profile's row fixes it");
-      CHECK(vkp_join_mode(1, 1024, 512) == 1024 && vkp_join_mode(1, 0, 512) == 0, "the player's line wins (0: joins off)");
-      CHECK(vkp_join_mode(1, -1, 512) == -1, "-1: measured over the profile's row");
-      CHECK(vkp_join_mode(1, 2049, 0) == 2048 && vkp_join_mode(1, 1e30, 0) == 2048 && ((uint64_t)vkp_join_mode(1, 9e18, 0) << 20) == 2048 * M, "the line held to 2048 MiB: the bytes stay in range");
-      CHECK(vkp_join_mode(1, 0.0 / 0.0, 512) == -1, "not a number: measured"); }
+      CHECK(vkp_join_mode(0, 0) == -1, "no line: measured");
+      CHECK(vkp_join_mode(1, 1024) == 1024 && vkp_join_mode(1, 0) == 0, "the player's line wins (0: joins off)");
+      CHECK(vkp_join_mode(1, -1) == -1, "-1: measured");
+      CHECK(vkp_join_mode(1, 2049) == 2048 && vkp_join_mode(1, 1e30) == 2048 && ((uint64_t)vkp_join_mode(1, 9e18) << 20) == 2048 * M, "the line held to 2048 MiB: the bytes stay in range");
+      CHECK(vkp_join_mode(1, 0.0 / 0.0) == -1, "not a number: measured"); }
 
     // vkp_join: the run of segments that holds a range
     { seg t[] = {{0x1000, 0x2000}, {0x2000, 0x3000}, {0x3000, 0x5000}, {0x6000, 0x7000}}; int k0 = -1, k1 = -1;

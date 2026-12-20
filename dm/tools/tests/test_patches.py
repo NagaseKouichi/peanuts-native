@@ -77,7 +77,7 @@ class Registry(unittest.TestCase):
         # every patch file states its patches' binding: sdk_patches.py, and each profile in its patches.tsv or patches.py
         for where in {p.parent if p.name in GAME_FILES else p for p in MODS}:
             self.assertTrue(any(getattr(m, 'BINDING', None) for p, m in MODS.items() if p == where or p.parent == where and p.name in GAME_FILES),
-                            f'{where}: no BINDING (docs/agents/game-patches.md, "Binding")')
+                            f'{where}: no BINDING (peanuts-docs/agents/game-patches.md, "Binding")')
 
     def test_game_code_files_hold_only_code(self):
         # a game's tables are patches.tsv rows (data a build kit could carry, a variant's pinned rows file included); its patches.py keeps code only: FRAME_STEP functions
@@ -416,6 +416,17 @@ FRAME_STEP = {'%s': frame_step}
         rows[-1] = f'step_fixed_render_scale\t{self.BID}'
         stub = self.read(rows)['FRAME_STEP'][self.BID]
         self.assertEqual(self.record(stub, 0x8000000, 0x9000000)[3], 3)
+    def test_step_rows_that_never_read_the_state_page_have_no_clock(self):
+        """patch_nso.py reserves the state page and names it to the host only for a frame step that reads it; rows without step_adrp state, step_render_scale or
+        step_reloc_site are stubs without a frame clock"""
+        b = self.BID
+        plain = [f'step_site\t{b}\t0x1000\tfd7bbea9', f'step_label\t{b}\tfix', f'step_word\t{b}\td503201f\tnop', f'step_b\t{b}\t0x1004\tback',
+                 f'step_put\t{b}\t0x1000\tb:fix\ta fix that does not fit there']
+        self.assertFalse(self.read(plain)['FRAME_STEP'][b].reads_state)
+        self.assertFalse(self.read(plain[:3] + [f'step_adrp\t{b}\tx16\t0x1e93000\ta module page'] + plain[3:])['FRAME_STEP'][b].reads_state)
+        for extra in (f'step_adrp\t{b}\tx16\tstate\tthe state page', f'step_render_scale\t{b}'):
+            self.assertTrue(self.read(plain[:3] + [extra] + plain[3:])['FRAME_STEP'][b].reads_state, extra)
+        self.assertTrue(self.read([r.format(b=b) for r in self.STEP_ROWS])['FRAME_STEP'][b].reads_state)
 
     def test_malformed_step_rows_are_refused(self):
         b, ok = self.BID, [r.format(b=self.BID) for r in self.STEP_ROWS]
@@ -642,6 +653,64 @@ class RewriteKey(unittest.TestCase):
             self.assertEqual(nsp.patch_files(REPO, tmp / 'exe', ['main']), [sdk_wide])
         with mock.patch.dict(os.environ, {'DM_GAMES_DIR': os.pathsep.join([str(tmp / 'profiles')] * 2)}):
             self.assertEqual(nsp.patch_files(REPO, tmp / 'exe', ['main']), [sdk_wide, mine])
+
+
+class FrameStepStatePage(unittest.TestCase):
+    """patch_nso.py emits FPS_STATE_OFF only when a build's step_* stubs read the state page (step_adrp state, step_render_scale, or step_reloc_site)."""
+
+    def _run_frame_step(self, body):
+        import tempfile
+        bid = 'a' * 32
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / 'patches.tsv'
+            p.write_text('format\t1\n' + body.format(b=bid), encoding='utf-8', newline='\n')
+            fn = nso_match.read_patch_table(str(p), builds={bid: 'main'}, modules={'main'})['FRAME_STEP'][bid]
+        emitted, puts = [], []
+        class Ctx:
+            here = staticmethod(lambda: 0x2000 + 4 * len(emitted))
+            emit = staticmethod(emitted.append)
+            site = staticmethod(lambda o, orig: None)
+            put = staticmethod(lambda o, ws, why: puts.append((o, ws, why)))
+            render_scale = oot_patches = limit_only = used_state = 0
+            @property
+            def state(self):
+                self.used_state = 1
+                return 0x1000
+        ctx = Ctx()
+        fn(ctx)
+        return ctx, puts
+
+    def test_helper_only_stubs_do_not_read_state(self):
+        ctx, puts = self._run_frame_step(
+            'step_site\t{b}\t0x100\t1f2003d5\n'
+            'step_label\t{b}\tstub\n'
+            'step_adrp\t{b}\tx9\t0x50b5000\tmodule global\n'
+            'step_word\t{b}\td503201f\tnop\n'
+            'step_b\t{b}\t0x104\treturn\n'
+            'step_put\t{b}\t0x100\tb:stub\thelper stub\n'
+        )
+        self.assertEqual(ctx.used_state, 0)
+        self.assertEqual(ctx.render_scale, 0)
+        self.assertEqual(len(puts), 1)
+
+    def test_state_adrp_and_render_scale_mark_state_used(self):
+        ctx1, _ = self._run_frame_step(
+            'step_site\t{b}\t0x100\t1f2003d5\n'
+            'step_label\t{b}\tstub\n'
+            'step_adrp\t{b}\tx9\tstate\tstate page\n'
+            'step_b\t{b}\t0x104\treturn\n'
+            'step_put\t{b}\t0x100\tb:stub\tstate stub\n'
+        )
+        self.assertEqual(ctx1.used_state, 1)
+        ctx2, _ = self._run_frame_step(
+            'step_render_scale\t{b}\n'
+            'step_site\t{b}\t0x100\t1f2003d5\n'
+            'step_label\t{b}\tstub\n'
+            'step_word\t{b}\td503201f\tnop\n'
+            'step_b\t{b}\t0x104\treturn\n'
+            'step_put\t{b}\t0x100\tb:stub\tscale stub\n'
+        )
+        self.assertEqual(ctx2.render_scale, 1)
 
 
 if __name__ == '__main__':

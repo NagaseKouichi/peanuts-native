@@ -60,4 +60,4 @@ The rewriter took all three modules without an error.
 
 <!-- PEANUTS end -->
 
-- <!-- PEANUTS --> The [targeted shader split](../../../android/SHADERS.md#targeted-split) uses [2 observed RomFS files](shader_files.tsv) out of 44 on 2.1.0. A full split took 17.6 s and the targeted one 11.6 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- <!-- PEANUTS --> The [targeted shader split](../../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [2 observed RomFS files](shader_files.tsv) out of 44 on 2.1.0. A full split took 17.6 s and the targeted one 11.6 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.

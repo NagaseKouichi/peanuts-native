@@ -15,17 +15,26 @@ The decoding of one part (main+0xde0 and its five siblings, 1.1.1):
 Checked: the six parts of 1.1.1's main make the NRO that nxnative's Mac host captured (DM_NRO_CAPTURE), byte for byte: SHA-256 1ec347bc…ce975, the hash the NRR
 registers. nro_collect.py keeps a decoded NRO only when an NRR registers its SHA-256.
 
+Mario Golf: Super Rush 4.0.0 (0100C9C00E25C000) packs an 11.2 MB NRO the same way, in three parts (main+0xa54, +0xc84 and +0xe9c). Its stream ends are not a table
+but three relocated globals (main+0x910d10/18/20, addends 0x58b1db, 0x7aec27, 0x90fd95); its size words carry a per-byte key (0x34/0x38/0x3c plus the part's step,
+0x0d/0x0e/0x0f) and its last part is MT19937 (seed 0x76). Checked: the three parts make the NRO whose SHA-256 is the hash the update's .nrr/nrr.nrr registers,
+d5dc317e…f31c14, byte for byte.
+
 The constants and the table's address are per build (BUILDS, keyed by main's build ID): a build not listed is not decoded."""
 import os, struct, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'gfx', 'tools'))
 import cra
 
-# main's build ID (first 16 bytes, hex) → (where, the table of the parts' stream ends in the image, [(key0, step, size XOR, MT19937 seed or None)] per part)
+# main's build ID (first 16 bytes, hex) → (where, the parts' stream ends: a table's offset in the image, or a tuple of the ends themselves, [(key0, step,
+# size XOR, MT19937 seed or None)] or [(key0, step, size XOR, size key0, size step, MT19937 seed or None)] per part)
 BUILDS = {
     '104bce6874603701935eb76cb7d8b59e': ('Mario Tennis Fever 1.1.1 (v327680)', 0xcd6e0,
                                          [(0x68, 0x0d, 0x34414e5b, None), (0x70, 0x0e, 0x38465462, None), (0x78, 0x0f, 0x3c4b5a69, None),
                                           (0x80, 0x10, 0x40506070, None), (0x88, 0x11, 0x44556677, None), (0x90, 0x12, 0x485a6c7e, 0x76)]),
+    'c83882f4352bc4d9bba8e0907a414c46': ('Mario Golf: Super Rush 4.0.0 (v262144)', (0x58b1db, 0x7aec27, 0x90fd95),
+                                         [(0x68, 0x0d, 0, 0x34, 0x0d, None), (0x70, 0x0e, 0, 0x38, 0x0e, None),
+                                          (0x78, 0x0f, 0, 0x3c, 0x0f, 0x76)]),
 }
 MT_UNUSED = 4   # MT19937 outputs the last part draws before its size
 
@@ -58,28 +67,32 @@ def unscramble(img, lo, end, key0, step, mt=None):
     return out
 
 
-def part_size(img, end, xor, mt=None):
-    """A part's decoded size: the four bytes before end-8, each unscrambled against the next one down (no key; the last part's against MT outputs)"""
+def part_size(img, end, xor, mt=None, key0=0, step=0):
+    """A part's decoded size: the four bytes before end-8, each unscrambled against the next one down (the last part's against MT outputs) and XORed with its own key
+    (key0, then + step: Mario Golf), then the whole word XORed with xor (Mario Tennis Fever)"""
     w = 0
     for j in range(4, 8):
         hi, lo = img[end - j], img[end - j - 1]
         b = ((hi >> 1 | hi << 7) & 0xff) ^ lo
         if mt is not None: b ^= next(mt) & 0xff
+        b ^= (key0 + (j - 4) * step) & 0xff
         w = w << 8 | b
     return w ^ xor
 
 
-def decode(img, lo, table, parts):
-    """The NRO the parts make: [(key0, step, size XOR, MT seed)] with their stream ends in img at table, table + 8, … Part 0's stream starts at lo (the data segment), each
-    other part's after the previous part's end"""
+def decode(img, lo, ends, parts):
+    """The NRO the parts make: [(key0, step, size XOR, MT seed)] or [(key0, step, size XOR, size key0, size step, MT seed)], with their stream ends at ends (a tuple) or
+    in the table at ends (an offset). Part 0's stream starts at lo (the data segment), each other part's after the previous part's end"""
     out = bytearray()
-    for i, (key0, step, xor, seed) in enumerate(parts):
-        end = struct.unpack_from('<Q', img, table + 8 * i)[0]
+    for i, p in enumerate(parts):
+        if len(p) == 4: key0, step, xor, seed = p; size_key0 = size_step = 0
+        else: key0, step, xor, size_key0, size_step, seed = p
+        end = ends[i] if isinstance(ends, (list, tuple)) else struct.unpack_from('<Q', img, ends + 8 * i)[0]
         mt = None
         if seed is not None:
             mt = mt19937(seed)
             for _ in range(MT_UNUSED): next(mt)
-        size = part_size(img, end, xor, mt)
+        size = part_size(img, end, xor, mt, size_key0, size_step)
         stream = unscramble(img, lo, end, key0, step, mt); lo = end
         got = cra.lz_undo(bytes(stream), 0)   # it stops at the end code (a distance 0): any bytes after it are padding
         if len(got) != size: raise Error(f'part {i} (stream end {end:#x}): {len(got):#x} bytes decoded, its size says {size:#x}')
@@ -96,8 +109,8 @@ def nros(data, name='module'):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import nso
     m = nso.load(data, name)
-    where, table, parts = BUILDS[b]
-    return [(f'{os.path.basename(name)} boot stub ({where})', decode(m.image, m.segments[2][0], table, parts))]
+    where, ends, parts = BUILDS[b]
+    return [(f'{os.path.basename(name)} boot stub ({where})', decode(m.image, m.segments[2][0], ends, parts))]
 
 
 if __name__ == '__main__':

@@ -18,7 +18,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * The shader libraries of a pack folder (shaders/v-&lt;V&gt;/dmsh_vk.lib) and their delta update (android/SHADERS.md#delta-updates), as the launcher decides them:
+ * The shader libraries of a pack folder (shaders/v-&lt;V&gt;/dmsh_vk.lib) and their delta update (peanuts-docs/development/android/SHADERS.md#delta-updates), as the launcher decides them:
  * <ul>
  * <li>{@link #playable}: a library of another version the host plays while this version's library is being made: its header names the game and carries this APK's
  * DMSH_VK_ABI, or else one of the older ABIs the host also plays (DMSH_VK_ABI_COMPAT, vka_abi_compat.h), the rule of the replay's own choice (vka_shader.c lib_load,
@@ -26,7 +26,7 @@ import java.util.TreeSet;
  * <li>{@link #toTranslate}: how many shaders the update translates from the older libraries the pack has, from the profile's delta manifest "from" rows (Profile.delta),
  * and {@link #minutes} the time that takes on the phone.</li>
  * <li>{@link #restamp}: an older library that is this version's byte for byte but for the header's version and abi (the manifest's "stamp" rows, Profile.stamp) becomes
- * this version's library by rewriting those fields: no update job at all (android/SHADERS.md#restamp).</li>
+ * this version's library by rewriting those fields: no update job at all (peanuts-docs/development/android/SHADERS.md#restamp).</li>
  * <li>{@link #selection}: the shaders Prepare builds for a profile with a selected set (shader_seen.tsv), not every shader of its map.</li>
  * </ul>
  * No Android classes: the JVM test (android/app/src/jvmtest ShaderLibsJvmTest, dm/tools/tests/test_android_shader_delta.py) runs it on the Mac.
@@ -264,13 +264,13 @@ final class ShaderLibs {
         return String.format(Locale.ROOT, "about %d-%d minutes", m[0] + 2, m[1] + 5);
     }
 
-    /** The profile's selected shader set: its file in dm/games/&lt;title ID&gt;/ (rows "key&lt;TAB&gt;stage"; android/SHADERS.md "Selected shaders") */
+    /** The profile's selected shader set: its file in dm/games/&lt;title ID&gt;/ (rows "key&lt;TAB&gt;stage"; peanuts-docs/development/android/SHADERS.md "Selected shaders") */
     static final String SELECTED = "shader_seen.tsv";
 
     /**
      * The shader keys the shaders step passes to vk_android_build.py for a profile with a selected set ({@link #SELECTED}): its keys that the profile's shader_map.tsv
      * has (column 4), sorted, each once; the tool adds the pixel shaders paired with them (dmsh_build.py build_keys). null when the profile has no selected set: the
-     * step then builds every shader of the map. The same keys the Mac's selected build takes (docs/development.md, Building selected Mac shaders), so the phone's
+     * step then builds every shader of the map. The same keys the Mac's selected build takes (peanuts-docs/development/development.md, Building selected Mac shaders), so the phone's
      * library is the Mac's.
      */
     static List<String> selection(File profile) throws IOException {
@@ -306,7 +306,7 @@ final class ShaderLibs {
 
     /**
      * The keys of the profile's shader_map.tsv that a split's map (splitMap) lacks, sorted, when the split is the profile's but for keys its {@link #OPTIONAL} names
-     * (a registered build of the game without a few of its shaders: Mario Kart World's 1.8.0 as an update, docs/reference/packing.md "A game with several registered
+     * (a registered build of the game without a few of its shaders: Mario Kart World's 1.8.0 as an update, peanuts-docs/reference/packing.md "A game with several registered
      * builds"); null when the split has a key the profile's map does not, lacks one that is not optional, or lacks none. The shaders step then builds the map's other keys.
      */
     static List<String> absentOptional(File profile, File splitMap) throws IOException { return absentOptional(profile, splitMap, -1); }   // PEANUTS: the form without a version

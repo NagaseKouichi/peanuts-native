@@ -11,10 +11,11 @@ static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 // The replay's choice before DM_VK_TBUF_GW (vka_draw.c as it was): the CPU's copy for a read-only buffer of up to 1 MiB that cannot be viewed in place or when
-// DM_VK_TBUF_COPY is on; else in place when it can be viewed there; else empty
+// DM_VK_TBUF_COPY is on; else in place when it can be viewed there; else the CPU's copy for a larger read-only one that cannot be viewed (#2730); else empty
 static int before(int storage, uint64_t bytes, int placed, int aligned, int copy_sw) {
     if ((!placed || !aligned || copy_sw) && !storage && bytes && bytes <= (1u << 20)) return VKTB_CPU;
-    return placed && aligned ? VKTB_PLACE : VKTB_NONE;
+    if (placed && aligned) return VKTB_PLACE;
+    return !storage && bytes ? VKTB_CPU : VKTB_NONE;
 }
 
 // The tracker's writes: range, fence (0 until the submission commits), tb
@@ -34,9 +35,11 @@ int main(void) {
         #define CASE "storage %d bytes %llu placed %d aligned %d copy %d gw %d pass %d: %d", storage, (unsigned long long)bytes, placed, aligned, copy_sw, gw, in_pass, p
         // no pending GPU write: exactly as before, whatever else
         if (!gw) CHECK(p == was, CASE);
-        // a storage binding is never a copy (its stores must land in guest memory); a buffer over 1 MiB and an empty one neither
-        if (storage || !bytes || bytes > (1u << 20)) CHECK(p == VKTB_PLACE || p == VKTB_NONE, CASE);
+        // a storage binding is never a copy (its stores must land in guest memory); an empty one neither
+        if (storage || !bytes) CHECK(p == VKTB_PLACE || p == VKTB_NONE, CASE);
         if (storage || !bytes || bytes > (1u << 20)) CHECK(p == was, CASE);
+        // a read-only buffer over 1 MiB: in place where it can be viewed, else the CPU's copy (it spans two placed pools, or is outside placed memory), never a GPU copy
+        if (!storage && bytes > (1u << 20)) CHECK(p == (placed && aligned ? VKTB_PLACE : VKTB_CPU), CASE);
         // a view in place only where the device can make one; a copy on the GPU only of placed memory (it copies from the guest memory buffer) and never inside a pass
         if (p == VKTB_PLACE) CHECK(placed && aligned, CASE);
         if (p == VKTB_GPU) CHECK(gw && placed && !aligned && !in_pass && !storage, CASE);
@@ -47,8 +50,8 @@ int main(void) {
             else CHECK(p == VKTB_CPU, CASE);
             CHECK(p == vka_tbuf_path(storage, bytes, placed, aligned, !copy_sw, gw, in_pass), CASE);
         }
-        // read-only, up to 1 MiB: never empty
-        if (!storage && bytes && bytes <= (1u << 20)) CHECK(p != VKTB_NONE, CASE);
+        // read-only, of any size: never empty
+        if (!storage && bytes) CHECK(p != VKTB_NONE, CASE);
         #undef CASE
     }
     // The cases by name
@@ -59,6 +62,9 @@ int main(void) {
     CHECK(vka_tbuf_path(0, 8192, 1, 0, 1, 1, 1) == VKTB_CPU, "GPU-written, misaligned, a draw: the CPU's copy");
     CHECK(vka_tbuf_path(0, 8192, 0, 1, 0, 1, 0) == VKTB_CPU, "GPU-written, not in placed memory: the CPU's copy");
     CHECK(vka_tbuf_path(1, 8192, 1, 0, 1, 1, 0) == VKTB_NONE, "a misaligned storage texel buffer stays empty");
+    CHECK(vka_tbuf_path(0, 2u << 20, 0, 1, 1, 0, 1) == VKTB_CPU, "2 MiB read-only over two placed pools, a draw: the CPU's copy (#2730)");
+    CHECK(vka_tbuf_path(0, 2u << 20, 1, 1, 1, 0, 1) == VKTB_PLACE, "2 MiB read-only in one placed range: in place");
+    CHECK(vka_tbuf_path(1, 2u << 20, 0, 1, 1, 0, 1) == VKTB_NONE, "2 MiB storage over two placed pools stays empty");
 
     // The tracker. The buffer: 2,048 words at 0x10000; the newest completed fence is 6, the submission being recorded will be 8
     uint64_t X = 0x10000, XN = 8192; done_ = 6;

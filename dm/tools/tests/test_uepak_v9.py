@@ -250,6 +250,32 @@ class PakV9(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'names entry'):
             uepak.frozen_index(_bad_idx(frozen_index('../../../', ents), len(ents)), METHODS)
 
+    def test_zstd_blocks(self):
+        z = uepak.zstd_mod()
+        raw = b'LSLG_ZSTD_BLOCK_' * 9000   # 144,000 bytes -> 3 blocks at BLOCK=0x10000
+        comp = [z.compress(raw[i:i + BLOCK]) for i in range(0, len(raw), BLOCK)]
+        head = 53 + 4 + 16 * len(comp)
+        blocks, cur = [], head
+        for c in comp: blocks.append((cur, len(c))); cur += len(c)
+        size = sum(map(len, comp)); sha = hashlib.sha1(b''.join(comp)).digest()
+        body = serialized_entry(0, size, len(raw), 1, sha, blocks, BLOCK) + b''.join(comp)
+        idx = legacy_index('../../../', [('Engine/GlobalShaderCache-GLSL_SWITCH.bin', 0, size, len(raw), 1, sha, blocks, BLOCK)])
+        foot = bytes(16) + b'\x00' + struct.pack('<IIQQ', MAGIC, 9, len(body), len(idx)) + hashlib.sha1(idx).digest() + b'\x00'
+        for m in ('zstd', 'Zlib', '', '', ''): foot += m.encode().ljust(32, b'\x00')
+        p = os.path.join(self.tmp, 'zstd.pak')
+        with open(p, 'wb') as f: f.write(body + idx + foot)
+        pk = uepak.Pak(p)
+        self.assertEqual(pk.read('Engine/GlobalShaderCache-GLSL_SWITCH.bin'), raw)
+        with self.assertRaises(z.ZstdError):
+            uepak.zstd_block(b'not a zstd stream', 16)
+        with self.assertRaises(z.ZstdError):
+            uepak.zstd_block(comp[0], 10)
+        bad_body = serialized_entry(0, size, len(raw), 1, sha, blocks, BLOCK) + (b'\xff' * len(comp[0])) + b''.join(comp[1:])
+        p_bad = os.path.join(self.tmp, 'zstd-bad.pak')
+        with open(p_bad, 'wb') as f: f.write(bad_body + idx + foot)
+        with self.assertRaisesRegex(ValueError, 'does not decode'):
+            uepak.Pak(p_bad).read('Engine/GlobalShaderCache-GLSL_SWITCH.bin')
+
 
 def _bad_idx(img, n):
     """The image with every inner TMap value (entry index) set past the entries: a damaged index names an entry that does not exist"""

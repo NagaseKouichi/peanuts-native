@@ -1,0 +1,65 @@
+# Game profile of DOOM Eternal (Switch, update 1.15 = v983040 over base 1.0)
+# Format: see dm/games/README.md
+# PEANUTS: a Peanuts Native profile (Banana Native has none for this title); whole file Peanuts' own
+# id Tech 7, SDK 12.3.1, NVN, Havok, Wwise; modules main + sdk (plus registered Party.nro via nn::ro).
+# Shaders are NVN GLSLC outputs inside Oodle Kraken-compressed renderProgResource entries of IDCL v12 .resources archives (base/gameresources*.resources, shader_split.py).
+
+# ---- Identity ----
+title_id	0100B1A00D8CE000
+program_id	0100B1A00D8CE000
+
+# ---- App ----
+name	DOOM Eternal
+ipa	DoomEternal.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v983040	1.15	main=3aaa4d3e5a1a0f88aebdb473568ed36d	sdk=2217a4a3c1f3c883278de72f8b008224
+package	v983040
+shader_versions	v983040
+
+# ---- Files ----
+modules	main sdk
+romfs_marker	base/gameresources.resources
+zip_store	.resources:.streamdb:.bk2:.snd:.pck
+
+# ---- Memory ----
+# id Tech 7 reserves a 4 GB virtual address range plus additional alias mappings via nn::os::AllocateMemoryPages: a 64 GB alias region inside a 64.625 GB reservation
+mem_reserve	0x1028000000
+mem_alias	0x1000000000
+# mem_stack and app_pool: the common values
+mem_stack	0x10000000
+app_pool	0xCD500000
+sys_resource	0x800000
+# PEANUTS: tested with the default gates of epoch 2 (DM_VK_IMG_DECL_REMAKE, DM_VK_IMG_DEAD, DM_VK_TEX_LINGER_FRESH on)
+baseline	2
+
+# ---- Frame rate ----
+# Reviewed dynamic-resolution and adaptive-tick rows for DOOM Eternal 1.15 (rs_force460, rs_raise/drop thresholds and ms, com_adaptiveTickMaxHz).
+fps_limit	60
+fps_limit_min	30
+fpslocker	3aaa4d3e5a1a0f88aebdb473568ed36d	constant_i32	0x78dac38/0x8	1	1:1
+fpslocker	3aaa4d3e5a1a0f88aebdb473568ed36d	inverse_f32	0x78da3c8/0xc	1	30:0.948
+fpslocker	3aaa4d3e5a1a0f88aebdb473568ed36d	inverse_f32	0x78da350/0xc	1	30:0.97
+fpslocker	3aaa4d3e5a1a0f88aebdb473568ed36d	frame_scaled_f32	0x78d9f78/0xc	1	0.96:1
+fpslocker	3aaa4d3e5a1a0f88aebdb473568ed36d	frame_scaled_f32	0x78d9f00/0xc	1	0.99:1
+fpslocker	3aaa4d3e5a1a0f88aebdb473568ed36d	target_i32	0x6a12f38/0x8	1	0
+# PEANUTS: the game steps by measured time (adaptive tick from the OS tick, main+0xd3a4a4, clamped to [the cap, 15 Hz]), so the audio follower counts
+# real time between frames: counted by frames, it took the game for slowed below the cap and the sound ran up to 0.4 s ahead (README.md, "Game clock")
+audio_clock	own
+
+# ---- Options ----
+# PEANUTS: the dynamic resolution reads the GPU time at +8 of two value reports; without the option it reads 0 ms and never lowers the resolution (README.md)
+option	DM_NVN_REPORT_VALUE_TS	GPU timing for dynamic resolution	Lets the game measure its GPU time, so its dynamic resolution lowers the resolution when the GPU falls behind. Restart the game to apply.	restart
+option	DM_VK_NO_OCCLUSION	No occlusion queries	Counts every object as visible instead of testing each one on the GPU. Faster on the tested Adreno 740 with Turnip. Restart the game to apply.	restart
+option	DM_VK_IR3_NOPREAMBLE	No shader preambles	Builds shaders without Turnip's preambles, which cost more than they save in this game's many short draws. Turnip only. Restart the game to apply.	restart
+# every phone: a correctness fix (the game's own GPU timing), README.md "Dynamic resolution"
+recommend	any	option.DM_NVN_REPORT_VALUE_TS=on
+# Snapdragon 8 Gen 2 (Adreno 740): 30 fps by default, 60 stays selectable; occlusion queries off and no preambles on Turnip (README.md, "Adreno 740")
+recommend	gpu.vendor=0x5143,gpu.device=0x43050a01	fps_cap=30
+# Turnip on the Adreno 740 only: the measured speed options (README.md, "Adreno 740")
+recommend	driver.id=18,gpu.vendor=0x5143,gpu.device=0x43050a01	option.DM_VK_NO_OCCLUSION=on option.DM_VK_IR3_NOPREAMBLE=on
+
+# ---- Shader split ----
+shader_groups	/base/gameresources.resources/=base /base/gameresources_patch1.resources/=patch1 /base/gameresources_patch2.resources/=patch2
+shader_note	DOOM Eternal shaders

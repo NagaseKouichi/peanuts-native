@@ -125,7 +125,7 @@ class SettingsUsers(unittest.TestCase):
 
     def test_show_saves_opens_the_saves_tab_with_the_user_picked(self):
         page = (self.USERS / 'UsersPage.java').read_text(encoding='utf-8')
-        self.assertIn('if (!mine.isEmpty()) PUi.add(box, PUi.button(c, "Show saves"', page)
+        self.assertIn('View saves = mine.isEmpty() ? null : PUi.button(a, "Show saves"', page)   # only with a save
         us = read('UserSaves.java')
         op = us[us.index('public static boolean open(android.app.Activity a, String titleId, String uid)'):]
         op = op[:op.index('\n    }\n')]

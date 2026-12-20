@@ -32,6 +32,11 @@ _Static_assert(sizeof(NpadState) == 0x28, "NpadState");
 // their own path because a connected controller publishes its whole state on every change (a DualShock 4's sticks change all the time), which overwrote them on the shared one;
 // the separate paths also keep scripted input out of DM_REC, which records the physical ones (rec_read)
 static _Atomic uint64_t g_btn, g_axes, g_latch, g_sc_btn, g_sc_axes, g_sc_latch, g_pad_btn[DM_PLAYERS], g_pad_axes[DM_PLAYERS], g_pad_latch[DM_PLAYERS];
+// PEANUTS begin: the companion's virtual pad (dm/peanuts: the runtime's buttons and sticks for player 1) has a path of its own, ORed with the keyboard / touch one. On the
+// shared path each of its updates (a stick back to the centre, a button let go: whole states, as a connected controller publishes) wrote over a button held on the
+// on-screen controls, which the game then no longer read while the controls still drew it held, until the finger moved again
+static _Atomic uint64_t g_cp_btn, g_cp_axes, g_cp_latch;
+// PEANUTS end
 static _Atomic int64_t g_sampling = 1 << 16;   // starts high so the history entries below the newest keep positive sampling numbers
 static uint64_t pack(int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
     return (uint64_t)(uint16_t)lx | (uint64_t)(uint16_t)ly << 16 | (uint64_t)(uint16_t)rx << 32 | (uint64_t)(uint16_t)ry << 48;
@@ -59,6 +64,10 @@ void dm_pad_set_player(int p, uint64_t buttons, int32_t lx, int32_t ly, int32_t 
     if (!p) shake_note();
 }
 void dm_pad_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) { dm_pad_set_player(0, buttons, lx, ly, rx, ry); }
+// PEANUTS: the companion's pad (g_cp_*, above)
+void dm_companion_pad_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
+    uint64_t old = atomic_exchange(&g_cp_btn, buttons); atomic_fetch_or(&g_cp_latch, buttons & ~old); atomic_store(&g_cp_axes, pack(lx, ly, rx, ry));
+}
 static void script_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
     uint64_t old = atomic_exchange(&g_sc_btn, buttons); atomic_fetch_or(&g_sc_latch, buttons & ~old); atomic_store(&g_sc_axes, pack(lx, ly, rx, ry));
     shake_note();
@@ -204,17 +213,13 @@ void hid_keys_init(void) {
     pthread_t th; if (g_nsteps && !pthread_create(&th, NULL, keys_main, NULL)) { pthread_detach(th); LOG("DM_KEYS: %d steps", g_nsteps); }
 }
 
-// DM_CTL=<file> (Mac, for driving a game step by step from a shell): the host reads the lines appended to the file (polled every 100 ms) and acts on each at once:
-//   "key[+key][~hold]" presses as a DM_KEYS step does (hold 0.15 s by default), "shot <path>" saves the next presented frame as a PNG (dm_gfx_shot_at), "passdump <n>" dumps the
-//   render passes of the next n frames as DM_NVN_PASSDUMP does (to stderr, the run's log), "texdump <path with %d>" saves the colour targets of the next frame as DM_NVN_TEXDUMP does,
-//   "env KEY=VALUE" sets a switch read at the time of use (DM_NVN_SNAPRAW for the next texdump), "cvarf <main offset> <value>" sets an Unreal float console variable
+// DM_CTL=<file> (for driving a game step by step from a shell): the host reads the lines appended to the file (polled every 100 ms) and acts on each at once:
+//   "key[+key][~hold]" presses as a DM_KEYS step does (hold 0.15 s by default), "shot <path>" saves the next presented frame as a PNG (dm_gfx_shot_at), "env KEY=VALUE" sets a switch read at the time of use, "cvarf <main offset> <value>" sets an Unreal float console variable
 //   (hle_fpslock.c dm_ctl_cvar_f32; "cvari" an int one), "peek <address> <count>" logs that many floats of guest memory, "memdump <address> <bytes> <path>" saves guest memory
-//   to a file (a buffer texture's storage, which the pass dump's tbuf lines print, holds what the GPU wrote: buffer textures are views of the pool), "texlist <NVN target>" logs the
-//   registered textures of that target (2 = 3D) with storage address and block-linear layout (nvn_mtl.m dm_gfx_texlist), "texraw <serial> <path>"
-//   saves a host texture's level 0 raw, every slice (a cube's six faces) (nvn_mtl.m dm_gfx_texraw), "drag <x0> <y0> <x1> <y1> [seconds=0.3]" moves one finger in a straight line between the two normalized picture
+//   to a file (a buffer texture's storage, which the pass dump's tbuf lines print, holds what the GPU wrote: buffer textures are views of the pool), "drag <x0> <y0> <x1> <y1> [seconds=0.3]" moves one finger in a straight line between the two normalized picture
 //   points over that time and lifts it (the touch screen's pans and swipes, hle_touch.c gesture_sample), "dump" logs what each guest thread waits on and the graphics wait points
 //   (crash_dump_now, as the iOS app's DM_LOG_PORT dump; scripts/regress.py asks for it before stopping a hung game), "fps <n>" sets the frame rate cap while the game runs
-//   (0 = the game's own, 15 to 60: hle_fpslock.c dm_fps_target_set), "#…" is ignored.
+//   (0 = the game's own, 15 to 60: hle_fpslock.c dm_fps_target_set), "p<n> on|off|<keys>[~hold]" drives player n's controller (players_script: local co-op; PEANUTS(upstream-candidate)), "#…" is ignored.
 //   Look at a screen, decide, press, look again: menus whose timing moves from run to run (loading) need no blind timed script.
 // On Android (the launcher sets DM_CTL=<app files>/ctl.txt, android/tools/nxctl.sh appends to it) the reader starts at the file's end, so a previous run's lines are not
 // replayed; "env" lines go to the replay (dm_gfx_ctl_env: applied at the next frame boundary, VKA_ENV switches read again), and the replay takes "capture <n>",
@@ -222,6 +227,7 @@ void hid_keys_init(void) {
 #if defined(__ANDROID__)
 void dm_gfx_ctl_env(const char *key, const char *val); int dm_gfx_ctl(const char *line);
 #endif
+static void players_script(int p, char *keys);   // PEANUTS(upstream-candidate): DM_CTL p<n> lines
 static void *ctl_main(void *arg) {
     const char *path = arg; long off = 0; char line[1100];
 #if defined(__ANDROID__)
@@ -236,22 +242,24 @@ static void *ctl_main(void *arg) {
                 off += (long)n; line[--n] = 0; if (n && line[n - 1] == '\r') line[--n] = 0;
                 if (!n || line[0] == '#') continue;
                 if (!strcmp(line, "dump")) { crash_dump_now("DM_CTL dump"); continue; }
+                if (line[0] == 'p' && line[1] >= '2' && line[1] < '1' + DM_PLAYERS && line[2] == ' ') { players_script(line[1] - '1', line + 3); continue; }   // PEANUTS(upstream-candidate)
                 if (!strncmp(line, "shot ", 5)) { dm_gfx_shot_at(1, line + 5); LOG("DM_CTL: screenshot of the next frame → %s", line + 5); continue; }
-                if (!strncmp(line, "texlist ", 8)) { void dm_gfx_texlist(int target); dm_gfx_texlist(atoi(line + 8)); continue; }
-                if (!strncmp(line, "texraw ", 7)) { void dm_gfx_texraw(uint64_t serial, const char *path); char *e2; uint64_t s = strtoull(line + 7, &e2, 10); while (*e2 == ' ') e2++; dm_gfx_texraw(s, e2); continue; }
                 if (!strncmp(line, "peek ", 5)) { void dm_ctl_peek(uint64_t a, int n); char *e2; uint64_t a = strtoull(line + 5, &e2, 16); dm_ctl_peek(a, (int)strtol(e2, NULL, 0)); continue; }
                 if (!strncmp(line, "memdump ", 8)) { void dm_ctl_memdump(uint64_t a, uint64_t n, const char *path); char *e2, *e3; uint64_t a = strtoull(line + 8, &e2, 16), n = strtoull(e2, &e3, 0);
                                                      while (*e3 == ' ') e3++; dm_ctl_memdump(a, n, e3); continue; }
                 if (!strncmp(line, "cvari ", 6)) { void dm_ctl_cvar_i32(uint64_t off, int32_t v); char *e2; uint64_t off = strtoull(line + 6, &e2, 16); dm_ctl_cvar_i32(off, (int32_t)strtol(e2, NULL, 0)); continue; }
                 if (!strncmp(line, "fps ", 4)) { void dm_fps_target_set(int t, const char *src); dm_fps_target_set(atoi(line + 4), "DM_CTL fps"); LOG("DM_CTL: fps %d", atoi(line + 4)); continue; }
                 if (!strncmp(line, "cvarf ", 6)) { void dm_ctl_cvar_f32(uint64_t off, float v); char *e2; uint64_t off = strtoull(line + 6, &e2, 16); dm_ctl_cvar_f32(off, strtof(e2, NULL)); continue; }
+                // PEANUTS: online play's keys (PN_ONLINE*, PN_NEXTENDO_*) are the launcher's alone (dev.peanuts.online.OnlineEnv); the host reads some at first use, so a
+                // control line must not set them during the run either
+                if (!strncmp(line, "env ", 4)) { const char *k = line + 4; while (*k == ' ') k++;
+                    if (!strncmp(k, "PN_ONLINE", 9) || !strncmp(k, "PN_NEXTENDO_", 12)) {
+                        LOG("[RED] DM_CTL: env %.*s: online play's keys are the launcher's, not taken", (int)strcspn(k, "= "), k); continue; } }   // the key alone: never its value
 #if defined(__ANDROID__)
                 if (!strncmp(line, "env ", 4)) { char *eq = strchr(line + 4, '='); if (eq) { *eq = 0; dm_gfx_ctl_env(line + 4, eq + 1); } continue; }
                 if (dm_gfx_ctl(line)) continue;
 #endif
                 if (!strncmp(line, "env ", 4)) { char *eq = strchr(line + 4, '='); if (eq) { *eq = 0; setenv(line + 4, eq + 1, 1); LOG("DM_CTL: env %s=%s", line + 4, eq + 1); } continue; }
-                if (!strncmp(line, "texdump ", 8)) { void dm_gfx_texdump_next(const char *path); dm_gfx_texdump_next(line + 8); LOG("DM_CTL: colour targets of the next frame → %s (as DM_NVN_TEXDUMP)", line + 8); continue; }
-                if (!strncmp(line, "passdump ", 9)) { void dm_gfx_passdump_next(long n); dm_gfx_passdump_next(atol(line + 9)); LOG("DM_CTL: passes of the next %ld frames (as DM_NVN_PASSDUMP)", atol(line + 9)); continue; }
                 if (!strncmp(line, "drag ", 5)) {   // one finger, a step every 8 ms
                     float x0, y0, x1, y1, s = 0.3f; if (sscanf(line + 5, "%f %f %f %f %f", &x0, &y0, &x1, &y1, &s) < 4) { LOG("[RED] DM_CTL drag wants x0 y0 x1 y1 [seconds]"); continue; }
                     int n = (int)(s / 0.008f); if (n < 2) n = 2;
@@ -302,16 +310,9 @@ static int player_of(uint32_t id) {   // the reported player on npad id; -1 when
 // then. Pokemon Sword asks for No1's style between InitializeNpad and that call (main+0x65adb4 -> main+0x65af30): with a style there it made its four vibration
 // objects about 4,300 allocations early, and every object of its root heap after them lay 0x50 to 0xF0 bytes off where the console has it (a companion's
 // fixed addresses then read nothing: no live party). A game that reads a controller's state without ever setting its styles gets them from that read on
-// (styles_now), so no game is left without input. DM_HID_STYLE_EARLY=1: a style from the start, as before
-static _Atomic int g_styles_set = -1;
-static int styles_set(void) {
-    int v = atomic_load(&g_styles_set);
-    if (v < 0) {   // the first query reads the switch; a thread that set the styles meanwhile (styles_now) is not overwritten
-        const char *e = getenv("DM_HID_STYLE_EARLY"); int want = e && atoi(e) != 0;
-        if (atomic_compare_exchange_strong(&g_styles_set, &v, want)) v = want;
-    }
-    return v;
-}
+// (styles_now), so no game is left without input.
+static _Atomic int g_styles_set;
+static int styles_set(void) { return atomic_load(&g_styles_set); }
 static uint32_t style_for_player(uint32_t id, int p) { return p < 0 || !styles_set() ? 0 : id == NPAD_HANDHELD ? STYLE_HANDHELD : STYLE_FULLKEY; }   // PEANUTS: styles_set
 static uint32_t style_of(uint32_t id) { return style_for_player(id, player_of(id)); }
 static int32_t ax(uint64_t v, int i) { return (int16_t)(v >> (16 * i)); }
@@ -347,8 +348,13 @@ static void note_merged(void) {   // logs the players whose npad the game does n
         else LOG("hid: player %d's controller is not used: the game supports no npad %d", p + 1, p);
     }
 }
-void dm_pad_players(uint32_t mask) {
-    mask = (mask | 1u) & ((1u << DM_PLAYERS) - 1);
+// PEANUTS(upstream-candidate) begin: DM_CTL p<n> lines, a scripted player for local co-op
+// The front end's controllers and those DM_CTL's p<n> lines connect (players_script): a front end reporting its controllers again does not drop a scripted player
+static _Atomic uint32_t g_front_players = 1, g_sc_players;
+static void players_apply(void);
+void dm_pad_players(uint32_t mask) { atomic_store(&g_front_players, mask); players_apply(); }
+static void players_apply(void) {
+    uint32_t mask = (atomic_load(&g_front_players) | atomic_load(&g_sc_players) | 1u) & ((1u << DM_PLAYERS) - 1);
     uint32_t old = atomic_exchange(&g_players, mask);
     for (int p = 1; p < DM_PLAYERS; p++) if ((old ^ mask) >> p & 1) {
         if (!(mask >> p & 1)) dm_pad_set_player(p, 0, 0, 0, 0, 0);   // a controller that went away leaves nothing pressed
@@ -356,6 +362,19 @@ void dm_pad_players(uint32_t mask) {
     }
     note_merged();
 }
+// DM_CTL "p<n> on" connects player n's controller with no physical one behind it, "p<n> off" lets it go, "p<n> <keys>[~hold]" connects it and presses as a key line does, on that
+// player's controller path (a physical controller on the same player overwrites it)
+static void players_script(int p, char *keys) {
+    uint32_t bit = 1u << p;
+    if (!strcmp(keys, "off")) { atomic_fetch_and(&g_sc_players, ~bit); players_apply(); LOG("DM_CTL: player %d disconnected", p + 1); return; }
+    if (!(atomic_fetch_or(&g_sc_players, bit) & bit)) { players_apply(); LOG("DM_CTL: player %d connected (scripted)", p + 1); }
+    if (!strcmp(keys, "on")) return;
+    key_step st = {0, 0.15, 0}; char *h = strchr(keys, '~'); if (h) { *h = 0; st.hold = atof(h + 1); }
+    parse_keys(keys, &st);
+    LOG("DM_CTL: player %d press %#llx (hold %.2f s)", p + 1, (unsigned long long)st.btn, st.hold);
+    dm_pad_set_player(p, st.btn, st.lx, st.ly, st.rx, st.ry); usleep((useconds_t)(st.hold * 1e6)); dm_pad_set_player(p, 0, 0, 0, 0, 0);
+}
+// PEANUTS end
 // The players the game reads (bit p: player p + 1's npad is supported; all of them in a one-player game, where further controllers feed player 1), for the front end's
 // pad_slot_fill. The front end's callback moves its controllers on players the game does not read to free ones it reads: when the supported npads change and when the
 // controller applet opens (on a Switch the applet is where controllers are assigned to players)
@@ -483,8 +502,8 @@ static void fill(NpadState *s, uint32_t id, uint32_t style) {
     uint64_t b = 0; int32_t a[4] = {0};
     if (!pl) {
         keys_sync();   // DM_KEYS frame steps due in this frame, before the read
-        b = atomic_load(&g_btn) | atomic_exchange(&g_latch, 0);
-        uint64_t k = atomic_load(&g_axes); for (int i = 0; i < 4; i++) a[i] = ax(k, i);
+        b = atomic_load(&g_btn) | atomic_exchange(&g_latch, 0) | atomic_load(&g_cp_btn) | atomic_exchange(&g_cp_latch, 0);   // PEANUTS: and the companion's pad
+        uint64_t k = atomic_load(&g_axes), cp = atomic_load(&g_cp_axes); for (int i = 0; i < 4; i++) a[i] = pick(ax(k, i), ax(cp, i));
     }
     for (int p = 0; p < DM_PLAYERS; p++) if (src >> p & 1) {
         b |= atomic_load(&g_pad_btn[p]) | atomic_exchange(&g_pad_latch[p], 0);
@@ -520,9 +539,9 @@ static void fill(NpadState *s, uint32_t id, uint32_t style) {
 // The gate runs on the game's reading threads and must not block; the pointer is set once (an atomic store) and stays
 void (*_Atomic dm_pad_gate)(int slot, uint64_t *buttons, int32_t axes[4]);
 void dm_pad_raw(uint32_t *npad, uint64_t *buttons, int32_t axes[4]) {
-    uint32_t src = 1u | merged_players(); uint64_t b = atomic_load(&g_btn) | atomic_load(&g_sc_btn); int32_t a[4];
-    uint64_t k = atomic_load(&g_axes), c = atomic_load(&g_sc_axes);
-    for (int i = 0; i < 4; i++) a[i] = pick(ax(k, i), ax(c, i));
+    uint32_t src = 1u | merged_players(); uint64_t b = atomic_load(&g_btn) | atomic_load(&g_sc_btn) | atomic_load(&g_cp_btn); int32_t a[4];
+    uint64_t k = atomic_load(&g_axes), c = atomic_load(&g_sc_axes), cp = atomic_load(&g_cp_axes);
+    for (int i = 0; i < 4; i++) a[i] = pick(pick(ax(k, i), ax(c, i)), ax(cp, i));
     for (int p = 0; p < DM_PLAYERS; p++) if (src >> p & 1) { b |= atomic_load(&g_pad_btn[p]); uint64_t v = atomic_load(&g_pad_axes[p]); for (int i = 0; i < 4; i++) a[i] = pick(a[i], ax(v, i)); }
     b &= 0xffffull;
     if (a[0] < -STICK_THRESH) b |= 1u << 16;
@@ -546,12 +565,12 @@ void dm_pad_raw(uint32_t *npad, uint64_t *buttons, int32_t axes[4]) {
 // input source of this host reports them
 uint64_t dm_cheats_keys(void) {
     uint64_t b = 0; int32_t a[4] = {0};
-    b |= atomic_load(&g_btn);
+    b |= atomic_load(&g_btn) | atomic_load(&g_cp_btn);
     for (int p = 0; p < DM_PLAYERS; p++) {
         b |= atomic_load(&g_pad_btn[p]);
         uint64_t v = atomic_load(&g_pad_axes[p]); for (int i = 0; i < 4; i++) a[i] = pick(a[i], ax(v, i));
     }
-    uint64_t k = atomic_load(&g_axes); for (int i = 0; i < 4; i++) a[i] = pick(a[i], ax(k, i));
+    uint64_t k = atomic_load(&g_axes), cp = atomic_load(&g_cp_axes); for (int i = 0; i < 4; i++) a[i] = pick(pick(a[i], ax(k, i)), ax(cp, i));
     b &= 0xffffull;
     if (a[0] < -STICK_THRESH) b |= 1u << 16;
     if (a[1] > STICK_THRESH) b |= 1u << 17;
@@ -702,7 +721,7 @@ static int shaking(uint64_t t) { return t >= atomic_load(&g_shake_t0) && t < ato
 // Switch frame, DmGamepad.m): while a player's samples keep arriving (within
 // MOTION_STALE_NS on the host clock) their six-axis sensor reports them (motion_fusion.h) instead of lying flat; a shake (DM_BTN_SHAKE) still adds its side-to-side acceleration.
 // Every history entry is the newest sample, numbered by time. DM_MOTION=0 ignores live motion; DM_MOTION_AXES / DM_MOTION_ACC_SIGN map Apple's axes (motion_fusion.h);
-// DM_MOTION_GAIN sets the tilt correction (default 0.5); DM_MOTION_SENS scales the phone's rotation rates (a controller's are real turns) and DM_MOTION_DEADZONE (degrees / s) zeroes the small ones (motion_shape); DM_MOTION_LOG=1 logs player 1's mapped sample once a second, for checking the axes
+// DM_MOTION_SENS scales the phone's rotation rates (a controller's are real turns); DM_MOTION_LOG=1 logs player 1's mapped sample once a second, for checking the axes
 enum { MOTION_STALE_NS = 300000000 };
 // PEANUTS: hist: the last MOTION_HIST samples with their times (hist_n of them, the newest at hist_w - 1), for the history a game reads (motion_live_hist, six_states)
 enum { MOTION_HIST = 64 };
@@ -716,9 +735,7 @@ static void motion_env(void) {
     const char *e = getenv("DM_MOTION"); g_motion_off = e && !atoi(e);
     if (!motion_map_parse(&g_motion_map, getenv("DM_MOTION_AXES"))) LOG("[hid] DM_MOTION_AXES='%s' is not like \"x,-z,y\": using x,y,z", getenv("DM_MOTION_AXES"));
     if ((e = getenv("DM_MOTION_ACC_SIGN")) && atof(e) < 0) g_motion_map.acc_sign = -1;
-    if ((e = getenv("DM_MOTION_GAIN"))) g_motion_gain = (float)atof(e);
     if ((e = getenv("DM_MOTION_SENS")) && atof(e) > 0) atomic_store(&g_motion_sens, (float)atof(e));
-    if ((e = getenv("DM_MOTION_DEADZONE")) && atof(e) >= 0) g_motion_dz = (float)(atof(e) * M_PI / 180);   // degrees / s
     g_motion_log = (e = getenv("DM_MOTION_LOG")) && atoi(e);
     e = getenv("DM_PHONE_MOTION"); g_phone_mode = !e || !strcmp(e, "auto") ? -1 : !!atoi(e);
 }

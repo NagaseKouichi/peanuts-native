@@ -1,5 +1,5 @@
 // Peanuts Native, "NSP direct" stage 1: a game's RomFS read at run time straight from the player's dumps (NSP or XCI), with no imported .nup.
-// peanuts/docs/NSP-DIRECT.md is the design note.
+// peanuts-docs/development/NSP-DIRECT.md is the design note.
 //
 // The image is the index a .nup package or a DMROMFS1 image gives (dm/host/romfs_image.h: romfs_img, img_ent), built from the RomFS of the game's program
 // NCA -- the update's patch RomFS over the base's when the dumps hold an update -- so the host's lookups, listings and sizes (dm/host/hle_fs.c) are the same

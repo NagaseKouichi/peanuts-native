@@ -13,20 +13,21 @@ static const uint64_t TID = 0x0100FACE00B0B000ull;
 
 // The PFS0 containers at paths, as one PFS0 with all their files
 static void stitch(const char **paths, int n, const char *out) {
-    FxEnt e[32]; int ne = 0; FxBuf b = {0};
+    FxEnt *e = NULL; int ne = 0, cap = 0; FxBuf b = {0}; uint8_t **raw = calloc((size_t)n, sizeof *raw); if (!raw) abort();
     for (int i = 0; i < n; i++) {
         struct stat st; FILE *f = fopen(paths[i], "rb"); if (!f || stat(paths[i], &st)) { perror(paths[i]); abort(); }
         uint8_t *p = malloc((size_t)st.st_size); if (!p || fread(p, 1, (size_t)st.st_size, f) != (size_t)st.st_size) abort();
-        fclose(f);
+        fclose(f); raw[i] = p;
         uint32_t k, ss; memcpy(&k, p + 4, 4); memcpy(&ss, p + 8, 4);
         const uint8_t *names = p + 0x10 + 0x18 * k, *data = names + ss;
         for (uint32_t q = 0; q < k; q++) {
             const uint8_t *r = p + 0x10 + 0x18 * q; uint64_t off, sz; uint32_t no; memcpy(&off, r, 8); memcpy(&sz, r + 8, 8); memcpy(&no, r + 0x10, 4);
-            if (ne == 32) abort();
+            if (ne == cap) { cap = cap ? cap * 2 : 32; e = realloc(e, sizeof *e * (size_t)cap); if (!e) abort(); }
             snprintf(e[ne].name, sizeof e[ne].name, "%s", (const char *)names + no); e[ne].p = data + off; e[ne++].n = (size_t)sz;
         }
     }
-    fx_fs0(e, ne, 0, &b); fx_write(out, b.p, b.n); free(b.p);
+    fx_fs0(e, ne, 0, &b); fx_write(out, b.p, b.n); free(b.p); free(e);
+    for (int i = 0; i < n; i++) free(raw[i]); free(raw);
 }
 
 // The packages of a .nup as selectors, in order: "base,update/131072,addon/..."
@@ -85,6 +86,18 @@ int main(void) {
           bad += got != g.bf[i].size || memcmp(p, g.bf[i].data, got); n++; free(p);
       }
       CHECK(n > 5 && !bad, "%d files of the base read back, %d differ", n, bad); }
+
+    // A single merged NSP holding 70 add-ons before the base and update (72 titles, past the old 32/64 probe caps)
+    { enum { NA = 70 }; FxAddon many[NA]; const char *parts72[NA + 2]; char tag[24], big[500];
+      for (int i = 0; i < NA; i++) { snprintf(tag, sizeof tag, "pdlc-%02d", i + 1); fx_addon(&k, dir, tag, TID, i + 1, 0, 1, &many[i]); parts72[i] = many[i].path; }
+      parts72[NA] = g.base; parts72[NA + 1] = g.upd;
+      snprintf(big, sizeof big, "%s/many.nsp", dir); stitch(parts72, NA + 2, big);
+      NxImportInfo *all_info = NULL; int n = 0, bases = 0, upds = 0, dlcs = 0;
+      CHECK(!nximport_probe_all(big, &all_info, &n) && n == NA + 2 && all_info, "probe_all reads all %d titles from one merged NSP (%s)", n, nximport_last_error());
+      for (int i = 0; all_info && i < n; i++) { bases += all_info[i].kind == 0 && !strcmp(all_info[i].title_id, tid); upds += all_info[i].kind == 1; dlcs += all_info[i].kind == 2; }
+      CHECK(bases == 1 && upds == 1 && dlcs == NA, "merged NSP probe finds base (%d), update (%d) and all %d add-ons", bases, upds, dlcs);
+      free(all_info);
+      for (int i = 0; i < NA; i++) { for (int f = 0; f < many[i].nf; f++) free((void *)many[i].f[f].data); free(many[i].f); } }
 
     { DIR *d = opendir(dir); struct dirent *e; char p[800]; while (d && (e = readdir(d))) if (e->d_name[0] != '.') { snprintf(p, sizeof p, "%s/%s", dir, e->d_name); remove(p); } if (d) closedir(d); rmdir(dir); }
     printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);

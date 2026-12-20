@@ -51,28 +51,28 @@ shader_note	Super Mario Bros. Wonder shaders
 # Both interval-to-time branches read one atomically published ratio/seconds pair.
 fps_limit	60
 fps_limit_max	120
-fps_memory	ff773e90972d544eb79406eaa65396d5	time_step_pair_f32	%0x0	1	60:0.066666667
-fps_plan	ff773e90972d544eb79406eaa65396d5	clock	-	1
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a28	006342bd	p8:0x0
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a2c	084ea852	000140bd
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a30	4b5101b0	4b5101b0
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a34	0101271e	010540bd
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a38	e9031faa	e9031faa
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a3c	88220291	88220291
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a40	0af8af52	0af8af52
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a44	00d8215e	1f2003d5
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a48	0118211e	1f2003d5
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a8c	006342bd	p8:0x0
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a90	084ea852	000140bd
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a94	4b5101b0	4b5101b0
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a98	0101271e	010540bd
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a9c	e9031faa	e9031faa
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5aa0	88220291	88220291
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5aa4	0af8af52	0af8af52
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5aa8	00d8215e	1f2003d5
-fps_plan	ff773e90972d544eb79406eaa65396d5	m0xc5aac	0118211e	1f2003d5
-fps_plan	ff773e90972d544eb79406eaa65396d5	d0x0	-	0000803f
-fps_plan	ff773e90972d544eb79406eaa65396d5	d0x4	-	8988883c
+fpslocker	ff773e90972d544eb79406eaa65396d5	time_step_pair_f32	%0x0	1	60:0.066666667
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	clock	-	1
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a28	006342bd	p8:0x0
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a2c	084ea852	000140bd
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a30	4b5101b0	4b5101b0
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a34	0101271e	010540bd
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a38	e9031faa	e9031faa
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a3c	88220291	88220291
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a40	0af8af52	0af8af52
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a44	00d8215e	1f2003d5
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a48	0118211e	1f2003d5
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a8c	006342bd	p8:0x0
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a90	084ea852	000140bd
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a94	4b5101b0	4b5101b0
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a98	0101271e	010540bd
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5a9c	e9031faa	e9031faa
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5aa0	88220291	88220291
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5aa4	0af8af52	0af8af52
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5aa8	00d8215e	1f2003d5
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	m0xc5aac	0118211e	1f2003d5
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	d0x0	-	0000803f
+fpslocker_plan	ff773e90972d544eb79406eaa65396d5	d0x4	-	8988883c
 # PEANUTS begin: picture shapes, untested candidates (aspect_plan, dm/host/aspect_plan.h): Game settings > Display > Fill
 # NOT SEEN ON A DEVICE. Every place the 1.2.1 pack's main has the packed 1920x1080 sizes in code and the 16/9 float words (a scan of the code on 2026-11-21, no community patch behind them):
 # the 3D view may follow the screen, the 2D layer may not, or the game may draw wrongly or not start with Fill. Fit is unchanged. Take out the

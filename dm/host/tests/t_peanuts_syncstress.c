@@ -511,7 +511,7 @@ static void test_main_handoff_with_core_lock(void) {
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--main-handoff")) {   // PEANUTS
         signal(SIGALRM, on_alarm); alarm(5);
-        setenv("DM_CORE_LOCK", "1", 1);
+        setenv("DM_CORE_PREEMPT", "lock", 1);
         setenv("DM_CORE_LOCK_SECS", "0", 1);
         setenv("DM_MAIN_HANDOFF_NOTIFY", "1", 1);
         svc_thread_main_init();
@@ -522,7 +522,7 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) { if (!strcmp(argv[i], "--stops")) stops = 1; else secs = atoi(argv[i]); }
     { const char *e = getenv("SYNC_STALL_S"); if (e && atoi(e) > 0) g_stall_ns = (uint64_t)atoi(e) * 1000000000ull; }
     signal(SIGALRM, on_alarm); alarm((unsigned)secs + 120);
-    setenv("DM_PREEMPT", "0", 1);
+    setenv("DM_CORE_PREEMPT", "0", 1);
     svc_thread_main_init();
     part1();
     if (secs <= 0) { printf(g_fail ? "FAILED: %d\n" : "all passed%.0d\n", g_fail); fflush(stdout); _exit(g_fail ? 1 : 0); }

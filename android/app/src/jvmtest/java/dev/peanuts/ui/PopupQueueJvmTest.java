@@ -240,6 +240,16 @@ public final class PopupQueueJvmTest {
         q.still();
         yes(q.end("link", 1500), "ended");
         eq(0, q.waiting());
+        // Settings' samples: one at a time plays one; more at once plays that many and one more, which waits its turn
+        eq(1, PopupQueue.samples(1, 4));
+        eq(3, PopupQueue.samples(2, 4));
+        eq(5, PopupQueue.samples(4, 4));
+        eq(5, PopupQueue.samples(6, 4));
+        q = new PopupQueue();
+        for (int i = 0; i < PopupQueue.samples(2, 4); i++) q.push(Kind.INFO, "s" + i, "sample" + i, 3000, 0);
+        for (int i = 0; i < 2; i++) { s = q.next(0, 2, x -> false); yes(s != null && s.in, "sample " + i + " comes in"); q.still(); }
+        eq(null, q.next(0, 2, x -> false));
+        eq(1, q.waiting());
         System.out.println("ok");
     }
 }

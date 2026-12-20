@@ -22,6 +22,13 @@ void *guest_sym(const char *name)
     return reinterpret_cast<void *>(windows_guest_symbol(name));
 }
 
+// Movie output may exceed a reported capacity only when the complete
+// destination is mapped and writable by the guest.
+int dm_guest_unmapped(uintptr_t address, size_t size)
+{
+    return !windows_guest_writable(address, size);
+}
+
 int plat_mem_read(uint64_t address, void *out, size_t size)
 {
     if (!windows_guest_readable(address, size)) return -1;

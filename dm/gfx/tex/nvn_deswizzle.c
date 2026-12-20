@@ -9,6 +9,7 @@
 #include <string.h>
 
 int nvn_gob_switch2;   // see nvn_deswizzle.h
+uint32_t nvn_band_min_bytes = NVN_BAND_MIN_BYTES;   // see nvn_deswizzle.h
 
 static uint32_t gob_off(uint32_t x, uint32_t y) {
     if (nvn_gob_switch2) return (x % 64 / 32) * 256 + (y % 8 / 4) * 128 + (x % 32 / 16) * 64 + (y % 4 / 2) * 32 + (y % 2) * 16 + x % 16;
@@ -61,42 +62,86 @@ static int move(const nvn_texdesc *d, unsigned level, unsigned layer, uint8_t *b
     const uint16_t *kox = nvn_gob_switch2 ? kox2 : kox1, *koy = nvn_gob_switch2 ? koy2 : koy1;
     uint32_t bh = 1u << th, bd = 1u << td;
     uint64_t block = 512ull * bh * bd, gobs_x = (uint64_t)(lb + 63) >> 6, blocks_y = ((uint64_t)rows + 8 * bh - 1) >> (3 + th);
+    // A small level stays in the cache and the straight row walk is faster there (measured on the Thor: the band walk was 0.6 times as fast for 64 KB levels, 1.2 to 1.7 times for 512 KB and up)
+    // Aligned full-GOB reads benefit from the prefetched Windows walk
+    // even above the band threshold. Keep the band walk for large tails.
+    int aligned_read = 0;
+#ifdef _WIN32
+    aligned_read = to_linear && !(row_bytes & 63);
+#endif
+    if (aligned_read || (uint64_t)row_bytes * rows * slices < nvn_band_min_bytes) {
+        for (uint32_t z = 0; z < slices; z++) {
+            uint64_t zb = (uint64_t)(z >> td) * gobs_x * blocks_y * block + (uint64_t)(z & (bd - 1)) * bh * 512;
+            for (uint32_t y = y0; y < rows && y < y1; y++) {
+                uint64_t p = (uint64_t)(y >> (3 + th)) * gobs_x * block + (uint64_t)((y & (8 * bh - 1)) >> 3) * 512 + koy[y & 7];
+                uint8_t *row = lin + ((size_t)z * rows + y) * pitch;
+                uint64_t yb = zb + p;   // the row's segments: block column (j >> 2) at yb + j>>2 times block + kox[j & 3]
+                uint32_t nfull = row_bytes >> 4, tail = row_bytes & 15;
+#ifdef _WIN32
+                // Read each complete 64-byte by 8-row GOB before moving to the
+                // next block column. A row-at-a-time walk revisits the same
+                // cache lines after striding across the entire texture width.
+                if (to_linear && !(y & 7) && !(row_bytes & 63) && rows - y >= 8 && y1 - y >= 8) {
+                    for (uint32_t j = 0; j < nfull; j += 4) {
+                        const uint8_t *gob = bl + yb + (uint64_t)(j >> 2) * block;
+#if defined(__clang__) || defined(__GNUC__)
+                        if (j + 32 < nfull) __builtin_prefetch(gob + 8 * block);
+#endif
+                        for (unsigned r = 0; r < 8; r++) {
+                            const uint8_t *src = gob + koy[r];
+                            uint8_t *dst = row + r * pitch + (j << 4);
+                            memcpy(dst, src, 16);
+                            memcpy(dst + 16, src + kox[1], 16);
+                            memcpy(dst + 32, src + 256, 16);
+                            memcpy(dst + 48, src + kox[3], 16);
+                        }
+                    }
+                    y += 7;
+                    continue;
+                }
+#endif
+                // The full 16-byte segments take a constant-size copy (a memcpy of a runtime length is a call per segment);
+                // a row whose byte count is not divisible by 16 has a tail (e.g. R8 or RGB formats at an odd width).
+                if (to_linear) {
+                    for (uint32_t j = 0; j < nfull; j++) memcpy(row + (j << 4), bl + yb + ((uint64_t)(j >> 2) * block) + kox[j & 3], 16);
+                    if (tail) memcpy(row + (nfull << 4), bl + yb + ((uint64_t)(nfull >> 2) * block) + kox[nfull & 3], tail);
+                } else {
+                    for (uint32_t j = 0; j < nfull; j++) memcpy(bl + yb + ((uint64_t)(j >> 2) * block) + kox[j & 3], row + (j << 4), 16);
+                    if (tail) memcpy(bl + yb + ((uint64_t)(nfull >> 2) * block) + kox[nfull & 3], row + (nfull << 4), tail);
+                }
+            }
+        }
+        return 0;
+    }
+    // Storage order: a GOB (512 bytes) holds 8 rows of 64 bytes, and the GOBs of one block row sit a block apart. The walk is by GOB: for each
+    // band of 8 block rows, each GOB column is finished for all of the band's rows before the next one starts, so the block terms are
+    // worked out once per GOB and the storage is read in GOB-sized chunks rather than a piece from each of many blocks per row.
+    uint32_t last = y1 < rows ? y1 : rows, gob_cols = (row_bytes + 63) >> 6;
     for (uint32_t z = 0; z < slices; z++) {
         uint64_t zb = (uint64_t)(z >> td) * gobs_x * blocks_y * block + (uint64_t)(z & (bd - 1)) * bh * 512;
-        for (uint32_t y = y0; y < rows && y < y1; y++) {
-            uint64_t p = (uint64_t)(y >> (3 + th)) * gobs_x * block + (uint64_t)((y & (8 * bh - 1)) >> 3) * 512 + koy[y & 7];
-            uint8_t *row = lin + ((size_t)z * rows + y) * pitch;
-            uint64_t yb = zb + p;   // the row's segments: block column (j >> 2) at yb + j>>2 times block + kox[j & 3]
-            uint32_t nfull = row_bytes >> 4, tail = row_bytes & 15;
-            // Read each complete 64-byte by 8-row GOB before moving to the
-            // next block column. A row-at-a-time walk revisits the same
-            // cache lines after striding across the entire texture width.
-            if (to_linear && !(y & 7) && !(row_bytes & 63) && rows - y >= 8 && y1 - y >= 8) {
-                for (uint32_t j = 0; j < nfull; j += 4) {
-                    const uint8_t *gob = bl + yb + (uint64_t)(j >> 2) * block;
-#if defined(__clang__) || defined(__GNUC__)
-                    if (j + 32 < nfull) __builtin_prefetch(gob + 8 * block);
-#endif
-                    for (unsigned r = 0; r < 8; r++) {
-                        const uint8_t *src = gob + koy[r];
-                        uint8_t *dst = row + r * pitch + (j << 4);
-                        memcpy(dst, src, 16);
-                        memcpy(dst + 16, src + kox[1], 16);
-                        memcpy(dst + 32, src + 256, 16);
-                        memcpy(dst + 48, src + kox[3], 16);
+        for (uint32_t band = y0 & ~7u; band < last; band += 8) {
+            uint32_t k0 = band < y0 ? y0 - band : 0, k1 = last - band < 8 ? last - band : 8;   // this band's rows k0..k1-1 are wanted
+            uint8_t *gob = bl + zb + (uint64_t)(band >> (3 + th)) * gobs_x * block + (uint64_t)((band & (8 * bh - 1)) >> 3) * 512;
+            uint8_t *dst = lin + ((size_t)z * rows + band) * pitch;
+            for (uint32_t c = 0; c < gob_cols; c++, gob += block, dst += 64) {
+                uint32_t width = row_bytes - (c << 6) < 64 ? row_bytes - (c << 6) : 64;   // bytes of this GOB column that the row has
+                if (width == 64 && k1 - k0 == 8) {   // a whole GOB: constant trip counts and constant-size copies, which the compiler unrolls and inlines
+                    uint8_t *px = dst;
+                    if (to_linear) for (int k = 0; k < 8; k++, px += pitch) { const uint8_t *s = gob + koy[k]; for (int q = 0; q < 4; q++) memcpy(px + q * 16, s + kox[q], 16); }
+                    else           for (int k = 0; k < 8; k++, px += pitch) { uint8_t *s = gob + koy[k]; for (int q = 0; q < 4; q++) memcpy(s + kox[q], px + q * 16, 16); }
+                    continue;
+                }
+                for (uint32_t q = 0; q * 16 < width; q++) {
+                    uint32_t n = width - q * 16 < 16 ? width - q * 16 : 16;
+                    uint8_t *st = gob + kox[q], *px = dst + q * 16;
+                    if (n == 16) {
+                        if (to_linear) for (uint32_t k = k0; k < k1; k++) memcpy(px + (size_t)k * pitch, st + koy[k], 16);
+                        else           for (uint32_t k = k0; k < k1; k++) memcpy(st + koy[k], px + (size_t)k * pitch, 16);
+                    } else {
+                        if (to_linear) for (uint32_t k = k0; k < k1; k++) memcpy(px + (size_t)k * pitch, st + koy[k], n);
+                        else           for (uint32_t k = k0; k < k1; k++) memcpy(st + koy[k], px + (size_t)k * pitch, n);
                     }
                 }
-                y += 7;
-                continue;
-            }
-            // The full 16-byte segments take a constant-size copy (a memcpy of a runtime length is a call per segment);
-            // a row whose byte count is not divisible by 16 has a tail (e.g. R8 or RGB formats at an odd width).
-            if (to_linear) {
-                for (uint32_t j = 0; j < nfull; j++) memcpy(row + (j << 4), bl + yb + ((uint64_t)(j >> 2) * block) + kox[j & 3], 16);
-                if (tail) memcpy(row + (nfull << 4), bl + yb + ((uint64_t)(nfull >> 2) * block) + kox[nfull & 3], tail);
-            } else {
-                for (uint32_t j = 0; j < nfull; j++) memcpy(bl + yb + ((uint64_t)(j >> 2) * block) + kox[j & 3], row + (j << 4), 16);
-                if (tail) memcpy(bl + yb + ((uint64_t)(nfull >> 2) * block) + kox[nfull & 3], row + (nfull << 4), tail);
             }
         }
     }

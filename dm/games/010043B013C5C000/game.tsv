@@ -1,0 +1,42 @@
+# NEO: The World Ends with You (Square Enix), update 1.03 = v196608 over the base game. Unity 2019.4.16f1 IL2CPP with CRIWARE and FMOD, SDK 10.4.1, NVN.
+# Started from build_ipa_from_nsp.py's provisional profile. sdk and subsdk0 are the same files as PICROSS S GENESIS & Master System edition's (010089701567A000, Unity 2019.4, SDK 10.4.1),
+# whose memory rows this profile follows.
+# The shaders are Unity Shader objects in the UnityFS bundles (5,864) and 11 whole GLSLC outputs in main; movies are CRI .usm.
+
+# ---- Identity ----
+title_id	010043B013C5C000
+program_id	010043B013C5C000
+
+# ---- App ----
+name	NEO: The World Ends with You
+ipa	NEOTheWorldEndsWithYou.ipa
+app_category	public.app-category.role-playing-games
+
+# ---- Versions ----
+build	v196608	1.03	main=59fdec2df3dffe4a8d2dc772025585b2	subsdk0=84e50460493a12f26100e5150fbff271	sdk=d9add76fc264863d85fbbd1d70076c76
+package	v196608
+shader_versions	v196608
+
+# ---- Files ----
+# subsdk0 is Nintendo's movie library
+modules	main subsdk0 sdk
+romfs_marker	Data/StreamingAssets/Assets/cri/movie/S109Ep29.usm
+zip_store	.cpk:.dat:.unity3d:.usm
+
+# ---- Memory ----
+# the NPDM declares 16 MB of system resource (virtual address memory) and main sets a heap
+# PICROSS S GENESIS's rows (same SDK and Unity): its Unity allocator was refused (AllocateAddressRegion 0x1803) with the survey's 0x140000000 / 0x118000000 and needed 8 GB more alias region.
+# Measured on an AYN Thor (2026-12-08, 14.5 min of play): the alias region mapped up to +3.21 GB of these 12.38 GB, no allocation refused; footprint up to 2.8 GB
+# The stack region is Horizon's own for a 39-bit address space, 2 GB (as Sea of Stars; reserved without commit). With the default 256 MB, the Unity thread pool's 8 MB stacks found
+# no free place on one boot of five (the device smoke run, 2026-12-08): CreateThread aborted in nn::os CreateAliasStackUnsafe at about 110 s, with some 46 stacks mapped (as Super Monkey Ball Banana Rumble).
+# mem_reserve = 0x10000000 + mem_alias + mem_stack + 0x8000000
+mem_reserve	0x3B0000000
+mem_alias	0x318000000
+mem_stack	0x80000000
+# the NPDM declares 16 MB of system resource
+sys_resource	0x1000000
+address_space	39
+
+# ---- Shader split ----
+shader_groups	/Data/=data
+shader_note	NEO: The World Ends with You shaders (Unity Shader objects)

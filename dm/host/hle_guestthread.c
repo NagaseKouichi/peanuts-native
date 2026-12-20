@@ -11,7 +11,24 @@ typedef void (*tt_fn)(void *tt);
 static void *need(const char *n) { void *p = guest_sym(n); if (!p) die("host guest thread: missing symbol %s", n); return p; }
 // an entry shim: first register the thread as host-created (hle_thread.c dm_yield_to_core_peers does not wait for them), then run fn
 typedef struct { void (*fn)(void *); void *arg; } spawn_arg;
-typedef struct { _Alignas(16) uint8_t tt[0x200]; void *stack_alloc; } host_thread;
+typedef struct { _Alignas(16) uint8_t tt[0x200]; void *stack_alloc; uint64_t stack_region, stack_pages; } host_thread;
+// The stack from the SDK's virtual address memory when the game's malloc gives none: WWE 2K18 (SDK 3.4.0) defines malloc in main over a StandardAllocator it never
+// initializes (main+0x173c7b8 returns NULL while main+0x3836560 is 0) and hands its whole 1.36 GB heap to allocators of its own in nninitStartup, so the audio renderer's
+// render thread died here. AllocateAddressRegion + AllocateMemoryPages take the stack from the alias region through the SDK's own bookkeeping (the game's regions stay
+// apart), as guest memory CreateThread can map. 0 = no virtual address memory (no system resource in the NPDM) or the SDK refused
+static int stack_from_vam(host_thread *t, size_t size) {
+    int (*is_vam)(void) = guest_sym("_ZN2nn2os29IsVirtualAddressMemoryEnabledEv");
+    int (*region)(uint64_t *, size_t) = guest_sym("_ZN2nn2os21AllocateAddressRegionEPmm");
+    int (*pages)(uint64_t, size_t) = guest_sym("_ZN2nn2os19AllocateMemoryPagesEmm");
+    int (*unregion)(uint64_t) = guest_sym("_ZN2nn2os17FreeAddressRegionEm");
+    if (!is_vam || !region || !pages || !unregion || !(is_vam() & 1)) return 0;
+    size_t rsize = (size + 0x1fffff) & ~(size_t)0x1fffff;   // whole 2 MB blocks for the region, pages for the stack alone
+    uint64_t a = 0; int rc = region(&a, rsize);
+    if (rc || !a) { LOG("[RED] host guest thread: AllocateAddressRegion %#zx failed %#x", rsize, rc); return 0; }
+    if ((rc = pages(a, size))) { LOG("[RED] host guest thread: AllocateMemoryPages %#zx failed %#x", size, rc); unregion(a); return 0; }
+    t->stack_region = a; t->stack_pages = size;
+    return 1;
+}
 void dm_thread_mark_host(void);
 static void spawn_tramp(void *p) { spawn_arg a = *(spawn_arg *)p; free(p); dm_thread_mark_host(); a.fn(a.arg); }
 void *dm_guest_thread_spawn(void (*fn)(void *), void *arg, int prio, size_t stack_size) {
@@ -23,8 +40,12 @@ void *dm_guest_thread_spawn(void (*fn)(void *), void *arg, int prio, size_t stac
     // guest backing/state (the audio worker failed here in Tears of the Kingdom).
     // Use SDK malloc, retaining the raw pointer until DestroyThread copies back.
     t->stack_alloc = ((void *(*)(size_t))need("malloc"))(stack_size + 0xfff);
-    if (!t->stack_alloc) die("host guest thread: stack allocation failed");
-    void *stack = (void *)(((uintptr_t)t->stack_alloc + 0xfff) & ~(uintptr_t)0xfff);
+    void *stack;
+    if (t->stack_alloc) stack = (void *)(((uintptr_t)t->stack_alloc + 0xfff) & ~(uintptr_t)0xfff);
+    else if (stack_from_vam(t, stack_size)) {
+        stack = (void *)(uintptr_t)t->stack_region;
+        static _Atomic int once; if (!atomic_fetch_add(&once, 1)) LOG("host guest thread: the game's malloc gave no stack; stacks come from virtual address memory (%#zx at %p)", stack_size, stack);
+    } else die("host guest thread: stack allocation failed");
     int rc = ((create_fn)need("_ZN2nn2os12CreateThreadEPNS0_10ThreadTypeEPFvPvES3_S3_mi"))(t->tt, fn, arg, stack, stack_size, prio);
     if (rc) die("host guest thread: CreateThread failed %#x", rc);
     ((tt_fn)need("_ZN2nn2os11StartThreadEPNS0_10ThreadTypeE"))(t->tt);
@@ -34,7 +55,11 @@ void dm_guest_thread_join(void *tt) {
     ((tt_fn)need("_ZN2nn2os10WaitThreadEPNS0_10ThreadTypeE"))(tt);
     ((tt_fn)need("_ZN2nn2os13DestroyThreadEPNS0_10ThreadTypeE"))(tt);
     host_thread *t = tt;
-    ((void (*)(void *))need("free"))(t->stack_alloc);
+    if (t->stack_alloc) ((void (*)(void *))need("free"))(t->stack_alloc);
+    else if (t->stack_region) {
+        ((int (*)(uint64_t, size_t))need("_ZN2nn2os15FreeMemoryPagesEmm"))(t->stack_region, t->stack_pages);
+        ((int (*)(uint64_t))need("_ZN2nn2os17FreeAddressRegionEm"))(t->stack_region);
+    }
     free(t);
 }
 

@@ -1,4 +1,4 @@
-// PEANUTS: draws that write no colour on Qualcomm's own driver (docs/reference/rendering.md "Effects in 32x32 cells on Qualcomm's driver: a draw that
+// PEANUTS: draws that write no colour on Qualcomm's own driver (peanuts-docs/reference/rendering.md "Effects in 32x32 cells on Qualcomm's driver: a draw that
 // writes no colour gets wrong pixel shader inputs"). The driver (512.676, Adreno 740) gives such a draw's pixel shader wrong inputs: every pixel of a 16x16
 // block reads one stale value. With any colour channel written they are right. DM_VK_DEPTH_ONLY_BLEND (vka_pso.c pstate_fill) writes every channel of the
 // targets chosen here through blend ZERO, ONE, which leaves them as they were.

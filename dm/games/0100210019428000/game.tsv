@@ -1,0 +1,43 @@
+# Prince of Persia: The Lost Crown: Ubisoft Montpellier, Unity 2021.3.29f1 (IL2CPP) with Wwise and FMOD on NVN, SDK 16.2.4.
+# Modules main, subsdk0 (NintendoSDK_movie) and sdk. Update 1.4.2 (v851968) over the base game; the three DLC are licences only.
+# Started from the provisional profile of scripts/build_ipa_from_nsp.py.
+
+# ---- Identity ----
+title_id	0100210019428000
+program_id	0100210019428000
+
+# ---- App ----
+name	Prince of Persia: The Lost Crown
+ipa	PrinceOfPersiaTheLostCrown.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v851968	1.4.2	main=28adafae7fadc319c75e49e8d962e278	subsdk0=091bc184412bfb0ec5e395eafa4f7dd1	sdk=12f161039300861f1054371f0e36b8c9
+package	v851968
+shader_versions	v851968
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 sdk
+romfs_marker	Data/StreamingAssets/aa/Switch/kit_npc_common_assets_all.bundle
+zip_store	.assets:.bundle:.dat:.json:.nro:.ress:.webm
+
+# ---- Memory ----
+# the NPDM declares 16 MB of system resource
+sys_resource	0x1000000
+# the NPDM declares a 39-bit address space: the Switch's 64 GB alias region, reserved without commit
+address_space	39
+# 256 MB front + 16 GB alias + 2 GB stack + 128 MB heap (address space only) and a 3.285 GB hardware pool. Measured on Turnip (AYN Thor): the runs
+# through the prologue mapped at most 2.26 GB of the pool, with no refusal and no low-memory kill (the note's Memory); a smaller layout was not tried
+mem_reserve	0x498000000
+mem_alias	0x400000000
+mem_stack	0x80000000
+app_pool	0xCD500000
+
+# ---- Compatibility ----
+# checked with the newest default gates (DM_VK_IMG_DECL_REMAKE at epoch 1, DM_VK_IMG_DEAD and DM_VK_TEX_LINGER_FRESH at epoch 2): the note's Status
+baseline	2
+
+# ---- Shader split ----
+shader_groups	/Data/=data /.nrr/=nrr /Plugins/=plugins
+shader_note	Prince of Persia: The Lost Crown shaders

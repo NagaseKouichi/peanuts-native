@@ -52,5 +52,5 @@ Two DLC, `01007C600EB43006` and `01007C600EB43008` (T-shirts), each a 4-byte dum
 - The 3D game after the Deathman prologue: not reached (the boss was not beaten; no save before it).
 - Game owned runs uncapped with display pacing (`present_interval display`) rather than at the game's own rate: here 118.6 fps instead of 30.
 - Not tested: saves, Qualcomm's system driver.
-- SDK 10.4.1: NVN object sizes per docs/reference/nvn-objects.md.
+- SDK 10.4.1: NVN object sizes per peanuts-docs/reference/nvn-objects.md.
 - Companion: none.

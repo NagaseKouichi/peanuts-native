@@ -13,7 +13,7 @@
 # body digest alone (a callee changed), then a window of relocation-masked instructions that occurs once in the whole
 # text. No approximate similarity is used, and the original words of a code site are checked however it was found.
 # The compiled file is plain Atmosphère text, so every engine runs it: nxnative's host, a Switch, Ryujinx, yuzu forks.
-# The source format and the commands are described in docs/development.md, "Cheats that survive game updates".
+# The source format and the commands are described in peanuts-docs/development/development.md, "Cheats that survive game updates".
 #
 # Usage:
 #   cheat_anchor.py import  <cheats.txt> --nso <ExeFS/main of the file's build> -o <game>.cheats.toml

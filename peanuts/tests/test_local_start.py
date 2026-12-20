@@ -5,7 +5,7 @@
   not Local.
 - GuardHarness: GameActivity.guard's own body (cut out of GameActivity.java and compiled) keeps the line objects, so the placeholder LocalStart.lines
   writes reaches LocalStart.complete; and a start that is not Local gives exactly the lines it gave before the hook.
-- Every key of a Local start's lines is in docs/env_switches.tsv, so GameActivity's unknown-switch check (Readiness.unknownSwitches over the same names,
+- Every key of a Local start's lines is in peanuts-docs/reference/env_switches.tsv, so GameActivity's unknown-switch check (Readiness.unknownSwitches over the same names,
   BuildConfig.NX_ENV_SWITCHES) flags none of them.
 - The two hooks in GameActivity.start, each once and marked, and the hook list and inventory rows.
 The JVM parts are skipped without a JDK."""
@@ -21,12 +21,13 @@ APP = REPO / 'android/app/src'
 LOCAL = APP / 'main/java/dev/peanuts/local'
 TEST = APP / 'jvmtest/java/dev/peanuts/local/ArmedStartJvmTest.java'
 GAME = APP / 'main/java/dev/nxnative/android/GameActivity.java'
-SWITCHES = REPO / 'docs/env_switches.tsv'
+SWITCHES = REPO / 'peanuts-docs/reference/env_switches.tsv'
 
-HOOK_A = ('user.addAll(guard(dev.peanuts.local.LocalStart.lines(this, id, LinkPlay.env(this, id)), "Link Play", false));   '
+HOOK_A = ('user.addAll(guard(dev.peanuts.play.PlayMode.lines(this, id, LinkPlay.env(this, id)), "Link Play", false));   '
           '// Game settings › Link Play (before the typed lines, which win)   // PEANUTS: ')
-HOOK_0 = 'if (dev.peanuts.local.LocalStart.hold(this, id, overlay, this::start)) return;   // PEANUTS: '
-HOOK_B = 'dev.peanuts.local.LocalStart.complete(this, env, user);   // PEANUTS: '
+HOOK_0 = 'if (dev.peanuts.play.PlayMode.hold(this, id, overlay, this::start)) return;   // PEANUTS: '
+HOOK_B = 'dev.peanuts.play.PlayMode.complete(this, env, user);   // PEANUTS: '
+PLAY = APP / 'main/java/dev/peanuts/play/PlayMode.java'
 
 HARNESS = '''package dev.peanuts.local;
 
@@ -91,10 +92,14 @@ class Wiring(unittest.TestCase):
         self.assertEqual(g.count(HOOK_B), 1)
         self.assertEqual(g.count(HOOK_0), 1)
         self.assertLess(g.index('if (readinessHold(id, pack)) return;'), g.index(HOOK_0))
-        self.assertLess(g.index(HOOK_0), g.index('LocalStart.lines('), 'the armed start is taken before its lines')
+        self.assertLess(g.index(HOOK_0), g.index('PlayMode.lines('), 'the armed start is taken before its lines')
         self.assertNotIn('user.addAll(guard(LinkPlay.env(this, id), "Link Play", false));', g)
-        self.assertLess(g.index('LocalStart.lines('), g.index('List<String> extra = guard(envLines(Prefs.gameEnv(this, id))'), 'before the typed lines')
-        self.assertIn(HOOK_B + "a Local start's mods value from what it runs, its Wi-Fi lock and room beacon (LocalStart)\n            env.addAll(user);", g)
+        self.assertLess(g.index('PlayMode.lines('), g.index('List<String> extra = guard(envLines(Prefs.gameEnv(this, id))'), 'before the typed lines')
+        self.assertIn(HOOK_B + "a Local start's mods value from what it runs, its Wi-Fi lock and room beacon; online play's lines when the start goes online (PlayMode)\n            env.addAll(user);", g)
+        p = PLAY.read_text(encoding='utf-8')   # PlayMode hands each hook to LocalStart first, so a Local start's lines are what they were
+        self.assertIn('        if (LocalStart.hold(a, titleId, note, again)) return true;', p)
+        self.assertIn('        return LocalStart.lines(a, titleId, linkPlay);', p)
+        self.assertIn('        LocalStart.complete(a, env, user);\n', p)
         self.assertLess(g.index('cheatsEnv(id, pack, packDir, env);', g.index('private void start()')), g.index(HOOK_B), 'after the cheats are installed')
 
     def test_not_local_returns_link_play(self):
@@ -114,11 +119,16 @@ class Wiring(unittest.TestCase):
     def test_mod_files_are_read_off_the_ui_thread(self):
         s = (LOCAL / 'LocalStart.java').read_text(encoding='utf-8')
         hold = method(s, '    public static boolean hold(Activity a, String titleId, TextView note, Runnable again) {')
-        self.assertLess(hold.index('new Thread(() -> {'), hold.index('ModsFingerprint.lines('))
-        self.assertLess(hold.index('ModsFingerprint.lines('), hold.index('ui.post(() -> {'))
+        self.assertLess(hold.index('new Thread(() -> {'), hold.index('modLines(a, titleId, game, pack)'))
+        self.assertLess(hold.index('modLines(a, titleId, game, pack)'), hold.index('ui.post(() -> {'))
+        self.assertIn('ModsFingerprint.lines(contributing(', method(s, '    public static List<String> modLines(Context c, String titleId, File game, File pack) {'))
         complete = method(s, '    public static void complete(Activity a, List<String> env, List<String> user) {')
-        self.assertIn('ModsFingerprint.lines(Collections.emptyList(), ', complete)   # only the cheats and the variant: no mod file is read here
-        self.assertNotIn('Hashes', complete)
+        self.assertIn('modsValue(modLines, all)', complete)
+        value = method(s, '    public static String modsValue(List<String> modLines, List<String> all) {')
+        self.assertIn('ModsFingerprint.lines(Collections.emptyList(), ', value)   # only the cheats and the variant: no mod file is read here
+        self.assertNotIn('Hashes', complete + value)
+        p = method(PLAY.read_text(encoding='utf-8'), '    public static boolean hold(Activity a, String titleId, TextView note, Runnable again) {')
+        self.assertLess(p.index('new Thread(() -> {'), p.index('LocalStart.modLines('), 'an online start without Local reads its mods off the UI thread too')
 
     def test_hook_list(self):
         self.assertIn('LocalStart.hold', (REPO / 'PEANUTS.md').read_text(encoding='utf-8'))
@@ -153,7 +163,7 @@ class Jvm(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             h = Path(t) / 'GuardHarness.java'
             h.write_text(HARNESS % {'protected': prot, 'guard': guard.strip()}, encoding='utf-8')
-            out = self.run_java([LOCAL / 'ArmedStart.java', LOCAL / 'RoomCode.java', h], 'dev.peanuts.local.GuardHarness')
+            out = self.run_java([LOCAL / 'ArmedStart.java', LOCAL / 'RoomCode.java', APP / 'main/java/dev/peanuts/online/OnlineEnv.java', h], 'dev.peanuts.local.GuardHarness')   # guard refuses online play's keys (OnlineEnv)
         self.assertEqual(out[-1], 'ok')
         keys = set(out[:-1])
         self.assertEqual(keys, {'DM_COOP', 'DM_COOP_DISCOVERY', 'DM_UID', 'DM_COOP_MODS', 'DM_COOP_INTERNET', 'DM_COOP_ROOM'})

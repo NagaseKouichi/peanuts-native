@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.1.1	2026-12-10	0.2.0	3ac9ca3959347ed5a3147c666564eb7703cb312672c88fe319c7fb1afd7aa1ba
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.1.0	2026-11-20	0.1.6	57c15909c85f17f3cdf9b10ceafa6b390e5bbe30c394547d0917b6194c8c2eb8
 game	Builds update 1.0.4 too.	skyhong2002	192
 version	1.0.0	2026-11-20	0.1.6

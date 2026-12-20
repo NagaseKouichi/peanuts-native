@@ -54,7 +54,7 @@ final class CompanionPage {
     CompanionPage(Context context, Window window, String gameName) { this(context, window, gameName, false); }
 
     /** beside: in the game's own window (CompanionBeside): no window of its own to set up, and the page in a SurfaceView, so a new frame of the page does not
-     *  make the game's window draw again (docs/reference/frame-rate.md, the overlay as views over the game's SurfaceView) */
+     *  make the game's window draw again (peanuts-docs/reference/frame-rate.md, the overlay as views over the game's SurfaceView) */
     CompanionPage(Context context, Window window, String gameName, boolean beside) {
         this.context = context;
         this.window = beside ? null : window;

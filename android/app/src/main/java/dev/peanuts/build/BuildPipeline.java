@@ -456,6 +456,12 @@ public final class BuildPipeline {
         release(c);
     }
 
+    /**
+     * The title IDs of the other programs of a game this app has profiles for ("" for none): SONIC X SHADOW GENERATIONS' Sonic Generations is its program 1.
+     * Such a game is never played from its NSP/XCI directly, which reads program 0 only: its build imports one .nup for all of them (BuildService.directTakes, #2603)
+     */
+    public static String otherPrograms(String titleId) { return Upstream.otherPrograms(titleId); }
+
     /** Whether a built game's pack fits this app as it is, as its build would find (Build all that need it); off the main thread: it reads the pack and the game's code */
     public static boolean upToDate(Context c, File game, String titleId, File packDir) {
         return new Prepare(c).upToDate(packDir, game, titleId);

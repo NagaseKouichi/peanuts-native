@@ -1,0 +1,41 @@
+# Game profile of The Walking Dead: The Complete First Season (Switch, update 1.0.1 / v65536), Telltale Tool, nnSdk-4_5_0-Release, NVN.
+# PEANUTS: a Peanuts Native profile; whole file Peanuts' own
+# Format: see dm/games/README.md
+
+# ---- Identity ----
+title_id	010029200B6AA000
+program_id	010029200B6AA000
+
+# ---- App ----
+name	The Walking Dead: The Complete First Season
+ipa	WalkingDeadS1.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v65536	1.0.1	main=01fed56891df8d96fc7e3aafcc53324f	sdk=d95547528dcd684e2813ec83d338a472
+package	v65536
+shader_versions	v65536
+
+# ---- Files ----
+# every module main imports from
+modules	main sdk
+romfs_marker	WDG_nx_WalkingDead106_txmesh.ttarch2
+zip_store	.ttarch2
+
+# ---- Memory ----
+# main sets a heap of at most the pool − 64 MB: a 3328 MB heap region
+mem_reserve	0x100000000
+mem_alias	0x10000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon (Big Brain Academy: Brain vs. Brain sets a heap only then)
+sys_resource	0x0
+
+# ---- Shader split ----
+shader_groups	/=romfs
+shader_note	The Walking Dead: The Complete First Season shaders
+
+# ---- Frame rate ----
+# PEANUTS: verified normal 1x game speed at 30, 60, and 120 fps on Android (OnePlus Pad 2 / AYN Thor, Turnip T30 & Qualcomm); exposes 20-120 fps caps + Game owned (default 60 fps).
+fps_limit_present	1
+fps_limit_max	120

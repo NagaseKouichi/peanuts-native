@@ -25,7 +25,8 @@ import dev.peanuts.mods.ModsTab;
  *     App › Mods tab nor the game's Show in the game hides it) and the tab to open on (the last one shown, by name, kept across runs);</li>   <!-- PEANUTS: #827 -->
  * <li>build: {@link #build} builds the Mods tab when it is the one shown, and keeps which tab shows;</li>
  * <li>the Peanuts tab (InGamePeanuts, dev.peanuts.ingame.PeanutsTab) first on the rail, Performance and Display after it;</li>
- * <li>Peanuts Local: the Players tab (dev.peanuts.ingame.PlayersTab) while the run has a co-op node, after Mods and before Controls;</li>
+ * <li>Peanuts Local: the Players tab (dev.peanuts.ingame.PlayersTab) while the run has a co-op node, or its game is one Nextendo knows (its Online card), after
+ *     Mods and before Controls;</li>
  * <li>General: its cheat switches only when there is no Mods tab ({@link #shows});</li>
  * <li>padKey: Y and X on the Mods tab ({@link #padKey});</li>
  * <li>tabBar: with five tabs each as wide as its label, and the tab text fit after the bar's layout ({@link #afterLayout}).</li>
@@ -50,7 +51,7 @@ final class ModsPanel {
         if (shows) names.add(CHEATS);
         if (mods) names.add(MODS);
         if (dev.peanuts.amiibo.AmiiboTab.wanted(a, titleId)) names.add(dev.peanuts.amiibo.AmiiboTab.NAME);   // PEANUTS: the amiibo tab for a game that uses amiibo (#582)
-        if (dev.peanuts.local.LocalStart.on() || dev.peanuts.Bridge.localRoomSafe().present) names.add(PLAYERS);   // Peanuts Local: who is in the room (dev.peanuts.ingame.PlayersTab); PEANUTS: from the start, not only once the game made its node
+        if (dev.peanuts.local.LocalStart.on() || dev.peanuts.Bridge.localRoomSafe().present || dev.peanuts.play.PlayMode.online().offered()) names.add(PLAYERS);   // Peanuts Local: who is in the room (dev.peanuts.ingame.PlayersTab); PEANUTS: from the start, not only once the game made its node
         names.add("Controls");
         names.add("General");
         SidePanel.TAB_NAMES = names.toArray(new String[0]);
@@ -69,7 +70,7 @@ final class ModsPanel {
         String name = SidePanel.TAB_NAMES[Math.min(tab, SidePanel.TAB_NAMES.length - 1)];
         ModsTab.lastTab(a, name);
         if (dev.peanuts.amiibo.AmiiboTab.NAME.equals(name)) { ModsTab.left(); dev.peanuts.amiibo.AmiiboTab.fill(a, box, host(p, a)); return true; }   // PEANUTS: the amiibo tab (#582)
-        if (PLAYERS.equals(name)) { ModsTab.left(); dev.peanuts.ingame.PlayersTab.fill(a, box, v -> style(a, v), InGamePanel.keys(a)); return true; }
+        if (PLAYERS.equals(name)) { ModsTab.left(); dev.peanuts.ingame.PlayersTab.fill(a, box, v -> style(a, v), device -> InGamePanel.keys(a, device), dev.peanuts.ingame.OnlineCard.CARD); return true; }
         if (!MODS.equals(name) && !CHEATS.equals(name)) { ModsTab.left(); return InGamePeanuts.build(a, box, name); }
         ModsTab.fill(a, box, new ModsTab.Host() {
             @Override public void close() { p.close(); }
@@ -168,6 +169,7 @@ final class ModsPanel {
         if (am != null) am.set(AlarmManager.ELAPSED_REALTIME, android.os.SystemClock.elapsedRealtime() + 800, pi);
         Native.note("restarted by the user (the in-game panel's Mods tab)");
         ExitWatch.stopped();
+        dev.peanuts.online.OnlineBeat.end(a);   // PEANUTS: the kill skips onDestroy, so the online start's end goes to Nextendo here
         dev.peanuts.launch.PlayTime.stopped(a);   // PEANUTS: the kill skips onDestroy, so the play time and Last run are written here
         android.os.Process.killProcess(android.os.Process.myPid());
     }

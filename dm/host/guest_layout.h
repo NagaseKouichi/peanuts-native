@@ -28,3 +28,14 @@ static inline guest_alias_t guest_alias(uint64_t reserve, uint64_t profile_alias
     r.reserve = reserve - profile_alias + r.alias;
     return r;
 }
+
+// SDK 0.12.17 constructs the stack allocator at resource manager + 0x40 in nnosInitialize. Its byte range is
+// [0x8000000, 0x80000000) with four guard pages added to the stored end. Only take that initialized layout in writable data.
+static inline uint64_t *guest_legacy_stack(uint8_t *base, size_t data_off, size_t key_page_off, const void *resource) {
+    if ((uintptr_t)resource < (uintptr_t)base || (uintptr_t)resource % _Alignof(uint64_t)) return NULL;
+    size_t off = (uintptr_t)resource - (uintptr_t)base;
+    const size_t stack_off = 0x40;
+    if (off < data_off || off > key_page_off || key_page_off - off < stack_off + 4 * sizeof(uint64_t)) return NULL;
+    uint64_t *stack = (uint64_t *)(base + off + stack_off);
+    return stack[1] == 0x8000 && stack[2] == 0x80004 && stack[3] == 4 ? stack : NULL;
+}

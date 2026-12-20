@@ -28,7 +28,7 @@ Measured on the AYN Thor (Snapdragon 8 Gen 2), Android 13, Turnip 27.0.0-R2, 202
 
 ## Open
 
-- **Build in the app** needs its first pass to pack an empty library for a profile whose every shader is a run-time output, and then go on to the capture boot (`docs/reference/shaders.md`, "Built-in shaders compiled with the game's own GLSLC"). With that, Build from the `.nup` on the AYN Thor captured the 43 shaders and ended ready in 2 min 15 s, with a library byte-identical to the PC-built one. Without it the first pass stops ("found no shaders in the game files"): use a PC pack with `DM_GLSLC_CAPTURE`. Build from the NSPs stops earlier on that phone's keys file (no `key_area_key_application_0c`).
+- **Build in the app** needs its first pass to pack an empty library for a profile whose every shader is a run-time output, and then go on to the capture boot (`peanuts-docs/reference/shaders.md`, "Built-in shaders compiled with the game's own GLSLC"). With that, Build from the `.nup` on the AYN Thor captured the 43 shaders and ended ready in 2 min 15 s, with a library byte-identical to the PC-built one. Without it the first pass stops ("found no shaders in the game files"): use a PC pack with `DM_GLSLC_CAPTURE`. Build from the NSPs stops earlier on that phone's keys file (no `key_area_key_application_0c`).
 - Memory keys are the survey guess; they held through the runs above.
 - Not tested: saves across a relaunch, play past the first rooms, Qualcomm's system driver, a 10-minute session. A relaunch reads the warm cache (43 shaders, 0 stale).
 - Frame pacing in rooms (about 50-57 fps, acquire waits of 10-11 ms in the long frames).

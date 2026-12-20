@@ -14,8 +14,7 @@ name	The Legend of Zelda: Link's Awakening
 ipa	ZeldaLinksAwakening.ipa
 app_category	public.app-category.adventure-games
 # Console mode: handheld by default although the game starts docked: its 1920x1080 frame took the AYN Thor GPU 15 ms at the 90th percentile and play dipped to 50 fps; handheld holds 60
-screen_mode_handheld	always
-screen_mode_note	Docked is 1080p and dips below 60 fps on some devices.
+screen_mode	always	Docked is 1080p and dips below 60 fps on some devices.
 
 # ---- Versions ----
 # only the merged 1.1.0 copy is extracted; the base game's own build IDs are added when needed
@@ -47,7 +46,6 @@ fps_lock	909e904af78ac1b8deefe97ab2ccdb51	extra_vsyncs_u8	0x1c97188/0x4e2	1	0	Gr
 
 # PEANUTS: keep the original timing; the experimental 120 fps mode was broken in gameplay.
 fps_limit	60
-fps_limit_max	60
 fps_modes	30,60
 # PEANUTS begin: picture shapes, untested candidates (aspect_plan, dm/host/aspect_plan.h): Game settings > Display > Fill
 # NOT SEEN ON A DEVICE. Every place the 1.1.0 pack's main has the packed 1920x1080 sizes in code and the 16/9 float words (a scan of the code on 2026-11-21, no community patch behind them):

@@ -47,7 +47,6 @@ shader_note	Xenoblade Chronicles 3 shaders
 present_interval	display
 fps_limit	30
 fps_limit_min	30
-fps_limit_max	60
 fps_modes	30,60
 # vsync_u32 writes 60 / fps to both vsync interval slots (read by presentation and the engine wait loop at main+0x124fab0); inverse_f32 sets the UI timestep to 1 / fps.
 fpslocker	82d187fe9ef9be921b8e1b1cddf7bd28	vsync_u32	@0x1b42db0	2	0

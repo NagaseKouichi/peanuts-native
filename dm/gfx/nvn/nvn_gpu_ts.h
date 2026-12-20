@@ -24,3 +24,6 @@ static inline int nvn_gpu_ts_segment(const char *env, unsigned profile, int *fro
 static inline const char *nvn_gpu_ts_from_name(int from) {
     return from == NVN_GPU_TS_FROM_ENV ? "DM_NVN_GPU_TS" : from == NVN_GPU_TS_FROM_PROFILE ? "the profile's gpu_timestamps" : "the host's default";
 }
+// PEANUTS: DM_NVN_REPORT_VALUE_TS=1: a value report (nvnCommandBufferReportValue) also records the GPU time at +8, as a timestamp counter report does (off by default:
+// a game that packs value reports 4 bytes apart would have its next word overwritten). For a game whose renderer subtracts +8 of two value reports to time its GPU work
+static inline int nvn_report_value_ts(const char *env) { return env && env[0] == '1' && !env[1]; }

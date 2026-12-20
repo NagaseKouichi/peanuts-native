@@ -15,22 +15,22 @@ Update 1.9.589692 (v589824) over the supplied base game, SDK 4.4.0, Ubisoft's Sn
 
 ## Memory
 
-- `nninitStartup` sets a 100 MB heap. The NPDM declares 16 MB of system resource, and Snowdrop commits its pages through virtual address memory. The profile keeps the 5 GB guest block, with a 4.375 GB alias region and 256 MB stack region, as its base layout; it states the NPDM's 39-bit address space (`address_space 39`), so the host gives the alias region the Switch's 64 GB, reserved without commit, with the block grown by the difference ([The Switch's alias region for a 39-bit address space](../../../docs/reference/memory.md#the-switchs-alias-region-for-a-39-bit-address-space)).
-- **Resolved: startup null write at `main+0xea25b8`** (first by build-gated cuts, now by the 64 GB alias region: the cuts are gone). [Separate virtual ranges in Snowdrop's page allocator](../../../docs/reference/memory.md#separate-virtual-ranges-in-snowdrops-page-allocator). The allocator constructor (`+0xea217c`) reserves three adjacent 4 GB ranges and does not check reservation failure. In the 4.375 GB alias region the profile's build-gated platform cuts reduced the combined reservation to 3 GB: 2 GB for large allocations, 512 MB for 512 KB pages and 512 MB for 64 KB pages. The constructor's size fields, both combined-size uses and the large allocator's independent maximum page count (`+0xea21f4`, 32768 pages) changed together. Its fixed 1 MB large-allocation metadata reserve was sufficient. The reserve wrapper (`+0xf59fc8`) discards incoming x1/x2, allowing the large-size field override before the call.
-- **Resolved: SDK virtual-range overhead.** [The SDK's address-region node area](../../../docs/reference/memory.md#the-sdks-address-region-node-area) and [large-region alignment](../../../docs/reference/memory.md#1-gb-alignment-of-regions-of-1-gb-and-more). SDK build `9de92bad67c4150268943ab4843ace65` has the older VammManager constructor (`sdk+0x93dd8`): a full 1 GB node area, with its limit at `+0x93dfc` and occupied length at `+0x93e8c`. Both become 64 MB; the large-region alignment at `+0x93fe0` becomes 32 MB. These are platform-limit cuts in `sdk_patches.py`.
+- `nninitStartup` sets a 100 MB heap. The NPDM declares 16 MB of system resource, and Snowdrop commits its pages through virtual address memory. The profile keeps the 5 GB guest block, with a 4.375 GB alias region and 256 MB stack region, as its base layout; it states the NPDM's 39-bit address space (`address_space 39`), so the host gives the alias region the Switch's 64 GB, reserved without commit, with the block grown by the difference ([The Switch's alias region for a 39-bit address space](../../../peanuts-docs/reference/memory.md#the-switchs-alias-region-for-a-39-bit-address-space)).
+- **Resolved: startup null write at `main+0xea25b8`** (first by build-gated cuts, now by the 64 GB alias region: the cuts are gone). [Separate virtual ranges in Snowdrop's page allocator](../../../peanuts-docs/reference/memory.md#separate-virtual-ranges-in-snowdrops-page-allocator). The allocator constructor (`+0xea217c`) reserves three adjacent 4 GB ranges and does not check reservation failure. In the 4.375 GB alias region the profile's build-gated platform cuts reduced the combined reservation to 3 GB: 2 GB for large allocations, 512 MB for 512 KB pages and 512 MB for 64 KB pages. The constructor's size fields, both combined-size uses and the large allocator's independent maximum page count (`+0xea21f4`, 32768 pages) changed together. Its fixed 1 MB large-allocation metadata reserve was sufficient. The reserve wrapper (`+0xf59fc8`) discards incoming x1/x2, allowing the large-size field override before the call.
+- **Resolved: SDK virtual-range overhead.** [The SDK's address-region node area](../../../peanuts-docs/reference/memory.md#the-sdks-address-region-node-area) and [large-region alignment](../../../peanuts-docs/reference/memory.md#1-gb-alignment-of-regions-of-1-gb-and-more). SDK build `9de92bad67c4150268943ab4843ace65` has the older VammManager constructor (`sdk+0x93dd8`): a full 1 GB node area, with its limit at `+0x93dfc` and occupied length at `+0x93e8c`. Both become 64 MB; the large-region alignment at `+0x93fe0` becomes 32 MB. These are platform-limit cuts in `sdk_patches.py`.
 - **Open:** no run yet of the layout without the cuts (three 4 GB ranges, 12 GB, in the 64 GB alias region, as on the Switch); iOS keeps the 4.375 GB alias region, which it does not fit.
 
 ## Files and shaders
 
 - The merged RomFS contains 4,004 files, about 2.82 GB, under `moria/sdf` and `moria/sdfconfig`. Shader objects are in Snowdrop's BERG data slices.
-- **Resolved: no shaders found.** [Shader records in Snowdrop SDF data slices](../../../docs/reference/shaders.md#shader-records-in-snowdrop-sdf-data-slices). This game uses the zlib record codec; 151 cache records are themselves wrapped in SDF zstd chunks. The section layout matches Sparks of Hope's zstd records. The nested records add 151 stages, including the two fragment programs first missed at the language screen. The controls are 0x838 bytes, and compute code has no code-area header.
+- **Resolved: no shaders found.** [Shader records in Snowdrop SDF data slices](../../../peanuts-docs/reference/shaders.md#shader-records-in-snowdrop-sdf-data-slices). This game uses the zlib record codec; 151 cache records are themselves wrapped in SDF zstd chunks. The section layout matches Sparks of Hope's zstd records. The nested records add 151 stages, including the two fragment programs first missed at the language screen. The controls are 0x838 bytes, and compute code has no code-area header.
 - The supplied update and DLC union has 11,625 stages: 10,637 vertex, 734 fragment and 254 compute. Vertex programs use the single-stage cover pairing.
-- **Resolved: empty runtime capture stopped packing.** [A GLSL language preamble is not a complete shader](../../../docs/reference/shaders.md#a-glsl-language-preamble-is-not-a-complete-shader). The only `#version` string is a 646-byte header with type macros and no entry point. The initial 30-second run reached its frame loop without calling GLSLC.
-- **Resolved: GLSLC rewrite assertion at `subsdk0+0x7340b8`.** [Index copied before the bounds check](../../../docs/reference/rewriter.md#index-copied-before-the-bounds-check). The copy is 71 instructions before the dispatch, across two switches preserving the index and checked register.
+- **Resolved: empty runtime capture stopped packing.** [A GLSL language preamble is not a complete shader](../../../peanuts-docs/reference/shaders.md#a-glsl-language-preamble-is-not-a-complete-shader). The only `#version` string is a 646-byte header with type macros and no entry point. The initial 30-second run reached its frame loop without calling GLSLC.
+- **Resolved: GLSLC rewrite assertion at `subsdk0+0x7340b8`.** [Index copied before the bounds check](../../../peanuts-docs/reference/rewriter.md#index-copied-before-the-bounds-check). The copy is 71 instructions before the dispatch, across two switches preserving the index and checked register.
 
 ## Mac testing
 
-- **Resolved: first-level pipeline compiler abort.** [An unwritten secondary blend source](../../../docs/reference/rendering.md#an-unwritten-secondary-blend-source). Fragment `fd260ce50f4a5625` writes only colour 0, while the draw uses SRC_ALPHA / SRC1_ALPHA for RGB and ZERO / SRC1_ALPHA for alpha. Metal 4's blend specialization crashed in the compiler service; the MTLDevice path reported the missing secondary output. The host folds factors for an absent secondary source to its zero choice. Matching the original GPU's missing-output value remains open in the reference entry.
+- **Resolved: first-level pipeline compiler abort.** [An unwritten secondary blend source](../../../peanuts-docs/reference/rendering.md#an-unwritten-secondary-blend-source). Fragment `fd260ce50f4a5625` writes only colour 0, while the draw uses SRC_ALPHA / SRC1_ALPHA for RGB and ZERO / SRC1_ALPHA for alpha. Metal 4's blend specialization crashed in the compiler service; the MTLDevice path reported the missing secondary output. The host folds factors for an absent secondary source to its zero choice. Matching the original GPU's missing-output value remains open in the reference entry.
 
 Game files, logs, saves and binary analysis stay beside the NSPs in `010067300059A000_build` and `010067300059A000-work`. The build script's Mac command supplies the merged RomFS image, all four DLC roots and the shader cache. Use a fresh `DM_CTL` file for each run.
 
@@ -44,16 +44,18 @@ The NSP script produces the unsigned `MarioRabbidsKingdomBattle.ipa` (about 5 GB
 
 ## Found on this game
 
-- [An unwritten secondary blend source](../../../docs/reference/rendering.md#an-unwritten-secondary-blend-source).
-- [Index copied before the bounds check](../../../docs/reference/rewriter.md#index-copied-before-the-bounds-check).
-- [Separate virtual ranges in Snowdrop's page allocator](../../../docs/reference/memory.md#separate-virtual-ranges-in-snowdrops-page-allocator).
-- [The SDK's address-region node area](../../../docs/reference/memory.md#the-sdks-address-region-node-area).
-- [1 GB alignment of regions of 1 GB and more](../../../docs/reference/memory.md#1-gb-alignment-of-regions-of-1-gb-and-more).
-- [Shader records in Snowdrop SDF data slices](../../../docs/reference/shaders.md#shader-records-in-snowdrop-sdf-data-slices).
-- [A GLSL language preamble is not a complete shader](../../../docs/reference/shaders.md#a-glsl-language-preamble-is-not-a-complete-shader).
+- [An unwritten secondary blend source](../../../peanuts-docs/reference/rendering.md#an-unwritten-secondary-blend-source).
+- [Index copied before the bounds check](../../../peanuts-docs/reference/rewriter.md#index-copied-before-the-bounds-check).
+- [Separate virtual ranges in Snowdrop's page allocator](../../../peanuts-docs/reference/memory.md#separate-virtual-ranges-in-snowdrops-page-allocator).
+- [The SDK's address-region node area](../../../peanuts-docs/reference/memory.md#the-sdks-address-region-node-area).
+- [1 GB alignment of regions of 1 GB and more](../../../peanuts-docs/reference/memory.md#1-gb-alignment-of-regions-of-1-gb-and-more).
+- [Shader records in Snowdrop SDF data slices](../../../peanuts-docs/reference/shaders.md#shader-records-in-snowdrop-sdf-data-slices).
+- [A GLSL language preamble is not a complete shader](../../../peanuts-docs/reference/shaders.md#a-glsl-language-preamble-is-not-a-complete-shader).
 
 ## Open
 
 - Check later battles, the Donkey Kong DLC and sustained memory use.
 - iOS testing is performed by the user.
 - PEANUTS, Android: Handheld mode, DLC gameplay, on-device Build and the minor hair/flag artifacts on Qualcomm's system driver ([Android](#android)).
+
+On the release list from 0.2.0 (`peanuts/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->

@@ -49,13 +49,13 @@ are in the NSP folder's `010032E00E6E2000-work/run/`.
 
 ## Found on this game
 
-- [Zero-guarded complemented jump-table index](../../../docs/reference/rewriter.md#zero-guarded-complemented-jump-table-index):
+- [Zero-guarded complemented jump-table index](../../../peanuts-docs/reference/rewriter.md#zero-guarded-complemented-jump-table-index):
   the update's `main+0x6eea88` and `+0x6eeac0` have seven table entries, since
   the zero case branches away before complementing a three-bit index.
-- [Stripped Unity Shader layouts](../../../docs/reference/shaders.md#unity-shader-layouts-written-out-for-players-without-bundles)
-  and [ComputeShader objects](../../../docs/reference/shaders.md#unity-computeshader-objects):
+- [Stripped Unity Shader layouts](../../../peanuts-docs/reference/shaders.md#unity-shader-layouts-written-out-for-players-without-bundles)
+  and [ComputeShader objects](../../../peanuts-docs/reference/shaders.md#unity-computeshader-objects):
   the 2017.4 layouts restore the engine resources and skinning kernels.
-- [Legacy Unity stages lose their pass partners](../../../docs/reference/shaders.md#legacy-unity-stages-lose-their-pass-partners):
+- [Legacy Unity stages lose their pass partners](../../../peanuts-docs/reference/shaders.md#legacy-unity-stages-lose-their-pass-partners):
   the separately selected stages have different blob indices; the pass's pixel
   inputs supply the padding that the `OneBit/Rope` pipelines need.
 
@@ -68,5 +68,5 @@ are in the NSP folder's `010032E00E6E2000-work/run/`.
   base-game report is background evidence; this profile was rebuilt from 1.0.1.
 - This Mac's display link repeatedly went silent during the first windowed run.
   Direct presentation (`DM_PRESENT_LINK=0`) isolates gameplay from that known
-  [Mac window issue](../../../docs/reference/frame-rate.md#present-thread-rescues-a-silent-display-link);
+  [Mac window issue](../../../peanuts-docs/reference/frame-rate.md#present-thread-rescues-a-silent-display-link);
   the profile keeps the normal presentation default.

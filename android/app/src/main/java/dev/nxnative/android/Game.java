@@ -167,12 +167,17 @@ final class Game implements GameList.View {
         return true;
     }
 
-    /** Whether the entry would start as it is (pack of this title, finished, of the dump's build, with a shader library the host plays): the entry a merge keeps */
+    /**
+     * Whether the entry would start as it is (pack of this title, finished, of the dump's build, with a shader library the host plays): the entry a merge keeps.
+     * A build of an untested version (Try anyway) or with another version's RomFS is built too: Play starts it after its question (MainActivity.launch's rule),
+     * so the game page and the Frontend folder count it as built, as the cover does (#2530)
+     */
     static boolean ready(Game g) {
         try {
             Pack p = Pack.read(new File(g.packDir));
             if (!p.titleId.equalsIgnoreCase(g.titleId) || p.unfinishedModule() != null) return false;
-            if (!BuildCheck.build(p, new File(g.gameDir)).ok()) return false;
+            BuildCheck.Kind k = BuildCheck.build(p, new File(g.gameDir)).kind;
+            if (k != BuildCheck.Kind.OK && k != BuildCheck.Kind.UNSUPPORTED && k != BuildCheck.Kind.ROMFS) return false;
             File pd = new File(g.packDir);
             return Pack.libraryProblem(pd, g.titleId) == null || Pack.playableLibrary(pd, g.titleId) != null || Pack.legacyLibrary(pd, g.titleId) != null;
         } catch (IOException | RuntimeException | OutOfMemoryError e) {

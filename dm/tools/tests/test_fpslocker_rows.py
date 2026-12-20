@@ -21,6 +21,7 @@ static int read_guest(uint64_t a, void *out, size_t n) {
 static void write_guest(uint64_t a, uint32_t v) { writes32++; uint32_t old; assert(read_guest(a, &old, 4)); memcpy((void *)(uintptr_t)a, &v, 4); }
 static void write_guest16(uint64_t a, uint16_t v) { uint16_t old; assert(read_guest(a, &old, 2)); memcpy((void *)(uintptr_t)a, &v, 2); }
 static void write_guest64(uint64_t a, uint64_t v) { uint64_t old; assert(!(a & 7) && read_guest(a, &old, 8)); writes64++; __atomic_store_n((uint64_t *)(uintptr_t)a, v, __ATOMIC_RELEASE); }
+static unsigned writes8; static void write_guest8(uint64_t a, uint8_t v) { uint8_t old; assert(read_guest(a, &old, 1)); writes8++; *(uint8_t *)(uintptr_t)a = v; }
 static void bind(unsigned slot, unsigned data) { uintptr_t p = (uintptr_t)(mem + data); memcpy(mem + slot, &p, 8); }
 static float val(unsigned offset) { float f; memcpy(&f, mem + offset, 4); return f; }
 int main(void) {
@@ -178,6 +179,16 @@ int main(void) {
     assert(!fpw_apply_context_width(&r,base,0,120,0,read_guest,write_guest,write_guest16));
     bind(0x100,0x801); // odd field, no atomic halfword store
     assert(!fpw_apply_context_width(&r,base,0,120,0,read_guest,write_guest,write_guest16));
+    // PEANUTS: a zero_u8 row clears one byte at any address and leaves its neighbours; the word kinds' writer never takes it
+    assert(fpw_parse("9fe60a212cff9b9a3656ab63d4f882e5,zero_u8,@0xa17,1,0",bid,&r)==1 && r.row[0].kind==22);
+    memset(mem+0xa14,0x5a,8);unsigned old8=writes8,oldw=writes32;
+    assert(fpw_apply_context_storage(&r,base,0,60,.02,.02,read_guest,write_guest,write_guest16,write_guest64)==0 && writes32==oldw);
+    assert(fpw_apply_bytes(&r,base,0,60,read_guest,write_guest8)==1 && writes8==old8+1);
+    assert(mem[0xa16]==0x5a && !mem[0xa17] && mem[0xa18]==0x5a);
+    assert(fpw_apply_bytes(&r,base,0,60,read_guest,write_guest8)==0);   // already 0: no write
+    assert(!fpw_apply_bytes(&r,base,0,60,read_guest,NULL));
+    assert(fpw_parse("9fe60a212cff9b9a3656ab63d4f882e5,zero_u8,@0xa17,1,1:1",bid,&r)==-1);   // no factors
+    assert(fpw_parse("9fe60a212cff9b9a3656ab63d4f882e5,zero_i32,@0xa17,1,0",bid,&r)==-1);   // the word kinds keep their alignment
     // One atomic pair publishes coherent ratio/seconds without touching its
     // neighbors. A fast elapsed sample must not be floored to the chosen cap.
     const char *pair = "9fe60a212cff9b9a3656ab63d4f882e5,time_step_pair_f32,%0x0,1,60:0.066666667";
@@ -195,10 +206,63 @@ int main(void) {
     assert(writes64==old64+1 && fabsf(val(0x908)-.5f)<1e-6);
     fpw_apply_context_storage(&r,base,base+0x908,120,1,1,read_guest,write_guest,write_guest16,write_guest64);
     assert(fabsf(val(0x908)-4.f)<1e-6 && fabsf(val(0x90c)-1.f/15)<1e-8);
-    for (int rate=20;rate<=120;rate+=10) {
-        fpw_apply_context_storage(&r,base,base+0x908,rate,1.0/rate,1.0/rate,read_guest,write_guest,write_guest16,write_guest64);
-        assert(fabsf(val(0x908)-60.f/rate)<1e-6 && fabsf(val(0x90c)-1.f/rate)<1e-8);
+    for (int rate=15;rate<=120;rate++) {
+        for (int frames=1;frames<=2;frames++) {
+            double step=frames*(1.0/rate);
+            fpw_apply_context_storage(&r,base,base+0x908,rate,step,step,read_guest,write_guest,write_guest16,write_guest64);
+            assert(val(0x908)==(float)fmin(60.0*frames/rate,4.0));
+            assert(val(0x90c)==(float)fmin((double)frames/rate,1.0/15));
+        }
     }
+    struct fpw_step_filter whole={0};
+    double step;
+    const double near60[]={.0161,.0173,.0165,.0168};
+    for (unsigned i=0;i<600;i++) {
+        double dt=near60[i%4];
+        assert(fpw_step_filter_push(&whole,dt,&step));
+        fpw_step_whole(&whole,60,&step);
+        fpw_apply_context_storage(&r,base,base+0x908,60,dt,step,read_guest,write_guest,write_guest16,write_guest64);
+        assert(val(0x908)==1.f && val(0x90c)==(float)(1./60));
+    }
+    for (int rate=30;rate<=60;rate+=30) {
+        whole=(struct fpw_step_filter){0};
+        double dt=rate==60 ? .018 : .0345, seconds_sum=0;
+        float nominal_ratio=60.f/rate;
+        unsigned doubles=0;
+        for (unsigned i=0;i<600;i++) {
+            assert(fpw_step_filter_push(&whole,dt,&step));
+            fpw_step_whole(&whole,rate,&step);
+            fpw_apply_context_storage(&r,base,base+0x908,rate,dt,step,read_guest,write_guest,write_guest16,write_guest64);
+            float ratio=val(0x908);
+            assert(ratio==nominal_ratio || ratio==2*nominal_ratio);
+            doubles+=ratio==2*nominal_ratio;
+            assert((float)fpw_pair_seconds(&r,rate,step)==val(0x90c));   // what the sound counts is what the game gets
+            seconds_sum+=val(0x90c);
+        }
+        assert(doubles>0 && doubles<300);
+        assert(fabs(seconds_sum-600*dt)<=1.0/rate);
+    }
+    assert(fpw_pair_seconds(&r,60,5)==r.row[0].b && !fpw_pair_seconds(&r,60,0) && !fpw_pair_seconds(&r,0,.02));
+    const double outside[]={.014,.020};
+    for (unsigned i=0;i<2;i++) {
+        whole=(struct fpw_step_filter){0};
+        assert(fpw_step_filter_push(&whole,.018,&step));
+        fpw_step_whole(&whole,60,&step);
+        assert(whole.carry!=0);
+        // Fill the history with the out-of-window interval before processing it.
+        for (unsigned j=0;j<5;j++)
+            assert(fpw_step_filter_push(&whole,outside[i],&step));
+        double measured=step;
+        fpw_step_whole(&whole,60,&step);
+        assert(step==measured && whole.carry==0);
+        fpw_apply_context_storage(&r,base,base+0x908,60,outside[i],step,read_guest,write_guest,write_guest16,write_guest64);
+        assert(val(0x90c)==(float)outside[i] && val(0x908)==(float)(outside[i]*60));
+    }
+    whole=(struct fpw_step_filter){0};
+    assert(fpw_step_filter_push(&whole,.018,&step));
+    fpw_step_whole(&whole,60,&step);
+    assert(whole.carry!=0);
+    assert(!fpw_step_filter_push(&whole,.251,&step) && !whole.count && !whole.next && whole.carry==0);
     // A complete aligned pair at the read boundary is valid; misaligned and
     // truncated pairs cannot reach any writer.
     assert(fpw_apply_context_storage(&r,base,base+4088,60,.02,.02,read_guest,write_guest,write_guest16,write_guest64)==1);

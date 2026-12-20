@@ -1,0 +1,77 @@
+# Persona 5 Royal Asian release 1.0.2, derived for a personal Android validation from the supported western profile.
+# Asian release build and validation are recorded in README.md.
+
+# ---- Identity ----
+title_id	01004B10157F2000
+program_id	01004B10157F2000
+
+# ---- App ----
+name	Persona 5 Royal (Asia)
+ipa	Persona5RoyalAsia.ipa
+app_category	public.app-category.role-playing-games
+
+# ---- Versions ----
+build	v65536	1.0.2	main=d4b150b29a931cd381e2a30318fc299f	subsdk0=a8cb97803f7f442a3b6cce1c7cd4ee4a	sdk=357efc198e728cb5d55265aff304f03c
+package	v65536
+shader_versions	v65536
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 sdk
+# The movie patch exists in the verified Asian RomFS independently of the regional content archive.
+romfs_marker	CPK/PATCH1.CPK
+zip_store	.cpk
+
+# ---- Memory ----
+# main sets a heap of at most the pool − 64 MB: a 3328 MB heap region
+mem_reserve	0x100000000
+mem_alias	0x10000000
+# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon
+sys_resource	0x0
+
+# ---- Shader split ----
+shader_groups	/CPK/=cpk /app_config/=appconfig
+shader_note	Persona 5 Royal Asian release shaders
+
+# ---- After the rewrite ----
+# The rewritten modules require 76 MB, more than the default 64 MB deducted from the pool.
+mem_used	0x4c00000
+
+# PEANUTS: hold the present-interval field at 60 (hle_fpslock.c, the "Persona 5 Royal present interval" row for main d4b150b2...)
+# ---- Frame rate ----
+fps_target	60
+
+present_interval	display
+fps_limit	60
+fps_limit_max	120
+
+# PEANUTS: the HD resolution option (DM_P5R_HD, a community 1080p mod) is removed (owner 2026-11-26)
+
+# Reviewed FPSLocker code plan: exact main build and expected bytes; no pack-file mutation.
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	c0x0	-	0000221e
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	c0x4	-	0009201e
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	c0x8	-	02102d1e
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	c0xc	-	0020221e
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	c0x10	-	8a000054
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	c0x14	-	0028201e
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	c0x18	-	49000036
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	c0x1c	-	0038201e
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	c0x20	-	8102221e
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	c0x24	-	0008211e
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	c0x28	-	0800391e
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	c0x2c	-	e91f8052
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	c0x30	-	1f01096b
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	c0x34	-	08b1891a
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	c0x38	-	c0035fd6
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	m0xebdf5c	0000221e	q9:0x231a000
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	m0xebdf60	01102e1e	29dd47b9
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	m0xebdf64	2018201e	l0x0
+fpslocker_plan	d4b150b29a931cd381e2a30318fc299f	m0xebdf68	8102221e	t0xebdf88
+# PEANUTS begin: picture shapes, untested candidates (aspect_plan, dm/host/aspect_plan.h): Game settings > Display > Fill
+# NOT SEEN ON A DEVICE. Every place the 1.0.2 pack's main has the packed 1920x1080 sizes in code and the 16/9 float words (a scan of the code on 2026-11-21, no community patch behind them):
+# the 3D view may follow the screen, the 2D layer may not, or the game may draw wrongly or not start with Fill. Fit is unchanged. Take out the
+# rows that prove wrong once a device has shown which ones work.
+aspect_plan	d4b150b29a931cd381e2a30318fc299f	width_movz	m0x10a4cf0	08f080d2
+aspect_plan	d4b150b29a931cd381e2a30318fc299f	ratio_f32	m0x15cc1a8	398ee33f
+# PEANUTS end
+baseline	1

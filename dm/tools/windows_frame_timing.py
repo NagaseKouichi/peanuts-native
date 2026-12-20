@@ -15,7 +15,7 @@ GUEST = re.compile(r'Guest frame (\d+) interval ([\d.]+) ms')
 WINDOW = 120
 
 
-def summarize(lines, first, last):
+def summarize(lines, first, last, *, host_only=False):
     """Use inclusive frame numbers. Screenshots affect the next guest interval."""
     if first < 1 or last < first or (first - 1) % WINDOW or last % WINDOW:
         raise ValueError('Choose whole windows, for example --first 1921 --last 5880')
@@ -26,13 +26,13 @@ def summarize(lines, first, last):
     for line in lines:
         if match := HOST.search(line):
             if pending is not None:
-                raise ValueError('Host interval without a matching display report')
+                raise ValueError('Host interval without a matching frame report')
             pending = tuple(map(float, match.groups()))
-        elif match := DISPLAY.search(line):
+        elif match := (PRESENT if host_only else DISPLAY).search(line):
             end, *counts = map(int, match.groups())
             if first <= end <= last:
                 if pending is None or end in windows or end % WINDOW:
-                    raise ValueError(f'Unpaired or duplicate display report at {end}')
+                    raise ValueError(f'Unpaired or duplicate frame report at {end}')
                 windows[end] = (*pending, *counts)
             pending = None
         elif match := CAPTURE.search(line):
@@ -42,6 +42,12 @@ def summarize(lines, first, last):
             if first <= frame <= last and interval >= 24:
                 slow[frame] = interval
 
+    if host_only:
+        # A readback stalls the next interval. Window means cannot separate
+        # that cost, so never silently discard a slow window or report it as clean.
+        affected = sorted(f for f in captures if first <= f <= last)
+        if affected:
+            raise ValueError(f'Frame {affected[0]} follows a screenshot. Repeat without captures.')
     samples = []
     longest = run = 0
     for end in range(first + WINDOW - 1, last + 1, WINDOW):
@@ -108,7 +114,10 @@ def main():
     parser.add_argument('log', type=Path)
     parser.add_argument('--first', type=int, required=True)
     parser.add_argument('--last', type=int, required=True)
-    parser.add_argument('--event', type=int, nargs=3, metavar=('DRAWS', 'UPLOADS', 'LENGTH'),
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--host-only', action='store_true',
+                      help='Pair DM_D3D12_FRAME_INTERVALS with DM_HORIZON_FRAME_TRACE and reject screenshot stalls')
+    mode.add_argument('--event', type=int, nargs=3, metavar=('DRAWS', 'UPLOADS', 'LENGTH'),
                         help='Search first to last for one matching hitch, then count long guest intervals from it')
     args = parser.parse_args()
     try:
@@ -118,11 +127,13 @@ def main():
                 print(f'Event at {start}, guest intervals through {start + args.event[2] - 1}')
                 print_slow(slow, excluded)
                 return
-            fps, p95, counts, longest, slow, excluded = summarize(lines, args.first, args.last)
+            fps, p95, counts, longest, slow, excluded = summarize(lines, args.first, args.last, host_only=args.host_only)
     except (OSError, ValueError) as error:
         parser.error(str(error))
-    changes, refreshes, extra, gaps, errors = counts
     print(f'{args.first}-{args.last}: {fps:.2f} host FPS, median window P95 {p95:.3f} ms')
+    if args.host_only:
+        return
+    changes, refreshes, extra, gaps, errors = counts
     print(f'DXGI {changes}/{refreshes} changes/refreshes, {extra} extra refreshes, '
           f'{gaps} unobserved IDs, {errors} failed polls')
     print(f'Longest consecutive run of complete 120/120 windows: {longest} frames')

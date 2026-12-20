@@ -1,3 +1,5 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	f9aeea5673d27396ab1e0fb422d8ae969403b38dfd52575d9d27ed2a61ca9724
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-29	0.1.10	f1187fe9f84a605ea7570da7106ea169a8ec15a0e371bcd3bbe12d64605e0aeb
 new	Builds update 1.0.13. The first start prepares shaders of the game.	Filip722	1046

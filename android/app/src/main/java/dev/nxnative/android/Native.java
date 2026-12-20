@@ -36,6 +36,9 @@ final class Native {
     /** A launcher line in the host's log. */
     static native void note(String line);
 
+    /** PEANUTS: a Nextendo game token renewed during the run, for the host's next sign-in (dm/peanuts/net/pn_account.c); nothing in a host without online play. */
+    static native void nextendoToken(String token);
+
     /** The game screen's surface for the host (nxhost_set_window), null when it goes. */
     static native void setSurface(Surface surface);
 
@@ -47,6 +50,9 @@ final class Native {
 
     static native void deviceRemoved(int device);
 
+    /** One controller's own setup (the Controllers page): its button map (as DM_PAD_MAP, "" for the default), each stick's dead zone (< 0: the default) and range (<= 0: 1); at once */
+    static native void deviceSetup(int device, String map, float deadzoneLeft, float deadzoneRight, float rangeLeft, float rangeRight);
+
     /** A gamepad / D-pad key; true when it is a pad button (the event is consumed). */
     static native boolean key(int device, int keyCode, boolean down);
 
@@ -55,6 +61,13 @@ final class Native {
 
     /** One pointer: MotionEvent.getActionMasked(), the pointer ID, the position divided by the view's width and height. */
     static native void touch(int action, int pointer, float x, float y);
+
+    /** The same with the contact's size: MotionEvent.getTouchMajor divided by the view's height (0: none reported). An older host takes the touch without it. */
+    static native void touch2(int action, int pointer, float x, float y, float size);
+
+    /** How the on-screen buttons and D-pad feel: two at once and D-pad diagonals in % (0-100), D-pad slide, the method (0 finger point, 1 contact area, 2 both),
+     *  the contact size in % (50-300). An older host keeps its own feel. */
+    static native void touchTune(int pair, int diagonal, boolean dpadSlide, int method, int contact);
 
     /** The view's size in pixels and the game picture's rectangle in it, normalized. */
     static native void touchLayout(float viewW, float viewH, float picX, float picY, float picW, float picH);
@@ -182,15 +195,6 @@ final class Native {
     /** Game resolution while the game runs, for a game with graphics_scale rows (Profile.resolutionLive): the graphics scale (0-2, -1 following the operation mode) and the operation mode
      *  (0 handheld, 1 console, -1 the profile's own); the host posts the console's change notifications and the game queries them again (hle_oe.c nxhost_graphics_mode_set). False when this host has no such call */
     static native boolean graphicsModeSet(int scale, int opmode);
-    /** Game resolution while the game runs with a graphics size too (DM_GRAPHICS_SIZE, a game whose size gate draws below its scales; 0x0 the game's own): the scale, mode and size
-     *  set together, one round of notifications (hle_oe.c nxhost_graphics_set). False when this host has no such call */
-    static native boolean graphicsStateSet(int scale, int opmode, int width, int height);
-    /** Profile.resolutionLive's {scale, mode, width, height} while the game runs */
-    static boolean graphicsSet(int[] m) { return graphicsStateSet(m[0], m[1], m[2], m[3]); }
-    /** Resolution and Upscaling quality while the game runs, for a game with a render_cfg row (Profile.renderCfg): the output height (0 Original), the render scale in percent and the
-     *  graphics quality (1 quality, 0 performance), -1 keeping one; the host writes them at the game's next notification 31, clamped to the render target pool the game started with
-     *  (hle_render.c nxhost_render_set). False when this host has no such call */
-    static native boolean renderSet(int outh, int pct, int quality);
     /** Donkey Kong Bananza's dynamic resolution range while it runs, % of the window (probe.c nxhost_drs_set); 100, 100 = off (the native size) */
     static native void drsSet(int minPct, int maxPct);
     /** Whether the running game has dispatched a neural upscaler network that the Upscaler can replace (vka_draw.c nxhost_ndsr_status): 1 yes, 0 not yet, -1 this host cannot say */

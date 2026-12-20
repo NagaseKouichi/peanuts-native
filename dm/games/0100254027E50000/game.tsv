@@ -1,0 +1,34 @@
+# Village in the Shade (published by NIS America), its studio's own Nmpl engine: the renderer in NmplDLL.nro (loaded with nn::ro beside lz4.nro), NVN, SDK 20.5.15;
+# RomFS archives data/*_1_00.dat (FAFULLFS), the shaders as NMPL_NVN records in data/shader_1_00.dat and built into NmplDLL.nro; update 1.3.1 (v131072).
+# PEANUTS: started from the NSP script's provisional profile (dm/games/profile_guess.py) on a Windows PC; the memory values are its guess, checked on an AYN Thor (README.md)
+
+# ---- Identity ----
+title_id	0100254027E50000
+program_id	0100254027E50000
+
+# ---- App ----
+name	Village in the Shade
+ipa	VillageInTheShade.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v131072	1.3.1	main=8a367b36955ba1c7dd93e8ee25a161b7	sdk=190030518b5d64e5d87b84bc54661af9
+package	v131072
+shader_versions	v131072
+
+# ---- Files ----
+# every module main imports from
+modules	main sdk
+romfs_marker	data/map_1_00.dat
+zip_store	.dat:.nro
+
+# ---- Memory ----
+# main sets a heap of at most the pool − 64 MB: a 3328 MB heap region
+mem_reserve	0x100000000
+mem_alias	0x10000000
+# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon (Big Brain Academy: Brain vs. Brain sets a heap only then)
+sys_resource	0x0
+
+# ---- Shader split ----
+shader_groups	/data/=data /NmplDLL.nro=engine
+shader_note	Village in the Shade shaders

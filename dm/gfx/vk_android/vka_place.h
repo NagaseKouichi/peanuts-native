@@ -1,4 +1,4 @@
-// Placing large memory pools by parts (vka_mem.c mtl_pool_need; docs/reference/memory.md "Placed pools commit what the game only reserved"): the range arithmetic, free of
+// Placing large memory pools by parts (vka_mem.c mtl_pool_need; peanuts-docs/reference/memory.md "Placed pools commit what the game only reserved"): the range arithmetic, free of
 // Vulkan so the Mac's unit test (dm/host/tests/t_android_place.c) can check it. A pool of at least the part minimum is placed in parts: when the GPU is given [a, e) in it,
 // the granules of the pool that [a, e) touches become placed memory (granules counted from the pool's start), not the whole pool. An ask that covers the whole pool
 // (nvnMemoryPoolGetBufferAddress) places all of it. The caller aligns the part outward to the placed-map alignment, as it does a whole pool.
@@ -45,24 +45,23 @@ static inline int vkp_join(const void *segs, size_t stride, int n, uint64_t a, u
 // The largest run of segments one join takes (vka_mem.c join_cap), in bytes. A join holds the joined bytes twice for a moment (the new allocation before the old ones
 // are freed), so its size is what the phone has free for it, measured when the join is decided: half of what MemAvailable holds past the texture cache's own reserve
 // (vka_texlimit.h vktl_reserve: the RAM the cache keeps free for the game and the system, which a join must not take either), never less than the old fixed 256 MiB (a
-// join that size was always taken) and never more than 2048 MiB (the profile key's own range). While memory is under pressure as the texture cache reads it (PSI some
+// join that size was always taken) and never more than 2048 MiB (the switch's own range). While memory is under pressure as the texture cache reads it (PSI some
 // avg10 at its hold mark, or its policy pressed: vka_tex.c vka_tex_join_mem) only the old 256 MiB: lmkd kills by stall time, and a second copy of a large run is
 // exactly what would stall. A run that is refused stays in parts, and the draws that need it in one piece are skipped for good, so a cap fixed for the smallest phone
 // cost every phone those draws (NieR:Automata's 288 to 368 MiB runs past the old 256). avail: MemAvailable in bytes (0 = not known: the floor); reserve: the texture
-// cache's reserve in bytes; pressed: memory under pressure. The profile's place_join_mb or DM_VK_PLACE_JOIN_MB fix the cap instead (vkp_join_mode)
+// cache's reserve in bytes; pressed: memory under pressure. DM_VK_PLACE_JOIN_MB fixes the cap instead (vkp_join_mode)
 enum { VKP_JOIN_MIN_MB = 256, VKP_JOIN_MAX_MB = 2048 };
 static inline uint64_t vkp_join_cap_auto(uint64_t avail, uint64_t reserve, int pressed) {
     uint64_t lo = (uint64_t)VKP_JOIN_MIN_MB << 20, hi = (uint64_t)VKP_JOIN_MAX_MB << 20, c = pressed || avail <= reserve ? 0 : (avail - reserve) / 2;
     c &= ~(((uint64_t)1 << 20) - 1);
     return c < lo ? lo : c > hi ? hi : c;
 }
-// Where the cap comes from: env = DM_VK_PLACE_JOIN_MB as read (env_set 0: not set), profile = the profile's place_join_mb (0 = no row). Returns the fixed cap in MiB
-// (0 = joins off), or -1 for the measured cap (vkp_join_cap_auto): the switch's number wins, -1 there asks for the measured cap over a profile row (the A/B arm of a
-// profile that sets one), then the profile's row, then the measured cap. The switch's number is held to VKP_JOIN_MAX_MB (the bytes it becomes stay in range); one
-// that is not a number (NaN) is the measured cap
-static inline int64_t vkp_join_mode(int env_set, double env, unsigned profile) {
+// Where the cap comes from: env = DM_VK_PLACE_JOIN_MB as read (env_set 0: not set). Returns the fixed cap in MiB (0 = joins off), or -1 for the measured cap
+// (vkp_join_cap_auto): the switch's number, else the measured cap. The switch's number is held to VKP_JOIN_MAX_MB (the bytes it becomes stay in range); one
+// that is not a number (NaN) or is -1 is the measured cap
+static inline int64_t vkp_join_mode(int env_set, double env) {
     if (env_set) return !(env >= 0) ? -1 : env > VKP_JOIN_MAX_MB ? VKP_JOIN_MAX_MB : (int64_t)env;
-    return profile ? (int64_t)profile : -1;
+    return -1;
 }
 // PEANUTS(upstream-candidate) begin: the per-thread record of an ask with nothing left to do (vka_mem.c t_neg) holds for a later ask only if that record's ask did all
 // the later one needs: an ask that only placed (mtl_pool_place: a texture's storage) leaves a range across two parts not joined, so a joining ask of the same range

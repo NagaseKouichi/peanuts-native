@@ -1,7 +1,6 @@
-// Platform layer: the host services whose system interface differs between Apple's kernels (macOS, iOS) and Linux / Bionic (Android).
-// Everything else in dm/host is plain POSIX and C. plat_apple.h keeps the Apple calls the host made before this layer existed, so the Mac and iPhone behave as they did;
-// plat_android.c is the Bionic side (android/PORTING.md lists each call and its replacement). A service Android does not have yet logs a [RED] line once and fails the way
-// the Apple call fails, so the caller's existing fallback runs.
+// Platform layer: the host services whose system interface is Linux / Bionic's (Android arm64).
+// Everything else in dm/host is plain POSIX and C. plat_android.c is the Bionic side (peanuts-docs/development/android/PORTING.md lists each call and its replacement). A service Android does not have yet
+// logs a [RED] line once and fails the way the failing call would, so the caller's existing fallback runs.
 #pragma once
 #include <pthread.h>
 #include <signal.h>
@@ -9,50 +8,28 @@
 #include <stdint.h>
 #include <sys/types.h>
 #include <time.h>
-#if defined(__APPLE__)
-#include <TargetConditionals.h>
-#include <sys/ucontext.h>
-#define PLAT_APPLE 1
-#define PLAT_ANDROID 0
-#define PLAT_MAC TARGET_OS_OSX
-#define PLAT_IOS TARGET_OS_IPHONE
-#elif defined(__ANDROID__) && defined(__aarch64__)
+#if defined(__ANDROID__) && defined(__aarch64__)
 #include <ucontext.h>
 #define PLAT_APPLE 0
 #define PLAT_ANDROID 1
 #define PLAT_MAC 0
 #define PLAT_IOS 0
 #else
-#error "the host runs on Apple platforms or Android arm64"
+#error "the host runs on Android arm64"
 #endif
 // Apple: every function is a static inline wrapper in plat_apple.h; Android: plat_android.c
-#if PLAT_APPLE
-#define PLAT_FN static inline
-#else
 #define PLAT_FN
-#endif
 
 // ---- Object file conventions (Mach-O vs ELF) ----
 // A table the host collects at load time (hle.h HLE_FORCE, the swhle and swnvn tables): a Mach-O section in __DATA, an ELF section bounded by __start_ / __stop_
-#if PLAT_APPLE
-#define PLAT_TABLE(name) __attribute__((used, section("__DATA," #name)))
-#else
 #define PLAT_TABLE(name) __attribute__((used, retain, section(#name)))
-#endif
 // The table's bytes and size; NULL when the image has none
 PLAT_FN const void *plat_table(const char *name, unsigned long *size);
 // A C symbol in inline assembly text (Mach-O prefixes an underscore), and its page / page offset relocations
-#if PLAT_APPLE
-#define PLAT_ASM_SYM(s) "_" #s
-#define PLAT_ASM_PAGE(s) "_" #s "@PAGE"
-#define PLAT_ASM_PAGEOFF(s) "_" #s "@PAGEOFF"
-#define PLAT_ASM_HIDDEN ".private_extern"
-#else
 #define PLAT_ASM_SYM(s) #s
 #define PLAT_ASM_PAGE(s) #s
 #define PLAT_ASM_PAGEOFF(s) ":lo12:" #s
 #define PLAT_ASM_HIDDEN ".hidden"
-#endif
 
 // ---- Time ----
 // The monotonic clock in its native unit (Apple: mach_absolute_time ticks; Android: CLOCK_MONOTONIC ns) and the ratio to nanoseconds
@@ -74,7 +51,7 @@ PLAT_FN void *plat_mem_alias(void *addr, size_t len);
 // PEANUTS: the same at a fixed address: [at, at + len) becomes a read-write view of [addr, addr + len), replacing what was mapped there (svcMapProcessMemory); 0 = mapped
 PLAT_FN int plat_mem_alias_at(void *at, void *addr, size_t len);
 // size bytes of inaccessible memory a second view can later be made of (Android: a memfd mapped PROT_NONE, the module arena of a run with a hook module,
-// android/PORTING.md step 8; Apple: anonymous memory, which mach_vm_remap aliases as it is); mprotect opens its pages. NULL when it cannot be had
+// peanuts-docs/development/android/PORTING.md step 8; Apple: anonymous memory, which mach_vm_remap aliases as it is); mprotect opens its pages. NULL when it cannot be had
 PLAT_FN void *plat_mem_reserve_shared(size_t size);
 PLAT_FN void plat_icache_invalidate(void *p, size_t len);
 PLAT_FN size_t plat_page_size(void);
@@ -106,16 +83,11 @@ PLAT_FN void plat_ptrmap_remove(plat_ptrmap_t *m, const void *k);
 // ---- Guest thread slots ----
 // The rewriter (patch_nso.py) turns the guest's x18, tpidr_el0 and tpidrro_el0 into four per-thread slots, which its code reaches as <thread base> + <key page entry>.
 // Apple: the base is tpidrro_el0 (the pthread TSD array) and each slot a pthread key, the entry key × 8. Android (--target android): the base is the block Bionic's
-// TLS_SLOT_APP holds (tpidr_el0 + 0x10), the entry the slot's offset in it (android/PORTING.md "Thread slots")
+// TLS_SLOT_APP holds (tpidr_el0 + 0x10), the entry the slot's offset in it (peanuts-docs/development/android/PORTING.md "Thread slots")
 enum { PLAT_SLOT_K18, PLAT_SLOT_KTLS, PLAT_SLOT_KTLR, PLAT_SLOT_KGATE, PLAT_SLOT_N };
 PLAT_FN void plat_slots_init(void);                          // once, before the first module is mapped
 PLAT_FN uint64_t plat_slot_key_entry(unsigned slot);         // what the loader writes into a module's key page for this slot
 PLAT_FN void plat_slot_check(uint64_t k18_entry);            // the main thread reaches the K18 slot through that entry, as the rewritten code will (dies otherwise)
-#if PLAT_APPLE
-extern pthread_key_t g_key18, g_keytls, g_keytlr, g_keygate;
-#define dm_slot_get(s) pthread_getspecific(g_key##s)
-#define dm_slot_set(s, v) pthread_setspecific(g_key##s, (v))
-#else
 typedef struct { void *slot18, *slottls, *slottlr, *slotgate; } plat_slots_t;   // = PLAT_SLOT_* order (the key page entries are offsets into it)
 plat_slots_t *plat_slots_own(void);   // this thread's block, made on first use and freed when the thread exits
 static inline plat_slots_t *plat_slots_peek(void) { void **tp; __asm__ volatile("mrs %0, tpidr_el0" : "=r"(tp)); return (plat_slots_t *)tp[2]; }   // Bionic's TLS_SLOT_APP; NULL before the first set
@@ -123,7 +95,6 @@ static inline plat_slots_t *plat_slots(void) { plat_slots_t *s = plat_slots_peek
 // A read never allocates (signal handlers read the slots) and gives NULL on a thread that never set one, as an unset pthread key does on Apple
 #define dm_slot_get(s) (plat_slots_peek() ? plat_slots_peek()->slot##s : NULL)
 #define dm_slot_set(s, v) (plat_slots()->slot##s = (void *)(v), 0)
-#endif
 
 // ---- Threads ----
 // Another thread of this process, by its kernel identity (Apple: mach port; Android: kernel thread ID)
@@ -131,7 +102,7 @@ typedef uintptr_t plat_thread_t;
 PLAT_FN plat_thread_t plat_thread_of(pthread_t t);
 PLAT_FN plat_thread_t plat_thread_self(void);   // a reference the caller may drop with plat_thread_self_release
 PLAT_FN void plat_thread_self_release(plat_thread_t t);
-PLAT_FN void plat_thread_set_name(const char *name);   // this thread's name (Linux keeps 15 bytes of it)
+PLAT_FN void plat_thread_set_name(const char *name);   // this thread's name (Linux keeps 15 bytes of it; Android: printable ASCII, plat_thread_name.h)
 // Registers of a suspended thread (the subset the host reads)
 typedef struct { uint64_t x[29], fp, lr, sp, pc, cpsr; } plat_regs_t;
 // Stop a thread where it is and read its registers. Between suspend and resume only memory reads may run (the stopped thread may hold any lock): no malloc, no stdio
@@ -169,18 +140,6 @@ PLAT_FN void plat_on_signal(int sig, void (*fn)(void *), void *ctx);       // fn
 
 // ---- Signal contexts ----
 // Registers of a signal handler's ucontext_t (crash.c, probe.c, the pause signal of hle_thread.c)
-#if PLAT_APPLE
-#define PLAT_UC_X(uc, i) ((uc)->uc_mcontext->__ss.__x[i])
-#define PLAT_UC_FP(uc) ((uc)->uc_mcontext->__ss.__fp)
-#define PLAT_UC_LR(uc) ((uc)->uc_mcontext->__ss.__lr)
-#define PLAT_UC_SP(uc) ((uc)->uc_mcontext->__ss.__sp)
-#define PLAT_UC_PC(uc) ((uc)->uc_mcontext->__ss.__pc)
-#define PLAT_UC_CPSR(uc) ((uc)->uc_mcontext->__ss.__cpsr)
-#define PLAT_UC_V(uc) ((uc)->uc_mcontext->__ns.__v)
-#define PLAT_UC_FPSR(uc) ((uc)->uc_mcontext->__ns.__fpsr)
-#define PLAT_UC_FPCR(uc) ((uc)->uc_mcontext->__ns.__fpcr)
-#define PLAT_UC_ESR(uc) ((uc)->uc_mcontext->__es.__esr)
-#else
 #include <asm/sigcontext.h>
 struct fpsimd_context *plat_uc_fpsimd(ucontext_t *uc);
 uint64_t plat_uc_esr(ucontext_t *uc);
@@ -194,7 +153,6 @@ uint64_t plat_uc_esr(ucontext_t *uc);
 #define PLAT_UC_FPSR(uc) (plat_uc_fpsimd(uc)->fpsr)
 #define PLAT_UC_FPCR(uc) (plat_uc_fpsimd(uc)->fpcr)
 #define PLAT_UC_ESR(uc) plat_uc_esr(uc)
-#endif
 
 // ---- Files ----
 PLAT_FN int plat_fd_path(int fd, char *out, size_t n);   // the path an open descriptor names; 0 = found
@@ -210,11 +168,7 @@ PLAT_FN int plat_update_tree(const char *from, const char *to);
 PLAT_FN ssize_t plat_getxattr(const char *path, const char *name, void *buf, size_t n);
 PLAT_FN int plat_setxattr(const char *path, const char *name, const void *buf, size_t n);
 PLAT_FN int plat_removexattr(const char *path, const char *name);
-#if PLAT_APPLE
-#define PLAT_ENOATTR ENOATTR
-#else
 #define PLAT_ENOATTR ENODATA
-#endif
 
 // ---- Device ----
 PLAT_FN void plat_device_model(char *out, size_t n);   // "Mac15,3", "iPhone16,1", the Android product model; "" unknown
@@ -230,6 +184,3 @@ PLAT_FN void plat_sha256(const void *p, size_t n, uint8_t out[32]);
 // A stable sort (BSD mergesort)
 PLAT_FN int plat_sort_stable(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *));
 
-#if PLAT_APPLE
-#include "plat_apple.h"
-#endif

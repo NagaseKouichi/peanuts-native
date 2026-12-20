@@ -1,8 +1,9 @@
 # Boot smoke route for scripts/regress.py (docs/development.md, The regression harness): key <TAB> value
-# Fresh save: a tap and four presses of A (frames 750 to 1642, recorded with DM_REC on the note's run 3) take the opening screens into the
+# Fresh save: a tap and four presses of A (frames 375 to 821, recorded with DM_REC on the note's run 3) take the opening screens into the
 # tutorial, whose beat starts at about frame 2600 (45 s); run 3 had presented frame 3527 by 63.7 s
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
 save	new
-keys	f750:T0.576x0.525~f4,f859:A~f9,f1232:A~f6,f1436:A~f6,f1642:A~f7
+keys	f375:T0.576x0.525~f2,f429:A~f5,f616:A~f3,f718:A~f3,f821:A~f3
 secs	75
 reach	2400@60
 window	50	20

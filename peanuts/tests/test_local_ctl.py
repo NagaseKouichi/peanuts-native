@@ -1,4 +1,4 @@
-"""Peanuts Local through the test control (dev.peanuts.ctl, peanuts/docs/CONTROL.md): `play -e local host|join -e room ...` starts the way Play together
+"""Peanuts Local through the test control (dev.peanuts.ctl, peanuts-docs/development/CONTROL.md): `play -e local host|join -e room ...` starts the way Play together
 does (LocalStart.startForCtl arms the start, then Home's Play), a play without `local` clears an armed start, and `rooms` lists what Rooms nearby would
 (RoomBrowser.snapshotForCtl). Device runs drive Peanuts Local with these."""
 import unittest
@@ -6,7 +6,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 CTL = REPO / 'android/app/src/main/java/dev/peanuts/ctl'
-DOC = REPO / 'peanuts/docs/CONTROL.md'
+DOC = REPO / 'peanuts-docs/development/CONTROL.md'
 
 
 def read(p): return p.read_text(encoding='utf-8')

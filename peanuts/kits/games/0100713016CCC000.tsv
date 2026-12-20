@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	ab3ec02a1aba2a19057c64d94bc2eac1e2824a7380195f61f5483a427fdaf34b
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-30	0.1.10	34ae61a7cb7ef629049585457f80833657a93dee87305e795a769d7700b872b8
 about	The profile comes from Banana Native.
 new	Builds update 1.0.2, at the game's own rate or 60 fps. 60 fps is the default.	igawa6	1190

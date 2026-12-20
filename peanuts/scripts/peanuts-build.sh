@@ -2,7 +2,7 @@
 # Peanuts Native's builder on Linux: .nsp / .xci (or a .nup, or a dump folder) -> .nup -> pack -> (with --push) the phone.
 # Needs Python 3.14 with the packages of android/environment.yml (zstd, Capstone 5, lz4, zbic, spirv-val, the .NET 10 runtime), e.g. a micromamba
 # environment made from that file. PEANUTS_PYTHON names its python; else python3.14 or python3 (3.14 or later) on PATH is used.
-# Usage: peanuts/scripts/peanuts-build.sh <input>... [options] [-- pack_android.py options]   (see peanuts/docs/BUILDER.md)
+# Usage: peanuts/scripts/peanuts-build.sh <input>... [options] [-- pack_android.py options]   (see peanuts-docs/development/BUILDER.md)
 set -e
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 die() { printf '%s\n' "[RED] $*" >&2; exit 1; }

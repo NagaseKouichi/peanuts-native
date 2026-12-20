@@ -39,9 +39,13 @@ class LogEnv(unittest.TestCase):
                  ('DM_COOP', f'join:{".".join(map(str, (10, 1, 2, 3)))}', 'join:<lan>'),
                  ('NX_GAME_VERSION', '1.2.3.4.5', '1.2.3.4.5'),          # a longer dotted number is not an address
                  ('DM_COOP', 'join:127.0.0.1:47600', 'join:127.0.0.1:47600'),
-                 ('DM_COOP_PEERS', f'{host},{host}', '<lan>,<lan>')]
+                 ('DM_COOP_PEERS', f'{host},{host}', '<lan>,<lan>'),
+                 ('PN_NEXTENDO_PID', '0123456789abcdef', '(hidden)'),          # the Nextendo account, never in a run log
+                 ('PN_NEXTENDO_TOKEN', 'eyJhbGciOi.test.token', '(hidden)'),
+                 ('PN_NEXTENDO_COUNTRY', 'DE', '(hidden)'),                    # every PN_NEXTENDO_* value: the account's country too
+                 ('PN_NEXTENDO_SERVER', '192.0.2.1', '(hidden)')]
         calls = '\n'.join(f'    log_env("{k}", "{v}");' for k, v, _ in cases)
-        harness = f'#include <stdio.h>\n#include "{HEADER.as_posix()}"\n' + block(NXLAUNCH.read_text(encoding='utf-8')) + \
+        harness = f'#include <stdio.h>\n#include <string.h>\n#include "{HEADER.as_posix()}"\n' + block(NXLAUNCH.read_text(encoding='utf-8')) + \
             'int main(void) {\n' + calls + '\n    return 0;\n}\n'
         with tempfile.TemporaryDirectory(prefix='run-log-c-') as td:
             src, exe = Path(td) / 'log_env.c', Path(td) / 'log_env'

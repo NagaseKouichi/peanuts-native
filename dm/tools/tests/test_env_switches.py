@@ -1,11 +1,13 @@
-"""docs/env_switches.tsv lists every DM_* switch the code reads, each with a class and a meaning (dm/tools/env_switches.py writes it; class and meaning are kept by hand).
-A switch the code reads that the table does not list, a row for a switch nothing reads any more, or a row without a meaning fails here. So does a default gate
-(docs/development.md "Default gates") that cannot hold, or a dm/gfx/vk_android/vka_dgates.h that is not the table's default gates."""
+"""peanuts-docs/reference/env_switches.tsv lists every DM_* switch the code reads, each with a class and a meaning (dm/tools/env_switches.py writes it; class and meaning are kept by hand).
+A switch the code reads that the table does not list, a row for a switch nothing reads any more, or a row without a meaning fails here; a profile option
+that only dm/tools/docs_patches.py OPTION_LEDGER names is no switch the code reads and needs no row. So does a default gate
+(peanuts-docs/development/development.md "Default gates") that cannot hold, or a dm/gfx/vk_android/vka_dgates.h that is not the table's default gates."""
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'dm/tools'))
@@ -16,6 +18,31 @@ class EnvSwitches(unittest.TestCase):
     def test_table_is_current_and_complete(self):
         r = subprocess.run([sys.executable, str(REPO / 'dm/tools/env_switches.py'), '--check'], cwd=REPO, capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+class LedgerOptions(unittest.TestCase):
+    """A profile option row (game.tsv `option DM_...`) is named in docs_patches.py OPTION_LEDGER; that naming is not a read, so an option the host does not read gets no row"""
+    def test_ledger_names_are_no_reads(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / 'dm/tools').mkdir(parents=True)
+            (d / 'dm/tools/docs_patches.py').write_text("OPTION_LEDGER = [('0100000000010000', 'DM_ONLY_OPT', {}), ('0100000000020000', 'DM_BOTH_OPT', {})]\nX = 'DM_NOT_OPT'\n", encoding='utf-8')
+            (d / 'dm/host.c').write_text('read("DM_BOTH_OPT");\n', encoding='utf-8')
+            (d / 'docs').mkdir()
+            (d / 'docs/note.md').write_text('`DM_ONLY_OPT` and `DM_GONE`\n', encoding='utf-8')
+            with mock.patch.object(env_switches, 'REPO', d), \
+                    mock.patch.object(env_switches, 'tracked', lambda: ['dm/tools/docs_patches.py', 'dm/host.c', 'docs/note.md']):
+                self.assertEqual(env_switches.ledger_options(), {'DM_ONLY_OPT', 'DM_BOTH_OPT'}, 'read from the source, not imported')
+                reads, docs = env_switches.scan()
+        self.assertEqual(reads, {'DM_BOTH_OPT': {'dm/host.c'}, 'DM_NOT_OPT': {'dm/tools/docs_patches.py'}}, 'only the option ledger\'s names lose docs_patches.py as a reader')
+        self.assertEqual(set(docs), {'DM_GONE'}, 'a doc naming a profile option is not quoting a removed switch')
+
+    def test_profile_options_of_the_repository(self):
+        names = env_switches.ledger_options()
+        self.assertIn('DM_LM3_FIXED_RES', names)
+        reads, _ = env_switches.scan()
+        self.assertNotIn('DM_LM3_FIXED_RES', reads, "Luigi's Mansion 3's option is applied by its option_patch rows, not read by the host")
+        self.assertEqual(reads.get('DM_VK_TU_FLUSHALL'), {'dm/gfx/vk_android/vka_dev.c'}, 'an option the replay reads keeps its row, read where the code reads it')
 
 
 class Gates(unittest.TestCase):
@@ -43,8 +70,8 @@ class Gates(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)
             self.assertEqual(env_switches.window(d), (0, 0), 'no table')
-            (d / 'docs').mkdir()
-            table = d / 'docs/env_switches.tsv'
+            (d / 'peanuts-docs/reference').mkdir(parents=True)
+            table = d / 'peanuts-docs/reference/env_switches.tsv'
             table.write_text('name\tclass\tmeaning\nDM_VK_A\tswitch\tA.\n', encoding='utf-8')
             self.assertEqual(env_switches.window(d), (0, 0), 'a table without the gate columns')
             table.write_text(env_switches.HEAD + 'DM_VK_A\tswitch\tA.\t4\t1\t2027-01-04\nDM_VK_B\tswitch\tB.\nDM_VK_C\tswitch\tC.\t9\t\t2027-01-04\n', encoding='utf-8')

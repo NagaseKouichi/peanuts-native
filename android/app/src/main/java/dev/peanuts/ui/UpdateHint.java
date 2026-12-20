@@ -3,16 +3,14 @@ package dev.peanuts.ui;
 import android.app.Activity;
 import android.graphics.drawable.Drawable;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.ImageView;
-import android.widget.TextView;
 
 import dev.nxnative.android.R;
 import dev.peanuts.update.Offer;
 import dev.peanuts.update.Problem;
 import dev.peanuts.update.Updates;
 
-/** A newer version of the app on Home (a button in its header, its caption says where the download is) and in Settings (App › Updates › App update) */
+/** A newer version of the app on Home (a button in its bar, its word says where the download is) and in Settings (App › Updates › App update) */
 final class UpdateHint {
     private UpdateHint() {}
 
@@ -25,24 +23,22 @@ final class UpdateHint {
         });
     }
 
-    /** Home's button: hidden while there is nothing newer or the player skipped it; space lays the header out again when it comes or goes */
-    static View button(Activity a, Runnable space) {
-        View b = Library.headerAction(a, R.drawable.ic_build, "Update", "Update", null, Haptics.on(Haptics.Word.CLICK, v -> UpdatePage.open(a)));
-        ImageView icon = (ImageView) ((ViewGroup) b).getChildAt(0);
-        TextView caption = (TextView) ((ViewGroup) b).getChildAt(1);
+    /** Home's button in its bar (HomeBar): the download's icon with its word beside it (not on a phone upright); hidden while there is nothing newer or the player skipped it */
+    static View button(Activity a) {
+        HomeBar.Item b = HomeBar.item(a, R.drawable.ic_build, "Update", "Update", null, Haptics.on(Haptics.Word.CLICK, v -> UpdatePage.open(a)));
         Drawable d = Icons.get(a, "download", Icons.Ink.NORMAL);
-        if (d != null) icon.setImageDrawable(d);
+        if (d != null) ((ImageView) b.getChildAt(0)).setImageDrawable(d);
+        android.content.res.Configuration cf = a.getResources().getConfiguration();   // the page is built anew when the screen turns
+        b.word.setVisibility(HomeViews.dock(cf.screenWidthDp, cf.screenHeightDp, cf.smallestScreenWidthDp) ? View.GONE : View.VISIBLE);   // a phone upright: the icon alone, Home's name keeps its room
+        b.word.setText("Update");
         follow(b, () -> {
-            int was = b.getVisibility();
             b.setVisibility(Updates.hint(a) ? View.VISIBLE : View.GONE);
             Offer o = Updates.offer();
             if (o != null) {
-                caption.setText(word());
-                icon.setContentDescription("Update " + o.version + ". " + line());
+                b.word.setText(word());
+                b.setContentDescription("Update " + o.version + ". " + line());
             }
-            if (was != b.getVisibility()) space.run();
         });
-        b.post(space);   // beside the header's other buttons, once they are there
         return b;
     }
 

@@ -132,7 +132,8 @@ def build(kind, tid, version, game=None, extra=None, patch=False, wrong_id=False
         d = hashlib.sha256(blob).digest()
         ents.append((d[:16].hex() + '.nca', blob)); recs.append((d, blob, t))
     if kind == 'game':
-        ex = {'main': b'NSO0' + bytes(60), 'main.npdm': npdm(tid)}
+        # PEANUTS: distinct NSO IDs identify each snapshot.
+        ex = {'main': b'NSO0' + bytes(60) + version.to_bytes(4, 'big') + bytes(28), 'main.npdm': npdm(tid)}
         add(nca([section(1, pfs0(sorted(ex.items()))), section(0, romfs(game))], tid, 0), 1)
         add(nca([section(0, romfs({'control.nacp': bytes(0x4000), 'icon_AmericanEnglish.dat': b'\xff\xd8jpg'}))], tid, 2), 3)
         typ, ext = 0x80, struct.pack('<QII', tid + 0x800, 0, 0)

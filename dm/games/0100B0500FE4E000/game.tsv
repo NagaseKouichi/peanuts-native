@@ -1,0 +1,44 @@
+# ---- Identity ----
+title_id	0100B0500FE4E000
+program_id	0100B0500FE4E000
+
+# ---- App ----
+name	Good Job!
+ipa	0100b0500fe4e000.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v0	1.0.0	main=951d09eece122a479e355a3da8c85e9b	subsdk0=5a7ada8dd7447c10aa244944f64d0aff	sdk=ad3fdfbd62a5f4b082d385ffe420d440
+package	v0
+shader_versions	v0
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 sdk
+romfs_marker	Data/StreamingAssets/Music Main Floor 1 and 2.bank
+zip_store	.bank:.dat
+
+# ---- Memory ----
+# The on-device run reached +3.21 GB in the virtual alias range; keep the surveyed reserve.
+mem_reserve	0x140000000
+# The profile allowance stays above the observed watermark.
+mem_alias	0x118000000
+# the NPDM declares 16 MB of system resource
+sys_resource	0x1000000
+# the NPDM declares a 39-bit address space: the Switch's 64 GB alias region, reserved without commit
+address_space	39
+
+# ---- Shader split ----
+shader_groups	/Data/=data
+shader_note	Good Job shaders
+
+# Default to the observed 30 fps. The player can opt into experimental display-paced 60.
+present_interval	display
+fps_limit	30
+fps_limit_present	1
+fps_modes	30,60
+
+# README.md, Tested on: Turnip R2 is the driver covered on Thor.
+recommend	driver.id=8	driver=18
+
+baseline	1

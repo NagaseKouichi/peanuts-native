@@ -58,6 +58,7 @@ int main(int argc, char **argv) {
         CHECK(n == NULL, "unset/off/0/empty/invalid yields no node");
         CHECK(h_sk_Socket(2, 2, 17) == -1 && t_skerr == SK_ENETDOWN_OFF, "C++ socket stays offline (ENETDOWN 50, as before)");   // PEANUTS: SK_ENETDOWN_OFF without a node
         CHECK(h_nsk_Socket(2, 2, 17) == -1 && t_skerr == SK_ENETDOWN_OFF, "C socket stays offline (ENETDOWN 50, as before)");   // PEANUTS: SK_ENETDOWN_OFF without a node
+        CHECK(plain_h_ldn_WlCtl(0) == RES_FAIL, "no node: SetWirelessControllerRestriction fails, as the other nn::ldn calls");
         CHECK(plain_h_sk_Errno() == 50, "GetLastErrno without a node: 50, as before");   // PEANUTS: hle_offline.c SK_ENETDOWN_OFF
         int fd = h_sk_EventFd(1, 4); sk_pollfd p = {fd, SK_POLLIN, 0};
         CHECK(fd >= EFD_BASE && dm_sk_poll(&p, 1, 0) == 1 && p.revents == SK_POLLIN, "eventfd still works offline");
@@ -71,6 +72,7 @@ int main(int argc, char **argv) {
         CHECK(n != NULL, "valid opt-in creates node");
         if (!n) return 1;
         CHECK(coop_ldn_initialize(n) == 0, "LDN initializes without a host connection");
+        CHECK(plain_h_ldn_WlCtl(0) == RES_OK && plain_h_ldn_WlCtl(1) == RES_OK, "a node: SetWirelessControllerRestriction succeeds");
         CHECK(h_nifm_Available() == 0, "a node outside local network mode: no network");   // PEANUTS begin: nifm in local network mode
         plain_h_nifm_LocalMode(1); CHECK(h_nifm_Available() == 1, "a node in local network mode: the request is available");
         plain_h_nifm_LocalMode(0); CHECK(h_nifm_Available() == 0, "local network mode off again: no network");   // PEANUTS end
@@ -129,6 +131,8 @@ int main(int argc, char **argv) {
             CHECK(plain_h_fr_GetPHKey(k3, uid, 0) == RES_OK && memcmp(k2 + 0x10, k3 + 0x10, 16), "another user gives another UUID");
             CHECK(plain_h_fr_GetPHKey(k3, zero, 0) == RES_FAIL, "the invalid Uid is refused");
             CHECK(plain_h_fr_AddPlayHistory(k1, NULL, NULL) == RES_OK && plain_h_fr_PlayHist2(uid, k1, NULL, NULL) == RES_OK, "AddPlayHistory succeeds with a node");
+            uint8_t blocked_avail = 1;
+            CHECK(plain_h_fr_BlockedAvail(&blocked_avail, uid) == RES_OK && blocked_avail == 0 && plain_h_fr_BlockedAvail(NULL, uid) == RES_OK, "CheckBlockedUserListAvailability clears output and returns RES_OK");
             unsetenv("DM_UID");
         }   // PEANUTS(upstream-candidate) end
         {   // PEANUTS(upstream-candidate) begin: the launcher's mods fingerprint (hle_coop.c c_mods, DM_COOP_MODS)

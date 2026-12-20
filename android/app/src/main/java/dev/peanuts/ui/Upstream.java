@@ -28,6 +28,16 @@ final class Upstream {
     /** Title ID → name of every game this APK runs (NX_PROFILES: one line per game, title ID then name, tab-separated; Profile.java), and every game a build kit added (Kits.index, as Profile.all) */
     static Map<String, String> profiles() { return Profiles.MAP; }
 
+    /**
+     * Whether two title IDs on one file are two games of a collection's .nup (upstream's GameList.otherProgram: programs 1 and 3 of Kingdom Hearts HD 1.5+2.5
+     * ReMIX, one card each): another title ID of the same application in the same .nup. A list entry and a scanned title of the same file are the same game
+     * unless this is true
+     */
+    static boolean otherProgram(String idA, String idB, String path) {
+        if (idA == null || idB == null || idA.equalsIgnoreCase(idB) || path == null || !path.toLowerCase(Locale.ROOT).endsWith(".nup")) return false;
+        try { return (Long.parseUnsignedLong(idA, 16) & ~0xFL) == (Long.parseUnsignedLong(idB, 16) & ~0xFL); } catch (NumberFormatException e) { return false; }
+    }
+
     // NX_PROFILES is a compile-time constant and the kit index is read once a process (as Profile.all): parse it once (Library asks hasProfile several times per row on every render)
     private static final class Profiles {
         static final Map<String, String> MAP;
@@ -111,6 +121,8 @@ final class Upstream {
     static String treeToPath(Uri tree) { return path("treeToPath", tree); }
     /** A file picker's document URI → its path (PathUtil.documentToPath); null when the provider gives none */
     static String documentToPath(Uri doc) { return path("documentToPath", doc); }
+    /** What a folder picker says when treeToPath gives no path (PathUtil.refused): a drive not readable yet, or a folder off the phone's storage */
+    static String refused(Uri tree) { return path("refused", tree); }
 
     private static String path(String method, Uri u) {
         try {

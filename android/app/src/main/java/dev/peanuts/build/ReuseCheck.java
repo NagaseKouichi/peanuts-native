@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The full check of the shaders a build kept (issue #120, peanuts/docs/INCREMENTAL-BUILD.md "The full check"). A build that kept shaders from earlier builds checks
+ * The full check of the shaders a build kept (issue #120, peanuts-docs/development/INCREMENTAL-BUILD.md "The full check"). A build that kept shaders from earlier builds checks
  * a sample of them against a fresh translation; dm/peanuts/reuse/shader_reuse.py then leaves &lt;no_backup&gt;/reuse/&lt;title ID&gt;/check.todo, and this class has the
  * packer (PackService, ":pack") translate every shader of the game again later and compare them all (shader_reuse.py --check): while the phone charges, no game
  * runs and no build runs, from the end of a build (BuildService) and when the launcher shows (Library). The packer does it only for a done job, changes nothing

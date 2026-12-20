@@ -38,7 +38,11 @@ final class Rumble {
     private ScheduledExecutorService ticker;
     private volatile boolean muted;   // the in-game panel's Rumble off (mute): the game's changes are dropped until it is on again
 
+    private final Context context;
+    private final Map<Integer, Float> gain = new HashMap<>();   // each player's controller's strength (the Controllers page), under this
+
     Rumble(Context c) {
+        context = c.getApplicationContext();
         VibratorManager vm = c.getSystemService(VibratorManager.class);
         Vibrator v = vm != null ? vm.getDefaultVibrator() : null;
         phone = v != null && v.hasVibrator() ? v : null;
@@ -60,6 +64,8 @@ final class Rumble {
         VibratorManager vm = d.getVibratorManager();
         int[] ids = vm.getVibratorIds();
         Vibrator v = ids.length > 0 ? vm.getDefaultVibrator() : (p == 0 ? phone : null);   // PEANUTS(upstream-candidate)
+        float g = dev.peanuts.controllers.PadSetup.RUMBLE[dev.peanuts.controllers.PadPrefs.get(context, d).rumble];
+        synchronized (this) { gain.put(p, g); }
         if (set(p, v)) Native.note("rumble: player " + (p + 1) + " (" + d.getName() + ") on " + (v == null ? "no vibrator" : ids.length > 0 ? "the controller's vibrator" : "the phone's vibrator"));
     }
 
@@ -94,7 +100,8 @@ final class Rumble {
             v = byPlayer.get(player);
             if (v == null) return;
             Env e = env.get(v); if (e == null) env.put(v, e = new Env());
-            e.now = Math.max(0, Math.min(1, intensity)); e.peak = Math.max(e.peak, e.now);
+            Float g = gain.get(player);
+            e.now = Math.max(0, Math.min(1, intensity * (g == null ? 1f : g))); e.peak = Math.max(e.peak, e.now);
             if (ticker == null && e.now > 0) {
                 ticker = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "rumble"); t.setDaemon(true); return t; });
                 ticker.scheduleAtFixedRate(this::tick, 0, TICK_MS, TimeUnit.MILLISECONDS);

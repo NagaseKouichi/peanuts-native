@@ -3,6 +3,7 @@ roll-forward journal it shares with the host's plat_rename_swap) and its game ta
 android/app/src/jvmtest's LauncherJvmTest. Also: the lock held by another process, and the journal's recovery rules checked against the host's own plat_swap_recover
 (PEANUTS: its swap code cut out of dm/host/plat/plat_android.c and compiled for the local POSIX host), case by case, so the two sides keep one format and one set of rules.
 Skipped without a JDK (the C half: without cc)."""
+import os
 import re
 import shutil
 import subprocess
@@ -13,7 +14,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
 TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/LauncherJvmTest.java'
-RES = REPO / 'android/app/src/main/res/values/strings.xml'   # the labels LauncherJvmTest checks (Profile.renderOutLabel)
 PLAT = REPO / 'dm/host/plat/plat_android.c'
 STUB = '''package dev.nxnative.android;
 public final class BuildConfig {
@@ -34,10 +34,11 @@ HARNESS = '''#define _XOPEN_SOURCE 700
 #include <unistd.h>
 #define LOG(...) (printf(__VA_ARGS__), printf("\\n"))
 static void swap_dir_meta(const char *a, const char *b) { (void)a; (void)b; }
+static void note_report(const char *a, const char *b) { (void)a; (void)b; }
 %s
 int main(int argc, char **argv) { if (argc == 4 && !strcmp(argv[1], "swap")) { int r = plat_rename_swap(argv[2], argv[3]); return r == -2 ? 2 : r ? 1 : 0; } plat_swap_recover(argv[1]); return 0; }
 '''
-# PEANUTS: swap_dir_meta (Linux xattrs) is stubbed; plat_rename_swap's -2 (failed after its marker) exits 2
+# PEANUTS: swap_dir_meta (Linux xattrs) and note_report (the commit's log of changed files, #1270) are stubbed; plat_rename_swap's -2 (failed after its marker) exits 2
 
 
 def swap_code():
@@ -148,7 +149,7 @@ class LauncherJvm(unittest.TestCase):
         cls.tmp.cleanup()
 
     def java(self, *args, **kw):
-        return subprocess.run(['java', '-Dnx.res=' + str(RES), '-cp', str(self.classes), 'dev.nxnative.android.LauncherJvmTest', *map(str, args)], capture_output=True, text=True, **kw)
+        return subprocess.run(['java', '-cp', str(self.classes), 'dev.nxnative.android.LauncherJvmTest', *map(str, args)], capture_output=True, text=True, **kw)
 
     def test_saves_and_profiles(self):
         with tempfile.TemporaryDirectory() as d:
@@ -235,6 +236,8 @@ class HostSwap(unittest.TestCase):
             a = Path(str(s) + '.new'); (a / 'ro').mkdir(parents=True); (a / 'slot0.bin').write_text('new')
             (s / 'ro').chmod(0o555)
             try:
+                # PEANUTS: the superuser empties a read-only folder all the same (a container, WSL's default user): no failure to set up, so checked as any other user
+                if os.access(s / 'ro', os.W_OK): self.skipTest('this user may write to a read-only folder (root): the failure after the marker cannot be set up')
                 r = subprocess.run([str(x), 'swap', str(a), str(s)], capture_output=True, text=True)
                 self.assertEqual(r.returncode, 2, 'a failure after the marker is told apart (-2)')
                 self.assertTrue(Path(str(s) + '.pend1').exists() and (a / 'slot0.bin').exists(), 'the marker and the copy stay')
@@ -438,15 +441,115 @@ class HostDelta(unittest.TestCase):
         self.assertGreater((s / 'same.bin').stat().st_mtime, old, 'a changed file gets a new modification time')
         self.assertEqual(getx(s / 'sub'), 'Foo')
         self.assertEqual(sorted(n for n in os.listdir(s.parent) if n.endswith(('.new', '.pend1', '.pend2'))), [], 'no copy or journal left')
+
+    def test_full_copy_gives_a_changed_file_a_new_time(self):
+        """A volume that folds case (shared storage, an SD card: where a saves folder is) gets a full copy of .work at a commit. A changed file must get the commit's time
+        there too, as in the delta copy (#571): a write through Android's shared storage can leave the file's time as it was, and the new save kept the old save's time,
+        the same size and the same time, so a sync app saw no change (#1270). The content decides, never the time"""
+        import os
+        import time
+        code, probe = delta_code(), 'static int fs_case_insensitive(const char *dir) {'
+        self.assertIn(probe, code)
+        (self.d / 'ci.c').write_text(DELTA_HARNESS % code.replace(probe, probe + ' (void)dir; return 1;', 1))
+        r = subprocess.run(['cc', '-std=gnu11', '-w', '-o', str(self.d / 'ci'), str(self.d / 'ci.c')], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        s, w = self.save_and_work()
+        (s / 'same.bin').write_text('AAAA'); (w / 'same.bin').write_text('AAAA')
+        old = 1_000_000_000
+        for f in (s / 'same.bin', s / 'slot0.bin', s / 'sub/x.bin', w / 'same.bin', w / 'slot0.bin', w / 'sub/x.bin'): os.utime(f, (old, old))
+        (w / 'same.bin').write_text('BBBB'); os.utime(w / 'same.bin', (old, old))   # changed, with the same size and the same time
+        start = int(time.time())   # whole seconds: a file system's clock may run a little behind
+        r = subprocess.run([str(self.d / 'ci'), 'commit', str(w), str(s)], capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((s / 'same.bin').read_text(), 'BBBB')
+        self.assertGreaterEqual((s / 'same.bin').stat().st_mtime, start, 'a changed file gets the commit\'s time in a full copy too')
+        self.assertIn('save commit: same.bin changed: .work mtime 1000000000.000000000', r.stdout, 'the commit logs each changed file\'s times')
+        self.assertIn('.work mtime 1000000000.000000000, its copy ', r.stdout)
+        self.assertNotIn('slot0.bin changed', r.stdout)
+        self.assertEqual(((s / 'slot0.bin').stat().st_mtime, (s / 'sub/x.bin').stat().st_mtime), (old, old), 'unchanged files keep theirs')
+        self.assertEqual(getx(s / 'sub'), 'Foo')
+
+    # A file renamed over another on Android's shared storage (FUSE) takes that one's time some seconds later (#1270, on the Thor: also with the old one synced
+    # first), so the swap renames the old file aside first. rename is recorded; KILL_AFTER_ASIDE stops the process right after a file went aside, as a crash there would
+    RECORDER = r'''
+static int rec_rename(const char *a, const char *b) { struct stat st; const char *n = strrchr(b, '/'); n = n ? n + 1 : b;
+    int over = !lstat(b, &st) && S_ISREG(st.st_mode) && strncmp(n, ".dm-old-", 8);
+    printf("rename %s %s\n", over ? "OVER A FILE" : "onto a free name", b); fflush(stdout);
+    int r = rename(a, b);
+    if (!r && !strncmp(n, ".dm-old-", 8) && getenv("KILL_AFTER_ASIDE")) _exit(9);
+    return r; }
+#define rename(a, b) rec_rename(a, b)
+'''
+
+    def recorded_full_copy(self):
+        code, probe = delta_code(), 'static int fs_case_insensitive(const char *dir) {'
+        h = DELTA_HARNESS.replace('    return 3;\n}', '    if (argc == 3 && !strcmp(argv[1], "recover")) { plat_swap_recover(argv[2]); return 0; }\n    return 3;\n}')
+        (self.d / 'rec.c').write_text(h % (self.RECORDER + code.replace(probe, probe + ' (void)dir; return 1;', 1)))
+        r = subprocess.run(['cc', '-std=gnu11', '-w', '-o', str(self.d / 'rec'), str(self.d / 'rec.c')], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        s, w = self.save_and_work()
+        (w / 'slot0.bin').write_text('new')
+        return s, w
+
+    def test_the_swap_never_renames_over_a_file(self):
+        s, w = self.recorded_full_copy()
+        r = subprocess.run([str(self.d / 'rec'), 'commit', str(w), str(s)], capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn('rename OVER A FILE', r.stdout, 'the old file goes aside first, the new one is renamed onto a free name')
+        self.assertIn('/.dm-old-slot0.bin', r.stdout)
+        self.assertEqual(((s / 'slot0.bin').read_text(), (s / 'sub/x.bin').read_text()), ('new', 'x'))
+        self.assertEqual(sorted(str(f.relative_to(s)) for f in s.rglob('.dm-old-*')), [], 'the old file aside is removed')
+
+    def test_a_stop_between_the_two_renames_keeps_a_save(self):
+        """Stopped right after the old file went aside: the old save is whole (aside), the new file still in .new, and the journal (.pend2) moves it in at the next
+        mount (plat_swap_recover), the old one aside removed"""
+        import os
+        s, w = self.recorded_full_copy()
+        r = subprocess.run([str(self.d / 'rec'), 'commit', str(w), str(s)], capture_output=True, text=True, env={**os.environ, 'KILL_AFTER_ASIDE': '1'})
+        self.assertEqual(r.returncode, 9, r.stdout + r.stderr)
+        old = {'slot0.bin': 'old', 'sub/x.bin': 'x'}
+        aside = list(s.rglob('.dm-old-*')); self.assertEqual(len(aside), 1, aside)
+        rel = str(aside[0].parent.relative_to(s) / aside[0].name[len('.dm-old-'):]).replace('\\', '/').removeprefix('./')
+        self.assertFalse((s / rel).exists(), 'gone from its name')
+        self.assertEqual(aside[0].read_text(), old[rel], 'the old file is whole, aside')
+        self.assertTrue((Path(str(s) + '.new') / rel).exists(), 'the new one is still in .new')
+        for k in old:
+            if k != rel: self.assertTrue((s / k).exists() or (Path(str(s) + '.new') / k).exists(), k)
+        self.assertTrue(Path(str(s) + '.pend2').exists(), 'the journal knows')
+        r = subprocess.run([str(self.d / 'rec'), 'recover', str(s)], capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(((s / 'slot0.bin').read_text(), (s / 'sub/x.bin').read_text()), ('new', 'x'), 'the journal brings the new save in')
+        self.assertEqual(list(s.rglob('.dm-old-*')), [], 'and removes the old one aside')
+        self.assertFalse(Path(str(s) + '.pend2').exists())
+
+    def test_an_old_file_aside_with_its_name_empty_comes_back(self):
+        """No journal left, an old file aside and nothing under its name (a stop the journal did not cover): recovery at mount gives it its name back, never sweeps it"""
+        s, _ = self.recorded_full_copy()
+        (s / 'slot0.bin').rename(s / '.dm-old-slot0.bin'); (s / 'sub/.dm-old-x.bin').write_text('older')
+        r = subprocess.run([str(self.d / 'rec'), 'recover', str(s)], capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((s / 'slot0.bin').read_text(), 'old', 'its name empty: it comes back')
+        self.assertEqual((s / 'sub/x.bin').read_text(), 'x', 'its name holding a file: that one stays')
+        self.assertEqual(list(s.rglob('.dm-old-*')), [], 'and the old one aside goes')
+
+    def test_nothing_aside_is_touched_while_a_journal_is_left(self):
+        """A journal recovery refuses (a marker naming a foreign folder) is still there: an old file aside stays as it is, with or without its name"""
+        s, _ = self.recorded_full_copy()
+        foreign = self.d / 'foreign'; foreign.mkdir(); (foreign / 'keep.bin').write_text('not a save')
+        (s / 'slot0.bin').rename(s / '.dm-old-slot0.bin'); (s / 'sub/.dm-old-x.bin').write_text('older')
+        Path(str(s) + '.pend2').write_text(str(foreign))
+        r = subprocess.run([str(self.d / 'rec'), 'recover', str(s)], capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('[RED]', r.stdout)
+        self.assertEqual(((s / '.dm-old-slot0.bin').read_text(), (s / 'sub/.dm-old-x.bin').read_text()), ('old', 'older'), 'both stay aside')
+        self.assertFalse((s / 'slot0.bin').exists())
 # PEANUTS end
 
     # PEANUTS begin
-    def test_case_folding_volume_gets_a_full_copy(self):
-        """plat_android.c fs_case_insensitive decides whether the delta copy may run: on a volume that folds case, "SAVE.DAT" matches an old "save.dat", is listed as kept and
-        stage 1 then deletes it, so plat_clone_changed makes a full copy there. A case-folding volume is simulated by lower-casing the last name of every path lstat sees"""
+    def test_case_folding_volume_is_probed(self):
+        """plat_android.c fs_case_insensitive says whether the volume folds case: there "SAVE.DAT" matches an old "save.dat" by lstat, so plat_clone_changed checks each
+        name against the old copy's listing (a folder that cannot be probed counts as folding). A case-folding volume is simulated by lower-casing the last name of
+        every path lstat sees"""
         src = PLAT.read_text()
         a = src.index('static int fs_case_insensitive'); fn = src[a:src.index('\n}\n', a) + 3]
-        b = src.index('int plat_clone_changed'); self.assertIn('fs_case_insensitive(to)', src[b:b + 900], 'plat_clone_changed asks before it copies a delta')
+        b = src.index('int plat_clone_changed'); body = src[b:src.index('\n}\n', b)]
+        self.assertIn('fs_case_insensitive(to)', body, 'plat_clone_changed asks before it copies a delta')
+        self.assertIn('fold ? &clash : NULL', body, 'a folding volume has its names checked exactly')
         main = 'int main(int c, char **v) { return fs_case_insensitive(v[1]); }\n'
         head = '#include <stdio.h>\n#include <fcntl.h>\n#include <unistd.h>\n#include <ctype.h>\n#include <string.h>\n#include <sys/stat.h>\n'
         fold = ('static int fold_lstat(const char *p, struct stat *st) { char q[4200]; snprintf(q, sizeof q, "%s", p); char *n = strrchr(q, 0x2f); *n++ = 0; DIR *d = opendir(q); struct dirent *e;\n'
@@ -459,9 +562,62 @@ class HostDelta(unittest.TestCase):
             for n in ('cs', 'ci'): subprocess.run(['cc', '-std=gnu11', '-w', '-o', str(d / n), str(d / (n + '.c'))], check=True, capture_output=True, text=True)
             (d / 'dir').mkdir()
             self.assertEqual(subprocess.run([str(d / 'cs'), str(d / 'dir')]).returncode, 0, 'a case-sensitive volume keeps the delta copy')
-            self.assertEqual(subprocess.run([str(d / 'ci'), str(d / 'dir')]).returncode, 1, 'a case-folding volume gets a full copy')
+            self.assertEqual(subprocess.run([str(d / 'ci'), str(d / 'dir')]).returncode, 1, 'a case-folding volume is found')
             self.assertEqual(list((d / 'dir').iterdir()), [], 'the probe file is removed')
-            self.assertEqual(subprocess.run([str(d / 'cs'), str(d / 'nope')]).returncode, 1, 'a folder that cannot be probed gets a full copy')
+            self.assertEqual(subprocess.run([str(d / 'cs'), str(d / 'nope')]).returncode, 1, 'a folder that cannot be probed counts as folding')
+
+    # A volume that folds case, simulated: lstat finds a name in any case (as Android's shared storage and an SD card do), and fs_case_insensitive says so
+    FOLD = ('#include <strings.h>\n'
+            'static int fold_lstat(const char *p, struct stat *st) { char q[4200]; snprintf(q, sizeof q, "%s", p); char *n = strrchr(q, 0x2f); if (!n) return lstat(p, st); *n++ = 0;\n'
+            'DIR *d = opendir(*q ? q : "/"); struct dirent *e;\n'
+            'while (d && (e = readdir(d))) if (!strcasecmp(e->d_name, n)) { char r[4400]; snprintf(r, sizeof r, "%s/%s", q, e->d_name); closedir(d); return lstat(r, st); }\n'
+            'if (d) closedir(d); errno = ENOENT; return -1; }\n'
+            # rename folds too: its source found in any case, and a target in another case replaced, the new name kept
+            'static int fold_real(const char *p, char *out) { char q[4200]; snprintf(q, sizeof q, "%s", p); char *n = strrchr(q, 0x2f); if (!n) return -1; *n++ = 0;\n'
+            'DIR *d = opendir(*q ? q : "/"); struct dirent *e;\n'
+            'while (d && (e = readdir(d))) if (!strcasecmp(e->d_name, n)) { snprintf(out, 4400, "%s/%s", q, e->d_name); closedir(d); return 0; }\n'
+            'if (d) closedir(d); return -1; }\n'
+            'static int fold_rename(const char *a, const char *b) { char ra[4400], rb[4400]; if (fold_real(a, ra)) snprintf(ra, sizeof ra, "%s", a);\n'
+            'if (fold_real(b, rb) || !strcmp(rb, b) || !strcmp(rb, ra)) return rename(ra, b);\n'
+            'if (rename(ra, b)) return -1; return unlink(rb); }\n'
+            '#define lstat(p, s) fold_lstat(p, s)\n#define rename(a, b) fold_rename(a, b)\n')
+
+    def folding(self):
+        code, probe = delta_code(), 'static int fs_case_insensitive(const char *dir) {'
+        (self.d / 'fold.c').write_text(DELTA_HARNESS % (self.FOLD + code.replace(probe, probe + ' (void)dir; return 1;', 1)))
+        r = subprocess.run(['cc', '-std=gnu11', '-w', '-o', str(self.d / 'fold'), str(self.d / 'fold.c')], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return lambda *a: subprocess.run([str(self.d / 'fold'), *map(str, a)], capture_output=True, text=True)
+
+    def test_case_folding_volume_copies_only_changes(self):
+        """A save on a volume that folds case gets the delta copy too: a commit writes and moves only what changed. A full copy there wrote and moved every file at
+        each commit, some 25 ms an operation on Android's shared storage: Tears of the Kingdom (636 files) waited 25 s at each photo"""
+        import os
+        run = self.folding()
+        s, w = self.save_and_work()
+        (s / 'album').mkdir(); (w / 'album').mkdir()
+        for i in range(40): (s / f'album/{i:03}_Photo.jpg').write_text(f'p{i}'); (w / f'album/{i:03}_Photo.jpg').write_text(f'p{i}')
+        kept = {f: f.stat().st_ino for f in (s / 'album').iterdir()}
+        (w / 'album/040_Photo.jpg').write_text('new photo'); (w / 'slot0.bin').write_text('new')
+        r = run('commit', w, s); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn('a full copy', r.stdout)
+        self.assertEqual(((s / 'album/040_Photo.jpg').read_text(), (s / 'slot0.bin').read_text()), ('new photo', 'new'))
+        self.assertEqual({f: f.stat().st_ino for f in kept}, kept, 'unchanged files stay where they are')
+        self.assertEqual(len(list((s / 'album').iterdir())), 41)
+        self.assertEqual(sorted(n for n in os.listdir(s.parent) if n.endswith(('.new', '.pend1', '.pend2'))), [], 'no copy or journal left')
+
+    def test_name_differing_only_in_case_gets_a_full_copy(self):
+        """On a volume that folds case, a name of .work that matches an old one only by case ("SAVE.DAT", the save's "save.dat", the same bytes) would be taken as
+        unchanged by lstat, listed as kept, and stage 1 would delete the old name: the save would lose the file. The name is checked against the old copy's listing,
+        and such a commit gets the full copy"""
+        run = self.folding()
+        s, w = self.save_and_work()
+        (s / 'save.dat').write_text('same'); (w / 'SAVE.DAT').write_text('same')
+        r = run('commit', w, s); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('only in case: a full copy', r.stdout)
+        self.assertEqual(sorted(f.name for f in s.iterdir()), ['SAVE.DAT', 'slot0.bin', 'sub'], 'the new name is in the save, the old one gone')
+        self.assertEqual((s / 'SAVE.DAT').read_text(), 'same')
+        self.assertEqual((s / 'sub/x.bin').read_text(), 'x')
     # PEANUTS end
 
 

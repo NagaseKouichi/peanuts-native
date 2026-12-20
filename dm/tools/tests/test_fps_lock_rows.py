@@ -110,9 +110,9 @@ class ProfileLockRows(unittest.TestCase):
                     n, got = parser.rows(env[game], build)
                     self.assertEqual(n, len(want))
                     self.assertEqual(got, want)
-            for game in games:   # every row of a profile is one of the removed ones: nothing new reaches the host
+            for game in games:   # every row of a removed build is one of the removed ones (rows of builds added since, such as FC 27 1.8f.2caf, are the profile's own)
                 with self.subTest(game=game):
-                    rows = env[game].split(';')
+                    rows = [x for x in env[game].split(';') if x.split(',')[0] in {r[1] for r in REMOVED}]
                     self.assertEqual(len(rows), sum(1 for r in REMOVED if r[0] == game))
                     self.assertEqual(parser.rows(env[game], '0' * 32), (0, []))   # another build: no row
 

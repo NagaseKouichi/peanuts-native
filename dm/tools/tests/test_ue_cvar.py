@@ -1,5 +1,5 @@
 """Unreal console variables found by their registered names (dm/tools/ue_cvar.py) on synthetic code, no game files: UE 4.18's constructor form with the object loaded before the
-name, UE 4.2x / 5's register call with the value pointer stored after it (and a base constructor between), a lookup that only reads the name, a name registered twice, UTF-32 names,
+name, UE 4.2x / 5's register call with the value pointer stored after it (and a base constructor between), a lookup that only reads the name, a name registered twice, UTF-32 names, UE 5.8.1's constructor with the name in x2,
 the next variable's registration not taken for this one's; and every profile's ue_fps_cvar is a name the rewriter looks for."""
 import struct
 import sys
@@ -44,6 +44,13 @@ def register_form(at, name, obj, store=True, base_ctor=False):
     return w + [LDRX(8, 0), BLR(8), STRX(0, 19, 2), RET]
 
 
+def ctor_x2_form(at, name, obj, call=None):
+    """UE 5.8.1: the object into x19, then x0 = x19 + 0x150, w1 = 0 (the flags), the name into x2, bl the constructor (call: a blr in its place, which is no registration)"""
+    w = [ADRP(19, at, obj - 0x150), ADDI(19, 19, (obj - 0x150) & 0xfff), ADRP(2, at + 8, name), ADDI(2, 2, name & 0xfff), ADDI(0, 19, 0x150), 0x2A1F03E1, 0]   # orr w1, wzr, wzr
+    w[6] = call if call is not None else bl(at + 24, CTOR)
+    return w + [RET]
+
+
 def image(*seqs, z=2):
     img = bytearray(END)
     put_name(img, NAME, 't.MaxFPS', z); put_name(img, OTHER, 'r.Other', z)
@@ -70,6 +77,14 @@ class FindTest(unittest.TestCase):
         for base_ctor in (False, True):
             o, why = find(image(lambda a: register_form(a, NAME, 0, store=False), lambda a, base_ctor=base_ctor: register_form(a, NAME, OBJ, base_ctor=base_ctor)))
             self.assertEqual(o, OBJ, why)
+
+    def test_constructor_name_in_x2(self):
+        o, why = find(image(lambda a: ctor_x2_form(a, NAME, OBJ)))
+        self.assertEqual(o, OBJ, why)
+
+    def test_name_in_x2_with_blr_is_not_found(self):
+        o, why = find(image(lambda a: ctor_x2_form(a, NAME, OBJ, call=BLR(8))))
+        self.assertIsNone(o, why)
 
     def test_utf32_name(self):
         o, why = find(image(lambda a: register_form(a, NAME, OBJ), z=4))

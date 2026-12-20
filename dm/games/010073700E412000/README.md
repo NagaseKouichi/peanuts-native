@@ -31,3 +31,5 @@ The loaded modules take 68 MiB, so the profile reports 72 MiB in use and the gam
 ## Open
 
 Later seasons, extended play on Qualcomm and companion support were not tested.
+
+On the release list from 0.2.0 (`peanuts/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->

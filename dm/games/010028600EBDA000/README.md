@@ -9,7 +9,7 @@ Update 1.2.2 (v262144) over the base game, SDK 10.4.0. Nintendo EPD's engine (se
 | `pad_layout full` | `game.tsv` | the 3D gamepad layout: the right stick turns the camera |
 | 4 GB layout: `mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | `game.tsv` | no system resource in the NPDM: the game uses `SetHeapSize` (`main`'s bss is only about 7 MB). 13 Sentinels' partition, "until measured" |
 
-No `patches.py`, no `dm/tools/sdk_patches.py` cut for its `sdk` build (`204eaef8…`). `shared_font` and `device_api` are decided by its SDK 10, so no profile key sets them.
+No `patches.py`, no `dm/tools/sdk_patches.py` cut for its `sdk` build (`204eaef8…`). The shared font form (`font_skip`) and the NVN API version are decided by its SDK 10, so no profile key sets them.
 
 ## Rendering
 
@@ -52,11 +52,11 @@ No `patches.py`, no `dm/tools/sdk_patches.py` cut for its `sdk` build (`204eaef8
 
 General host changes first needed here; each applies to every game:
 
-- **Compatible texture views for a mismatched declared type** (`tex_fit`), **1D textures as one-row 2D**, **no writes to unwritten colour outputs** (`color_known`), **same-pass feedback snapshots** (`fb_prepare`, `DM_NVN_MAGSCAN`): [Compatible views for a mismatched declared texture type](../../../docs/reference/rendering.md#compatible-views-for-a-mismatched-declared-texture-type), [1D textures as one-row 2D textures](../../../docs/reference/rendering.md#1d-textures-as-one-row-2d-textures), [No writes to colour outputs the shader does not write](../../../docs/reference/rendering.md#no-writes-to-colour-outputs-the-shader-does-not-write), [Same-pass feedback read through a snapshot](../../../docs/reference/rendering.md#same-pass-feedback-read-through-a-snapshot).
-- **SDK 10 control section lengths** (`ctl_len`) and **compute code without a header**: [Control sections shorter than 0x880 bytes](../../../docs/reference/shaders.md#control-sections-shorter-than-0x880-bytes), [Compute code with and without a header](../../../docs/reference/shaders.md#compute-code-with-and-without-a-header).
-- **The NVN API version by SDK** (`nvn_api`, `device_api`), **plain-TTF shared fonts by SDK** (`font_skip`, `shared_font`), **the inline keyboard** (`hle_swkbd.c`), **file system hooks on the big stack** (`HLE_FORCE_BIG`): [The device's API version](../../../docs/reference/nvn-objects.md#the-devices-api-version), [Shared font address: BFTTF header or bare TTF](../../../docs/reference/services.md#shared-font-address-bfttf-header-or-bare-ttf), [The inline keyboard as a resident library applet](../../../docs/reference/services.md#the-inline-keyboard-as-a-resident-library-applet), [Host calls on small guest stacks](../../../docs/reference/memory.md#host-calls-on-small-guest-stacks).
-- **Yaz0 SARC in `shader_split.py`**: [01, Compressed RomFS content](../../../docs/agents/01-extract.md#compressed-romfs-content).
-- **`L+R` joins in `DM_KEYS`**: [Player join screens (`hid::StartLrAssignmentMode`)](../../../docs/reference/game-state.md#player-join-screens-hidstartlrassignmentmode).
+- **Compatible texture views for a mismatched declared type** (`tex_fit`), **1D textures as one-row 2D**, **no writes to unwritten colour outputs** (`color_known`), **same-pass feedback snapshots** (`fb_prepare`, `DM_NVN_MAGSCAN`): [Compatible views for a mismatched declared texture type](../../../peanuts-docs/reference/rendering.md#compatible-views-for-a-mismatched-declared-texture-type), [1D textures as one-row 2D textures](../../../peanuts-docs/reference/rendering.md#1d-textures-as-one-row-2d-textures), [No writes to colour outputs the shader does not write](../../../peanuts-docs/reference/rendering.md#no-writes-to-colour-outputs-the-shader-does-not-write), [Same-pass feedback read through a snapshot](../../../peanuts-docs/reference/rendering.md#same-pass-feedback-read-through-a-snapshot).
+- **SDK 10 control section lengths** (`ctl_len`) and **compute code without a header**: [Control sections shorter than 0x880 bytes](../../../peanuts-docs/reference/shaders.md#control-sections-shorter-than-0x880-bytes), [Compute code with and without a header](../../../peanuts-docs/reference/shaders.md#compute-code-with-and-without-a-header).
+- **The NVN API version by SDK** (`nvn_api`), **plain-TTF shared fonts by SDK** (`font_skip`), **the inline keyboard** (`hle_swkbd.c`), **file system hooks on the big stack** (`HLE_FORCE_BIG`): [The device's API version](../../../peanuts-docs/reference/nvn-objects.md#the-devices-api-version), [Shared font address: BFTTF header or bare TTF](../../../peanuts-docs/reference/services.md#shared-font-address-bfttf-header-or-bare-ttf), [The inline keyboard as a resident library applet](../../../peanuts-docs/reference/services.md#the-inline-keyboard-as-a-resident-library-applet), [Host calls on small guest stacks](../../../peanuts-docs/reference/memory.md#host-calls-on-small-guest-stacks).
+- **Yaz0 SARC in `shader_split.py`**: [01, Compressed RomFS content](../../../peanuts-docs/agents/01-extract.md#compressed-romfs-content).
+- **`L+R` joins in `DM_KEYS`**: [Player join screens (`hid::StartLrAssignmentMode`)](../../../peanuts-docs/reference/game-state.md#player-join-screens-hidstartlrassignmentmode).
 
 ## Open
 
@@ -65,4 +65,4 @@ General host changes first needed here; each applies to every game:
 - The fur fin geometry shader (`RenderFinFur`) does not build.
 - `game.tsv` still says "In bring-up" and its memory values "until measured".
 
-- <!-- PEANUTS --> The [targeted shader split](../../../android/SHADERS.md#targeted-split) uses [56 observed RomFS files](shader_files.tsv) out of 3,728 on 1.2.2. A full split took 4.5 s and the targeted one 2.1 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- <!-- PEANUTS --> The [targeted shader split](../../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [56 observed RomFS files](shader_files.tsv) out of 3,728 on 1.2.2. A full split took 4.5 s and the targeted one 2.1 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.

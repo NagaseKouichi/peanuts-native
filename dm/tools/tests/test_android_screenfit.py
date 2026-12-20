@@ -24,6 +24,9 @@ class Wiring(unittest.TestCase):
         self.assertIn('ScreenShape.CHOICE.equals(aspect)', a)   # Aspect ratio > Screen shape passes the window's shape
         self.assertIn('ScreenShape.ratio(', a)
         self.assertIn('Prefs.rotationAuto(this)', a)   # Settings > Screen rotation: Automatic drops the orientation request
+        self.assertIn('SCREEN_ORIENTATION_REVERSE_LANDSCAPE', a)   # the two fixed sides (#899)
+        self.assertIn('SCREEN_ORIENTATION_LANDSCAPE', a)
+        self.assertIn('{"Landscape", "Landscape (fixed)", "Reverse landscape (fixed)", "Automatic"}', (JAVA / 'Prefs.java').read_text())   # the stored choice is its place here
         gs = (JAVA / 'GameSettings.java').read_text()
         self.assertIn('ScreenShape.CHOICE', gs)
         self.assertIn('Screen shape', gs)

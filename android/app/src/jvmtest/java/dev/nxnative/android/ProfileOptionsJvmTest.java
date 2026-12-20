@@ -36,19 +36,19 @@ public final class ProfileOptionsJvmTest {
         check(hdEnv.equals(List.of("DM_P5R_HD=1", "DM_OPTION_PATCHES=" + hdWords.replace('~', ';'))), "HD words serialize separately from FPS plans");
         check(!hd.get(0).live && !hdEnv.toString().contains("DM_FPS"), "HD restart option is independent of FPS owned mode");
 
-        String single = "DM_OOT_MAX_RESOLUTION|Max resolution|Force full 3D resolution|restart|DM_OOT_TEXTURE_POOL_X2|OOT_PATCHES";
+        String single = "DM_TEST_MAX_RES|Max resolution|Force full 3D resolution|restart|DM_TEST_POOL_X2|TEST_MARKER";
         List<Profile.Option> s = Profile.parseOptions(single);
         check(s.size() == 1, "single option count: " + s.size());
         Profile.Option opt0 = s.get(0);
-        check(opt0.env.equals("DM_OOT_MAX_RESOLUTION"), "env: " + opt0.env);
+        check(opt0.env.equals("DM_TEST_MAX_RES"), "env: " + opt0.env);
         check(opt0.label.equals("Max resolution"), "label: " + opt0.label);
         check(opt0.description.equals("Force full 3D resolution"), "desc: " + opt0.description);
         check(!opt0.live, "restart is not live");
-        check(opt0.implies.equals("DM_OOT_TEXTURE_POOL_X2"), "implies: " + opt0.implies);
-        check(opt0.needs.equals("OOT_PATCHES"), "needs: " + opt0.needs);
+        check(opt0.implies.equals("DM_TEST_POOL_X2"), "implies: " + opt0.implies);
+        check(opt0.needs.equals("TEST_MARKER"), "needs: " + opt0.needs);
         check(opt0.hasImplies(), "hasImplies");
         check(opt0.hasNeeds(), "hasNeeds");
-        check(opt0.envLine().equals("DM_OOT_MAX_RESOLUTION=1"), "env line: " + opt0.envLine());
+        check(opt0.envLine().equals("DM_TEST_MAX_RES=1"), "env line: " + opt0.envLine());
 
         String backwardCompat = "DM_OLD|Old opt|No extra fields|restart";
         List<Profile.Option> bc = Profile.parseOptions(backwardCompat);
@@ -58,31 +58,31 @@ public final class ProfileOptionsJvmTest {
         List<Profile.Option> l = Profile.parseOptions(liveStr);
         check(l.size() == 1 && l.get(0).live, "live parsed as true");
 
-        String multi = "DM_OOT_MAX_RESOLUTION|Max resolution|Force full 3D resolution|restart|DM_OOT_TEXTURE_POOL_X2|OOT_PATCHES;"
-                + "DM_OOT_TEXTURE_POOL_X2|Texture pool ×2|Double graphics allocation|restart||OOT_PATCHES;"
-                + "DM_OOT_FPS_UNLOCK|Unlocked frame rate|Update step follows elapsed time|restart||OOT_PATCHES";
+        String multi = "DM_TEST_MAX_RES|Max resolution|Force full 3D resolution|restart|DM_TEST_POOL_X2|TEST_MARKER;"
+                + "DM_TEST_POOL_X2|Texture pool ×2|Double graphics allocation|restart||TEST_MARKER;"
+                + "DM_TEST_FPS_STEP|Unlocked frame rate|Update step follows elapsed time|restart||TEST_MARKER";
         List<Profile.Option> m = Profile.parseOptions(multi);
         check(m.size() == 3, "three options parsed: " + m.size());
-        check(m.get(1).env.equals("DM_OOT_TEXTURE_POOL_X2") && m.get(1).label.equals("Texture pool ×2"), "second opt");
-        check(m.get(1).needs.equals("OOT_PATCHES") && m.get(1).implies.isEmpty(), "second opt needs OOT_PATCHES");
-        check(m.get(2).env.equals("DM_OOT_FPS_UNLOCK") && m.get(2).label.equals("Unlocked frame rate"), "third opt");
-        check(m.get(2).needs.equals("OOT_PATCHES"), "third opt needs OOT_PATCHES");
+        check(m.get(1).env.equals("DM_TEST_POOL_X2") && m.get(1).label.equals("Texture pool ×2"), "second opt");
+        check(m.get(1).needs.equals("TEST_MARKER") && m.get(1).implies.isEmpty(), "second opt needs TEST_MARKER");
+        check(m.get(2).env.equals("DM_TEST_FPS_STEP") && m.get(2).label.equals("Unlocked frame rate"), "third opt");
+        check(m.get(2).needs.equals("TEST_MARKER"), "third opt needs TEST_MARKER");
 
         // Profile.findImpliedBy
         Set<String> testEnabled = new HashSet<>();
         check(Profile.findImpliedBy(m, m.get(1), testEnabled::contains) == null, "not implied when max res off");
-        testEnabled.add("DM_OOT_MAX_RESOLUTION");
+        testEnabled.add("DM_TEST_MAX_RES");
         Profile.Option source = Profile.findImpliedBy(m, m.get(1), testEnabled::contains);
-        check(source != null && source.env.equals("DM_OOT_MAX_RESOLUTION"), "implied by max res when max res on");
+        check(source != null && source.env.equals("DM_TEST_MAX_RES"), "implied by max res when max res on");
 
         // buildOptionsEnv (verifies that implied options are included even if not explicitly in predicate)
         Set<String> enabled = new HashSet<>();
         check(Profile.buildOptionsEnv(m, enabled::contains).isEmpty(), "none enabled -> empty env");
-        enabled.add("DM_OOT_MAX_RESOLUTION");
-        enabled.add("DM_OOT_FPS_UNLOCK");
-        // DM_OOT_TEXTURE_POOL_X2 is not in enabled, but is implied by DM_OOT_MAX_RESOLUTION!
+        enabled.add("DM_TEST_MAX_RES");
+        enabled.add("DM_TEST_FPS_STEP");
+        // DM_TEST_POOL_X2 is not in enabled, but is implied by DM_TEST_MAX_RES!
         List<String> env = Profile.buildOptionsEnv(m, enabled::contains);
-        check(env.equals(List.of("DM_OOT_MAX_RESOLUTION=1", "DM_OOT_TEXTURE_POOL_X2=1", "DM_OOT_FPS_UNLOCK=1")), "selected options env: " + env);
+        check(env.equals(List.of("DM_TEST_MAX_RES=1", "DM_TEST_POOL_X2=1", "DM_TEST_FPS_STEP=1")), "selected options env: " + env);
 
         // Profile.parse integration
         String line = "0400486024DEC000\tThe Legend of Zelda: Ocarina of Time\t22852\tabcdef012345\t131072 main=aa\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t1\t" + multi;
@@ -198,25 +198,25 @@ public final class ProfileOptionsJvmTest {
         check(pOld.options.isEmpty(), "old line has empty options");
 
         // Profile.hasFixupMarker & isSupported
-        check(!Profile.hasFixupMarker(null, "OOT_PATCHES"), "hasFixupMarker null");
+        check(!Profile.hasFixupMarker(null, "TEST_MARKER"), "hasFixupMarker null");
         check(!Profile.hasFixupMarker(null, null), "hasFixupMarker null marker");
         java.io.File nonExistent = new java.io.File("does_not_exist_pack_folder");
-        check(!Profile.hasFixupMarker(nonExistent, "OOT_PATCHES"), "hasFixupMarker non-existent");
+        check(!Profile.hasFixupMarker(nonExistent, "TEST_MARKER"), "hasFixupMarker non-existent");
         java.io.File tmpDir = java.nio.file.Files.createTempDirectory("pack_test").toFile();
         try {
-            check(!Profile.hasFixupMarker(tmpDir, "OOT_PATCHES"), "hasFixupMarker without main.fixups.tsv");
+            check(!Profile.hasFixupMarker(tmpDir, "TEST_MARKER"), "hasFixupMarker without main.fixups.tsv");
             java.io.File fixups = new java.io.File(tmpDir, "main.fixups.tsv");
             java.nio.file.Files.writeString(fixups.toPath(), "# TARGET_ANDROID 1\n# FPS_STATE_OFF 0x14000\n");
-            check(!Profile.hasFixupMarker(tmpDir, "OOT_PATCHES"), "hasFixupMarker without OOT_PATCHES row");
-            java.nio.file.Files.writeString(fixups.toPath(), "# TARGET_ANDROID 1\n# OOT_PATCHES 0\n");
-            check(!Profile.hasFixupMarker(tmpDir, "OOT_PATCHES"), "hasFixupMarker with OOT_PATCHES 0");
-            java.nio.file.Files.writeString(fixups.toPath(), "# TARGET_ANDROID 1\n# OOT_PATCHES 1\n");
-            check(Profile.hasFixupMarker(tmpDir, "OOT_PATCHES"), "hasFixupMarker with OOT_PATCHES 1");
-            java.nio.file.Files.writeString(fixups.toPath(), "# TARGET_ANDROID 1\n# OOT_PATCHES\t1\n");
-            check(Profile.hasFixupMarker(tmpDir, "OOT_PATCHES"), "hasFixupMarker with OOT_PATCHES tab 1");
+            check(!Profile.hasFixupMarker(tmpDir, "TEST_MARKER"), "hasFixupMarker without TEST_MARKER row");
+            java.nio.file.Files.writeString(fixups.toPath(), "# TARGET_ANDROID 1\n# TEST_MARKER 0\n");
+            check(!Profile.hasFixupMarker(tmpDir, "TEST_MARKER"), "hasFixupMarker with TEST_MARKER 0");
+            java.nio.file.Files.writeString(fixups.toPath(), "# TARGET_ANDROID 1\n# TEST_MARKER 1\n");
+            check(Profile.hasFixupMarker(tmpDir, "TEST_MARKER"), "hasFixupMarker with TEST_MARKER 1");
+            java.nio.file.Files.writeString(fixups.toPath(), "# TARGET_ANDROID 1\n# TEST_MARKER\t1\n");
+            check(Profile.hasFixupMarker(tmpDir, "TEST_MARKER"), "hasFixupMarker with TEST_MARKER tab 1");
 
             // isSupported
-            Profile.Option optWithNeeds = new Profile.Option("DM_A", "A", "Desc", false, "", "OOT_PATCHES");
+            Profile.Option optWithNeeds = new Profile.Option("DM_A", "A", "Desc", false, "", "TEST_MARKER");
             check(optWithNeeds.isSupported(tmpDir), "optWithNeeds supported when marker present");
             Profile.Option optOtherNeeds = new Profile.Option("DM_B", "B", "Desc", false, "", "NON_EXISTENT_MARKER");
             check(!optOtherNeeds.isSupported(tmpDir), "optOtherNeeds not supported when marker missing");

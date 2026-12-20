@@ -1,6 +1,6 @@
 # NieR:Automata The End of YoRHa Edition (`010056B015FE8000`)
 
-Update 1.0.3 (v131072) over the base cartridge dump. PlatinumGames' engine, SDK 12.3.9, NVN, CRI CPK archives and Sofdec USM movies, Wwise audio through `AudioOut`. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`. Mac and iPhone gameplay have been tested; platform-specific performance and integration results are recorded below.
+Update 1.0.3 (v131072) over the base cartridge dump; update 1.0.2 (v65536) is registered too ([Update 1.0.2](#update-102)). PlatinumGames' engine, SDK 12.3.9, NVN, CRI CPK archives and Sofdec USM movies, Wwise audio through `AudioOut`. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`. Mac and iPhone gameplay have been tested; platform-specific performance and integration results are recorded below.
 
 ## What it needs
 
@@ -10,23 +10,23 @@ Update 1.0.3 (v131072) over the base cartridge dump. PlatinumGames' engine, SDK 
 | `mem_reserve 0x140000000`, `mem_alias 0x118000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | [`game.tsv`](game.tsv) | 5 GB guest block with a 4.375 GB alias region; the game maps its own memory there and never sets a heap during startup |
 | `sys_resource 0x1000000` | `game.tsv` | the NPDM declares 16 MB of system resource, enabling virtual address memory |
 | `pad_layout full` | `game.tsv` | movement and camera/aiming use both sticks |
-| [texture follow](../../../docs/reference/nvn-objects.md#cpu-written-textures-followed-for-every-game-texture-follow-android) (host default on Android since 0.1.11, `DM_VK_TEX_FOLLOW`) | none | CPU-filled texture storage is published through mapped-range flushes, and later CPU texture writes are not published with an NVN flush; without uploads the title background is magenta. The profile set `tex_flush_upload on` and `tex_dirty_upload on` until then; the Metal host (Mac, iOS) reads only the keys, so there these textures are no longer uploaded. Not run on a phone since the rows went. |
+| [texture follow](../../../peanuts-docs/reference/nvn-objects.md#cpu-written-textures-followed-for-every-game-texture-follow-android) (host default on Android since 0.1.11, `DM_VK_TEX_FOLLOW`) | none | CPU-filled texture storage is published through mapped-range flushes, and later CPU texture writes are not published with an NVN flush; without uploads the title background is magenta. The profile set `tex_flush_upload on` and `tex_dirty_upload on` until then; the Metal host (Mac, iOS) reads only the keys, so there these textures are no longer uploaded. Not run on a phone since the rows went. |
 | `present_interval display` | `game.tsv` | replaces the game's interval-two presentation target with 60 Hz; the native clock already measures elapsed time |
 | `fps_target 60` | `game.tsv` (`fps_target`, and the `fps_lock` interval rows the host writes; `drs_floor` for Dynamic resolution), `hle_fpslock.c` | initializes the verified build's engine interval at 60 fps; the launcher can select 30 fps independently of resolution policy |
-| [GPU timestamps per segment](../../../docs/reference/frame-rate.md#gpu-timestamps-per-submission-segment) (host default since 0.1.11) | none | the renderer subtracts two raw timestamp reports; one timestamp for the whole submission made its measured GPU cost zero. The profile set `gpu_timestamps segment` until then |
-| [the measured join cap](../../../docs/reference/memory.md#a-range-given-to-the-gpu-across-two-placed-parts-of-a-pool-android) (host default on Android since 0.1.11, `vka_mem.c` `join_cap`) | none | buffers in the game's 1.3 GiB pool (`0x405e200000+0x53840000`) lie across two of its placed parts that join to 288 to 368 MiB, past the old fixed 256 MiB: they were not joined and their draws were skipped (missing textures, a black box; GitHub issues #394, #651). The cap is now half the memory the phone has free when the join is decided (256 to 2048 MiB), so a phone with about 740 MiB free takes them. The profile set `place_join_mb 512` until then (a player's 6 GB phone joined every range with it: 24 joins, the largest 192 MiB in 123 ms) <!-- PEANUTS: GitHub issues #394, #651 --> |
+| [GPU timestamps per segment](../../../peanuts-docs/reference/frame-rate.md#gpu-timestamps-per-submission-segment) (host default since 0.1.11) | none | the renderer subtracts two raw timestamp reports; one timestamp for the whole submission made its measured GPU cost zero. The profile set `gpu_timestamps segment` until then |
+| [the measured join cap](../../../peanuts-docs/reference/memory.md#a-range-given-to-the-gpu-across-two-placed-parts-of-a-pool-android) (host default on Android since 0.1.11, `vka_mem.c` `join_cap`) | none | buffers in the game's 1.3 GiB pool (`0x405e200000+0x53840000`) lie across two of its placed parts that join to 288 to 368 MiB, past the old fixed 256 MiB: they were not joined and their draws were skipped (missing textures, a black box; GitHub issues #394, #651). The cap is now half the memory the phone has free when the join is decided (256 to 2048 MiB), so a phone with about 740 MiB free takes them. The profile set `place_join_mb 512` until then (a player's 6 GB phone joined every range with it: 24 joins, the largest 192 MiB in 123 ms) <!-- PEANUTS: GitHub issues #394, #651 --> |
 | Four dynamic-resolution threshold cuts | [`patches.tsv`](patches.tsv) | the verified 1.0.3 main build uses 22.5 / 16.005 / 15 ms thresholds for a 60 fps budget |
 
 ## Files and shaders
 
-- **Resolved: offline depth metadata.** Update 1.0.3 selects near-zero NVN depth in `run/fps60_seg.log` (through frame 9,300), with no later GL switch. A short isolated boot reproduced the call with matching registered module IDs; evidence is in `010056B015FE8000-work/depth-mode-audit/boot-20261031/` beside the NSPs. The profile now declares `depth_mode zero` for the [shared archive mechanism](../../../docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree). This confirms the input; rebuilt archive acceptance and performance were not retested.
+- **Resolved: offline depth metadata.** Update 1.0.3 selects near-zero NVN depth in `run/fps60_seg.log` (through frame 9,300), with no later GL switch. A short isolated boot reproduced the call with matching registered module IDs; evidence is in `010056B015FE8000-work/depth-mode-audit/boot-20261031/` beside the NSPs. The profile now declares `depth_mode zero` for the [shared archive mechanism](../../../peanuts-docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree). This confirms the input; rebuilt archive acceptance and performance were not retested.
 - 660 RomFS files, 10.84 GB: 30 CRI CPK archives (6.20 GB), 162 USM movies (3.52 GB), loose Wwise banks and streams, and Enlighten data.
 - **Resolved: the shader split found zero shaders.** Five DAT archives in `data000.cpk` contain 1,371 size-delimited shader objects: 819 pixel, 517 vertex, 31 compute and four geometry objects, before deduplication. Every object has a 0x88-byte binding prefix, a length-prefixed NVN code area, then a length-prefixed 0x880-byte control section. All section bounds and control code lengths agree. They produce 1,225 distinct keys, including the initial runtime keys `f2fd6cfd0ff14a18`, `7855550732b71e48` and `62026f624061e259`. The general reader is linked below.
 - The full RomFS scan finds 451 distinct vertex, 739 pixel, 31 compute and four geometry shaders, with 902 single-stage cover pairs.
-- **Resolved: magenta title background.** The `render02` / `flush01` route captures frame 1,200 with identical inputs; enabling `tex_flush_upload` alone changes the magenta pixel share from 91.8% to zero and restores the cream title background. `TEXINFO` also finds populated guest texture storage without packaged layouts (for example a 1024×1024 format `0x7d` texture, 279,870 nonzero bytes of 704,512). That comparison had dirty-write tracking disabled; the profile then also tracked later unflushed writes, and since 0.1.11 on Android the replay's [texture follow](../../../docs/reference/nvn-objects.md#cpu-written-textures-followed-for-every-game-texture-follow-android) takes both for every game.
+- **Resolved: magenta title background.** The `render02` / `flush01` route captures frame 1,200 with identical inputs; enabling `tex_flush_upload` alone changes the magenta pixel share from 91.8% to zero and restores the cream title background. `TEXINFO` also finds populated guest texture storage without packaged layouts (for example a 1024×1024 format `0x7d` texture, 279,870 nonzero bytes of 704,512). That comparison had dirty-write tracking disabled; the profile then also tracked later unflushed writes, and since 0.1.11 on Android the replay's [texture follow](../../../peanuts-docs/reference/nvn-objects.md#cpu-written-textures-followed-for-every-game-texture-follow-android) takes both for every game.
 - **Resolved: geometry shader compilation and binding failures.** All four geometry objects use viewport-mask output in their generated raster reader. The reader's scalar/array mismatch, missing geometry storage-buffer table and incorrect write-flag interpretation are general chain/host fixes linked below. All 1,225 shaders build for Mac and iOS after these changes.
 - **Resolved: passthrough output bounds and raster emission.** All four geometry objects set SPH `GpPassthrough` with a raw output bound of one. The earlier metadata underallocated the raw scratch/index region and read the wrong stride, while native passthrough support left compute raster output absent. The shared fixes derive bounds/output topology from input, explicitly emit positions and generic attributes, and preserve viewport-zero culling. Native canaries, compaction and real-translator GPU tests cover every topology and the full capture map. Rebuilt flight scenes render the ship models and effects.
-- **Resolved: green flight scene and dark rectangles.** HDR targets contained sparse red/blue NaNs, most on 16-pixel seams; bloom spread them across both channels. `filter09.pso` (`fd2c47b73f0e7e24`) samples the HDR attachment it also writes, through a separate texture slot. The host's snapshot path skipped separate slots before its general fix. `snap01` with the snapshot restores ship, cloud and exhaust colors; scans at frames 3,000, 3,060, 3,540 and 3,600 find no non-finite passes. Both default and active LUTs matched deswizzled guest storage byte-for-byte, ruling out their upload/layout. Enabling dirty-write tracking alone did not fix the green output; the separate-slot snapshot fix resolved it. The profile listed the shader in a `feedback_snap` key until the host found such draws itself ([Same-pass feedback read through a snapshot](../../../docs/reference/rendering.md#same-pass-feedback-read-through-a-snapshot): a draw that writes the attachment it samples).
+- **Resolved: green flight scene and dark rectangles.** HDR targets contained sparse red/blue NaNs, most on 16-pixel seams; bloom spread them across both channels. `filter09.pso` (`fd2c47b73f0e7e24`) samples the HDR attachment it also writes, through a separate texture slot. The host's snapshot path skipped separate slots before its general fix. `snap01` with the snapshot restores ship, cloud and exhaust colors; scans at frames 3,000, 3,060, 3,540 and 3,600 find no non-finite passes. Both default and active LUTs matched deswizzled guest storage byte-for-byte, ruling out their upload/layout. Enabling dirty-write tracking alone did not fix the green output; the separate-slot snapshot fix resolved it. The profile listed the shader in a `feedback_snap` key until the host found such draws itself ([Same-pass feedback read through a snapshot](../../../peanuts-docs/reference/rendering.md#same-pass-feedback-read-through-a-snapshot): a draw that writes the attachment it samples).
 
 ## Status on the Mac
 
@@ -72,8 +72,8 @@ The objects in `data000.cpk/shader.dat` decode as follows:
 | `636a45f7fa065f43` | `xcw.gso` | `0xa0`, `0xa4`, `0xb0`, `0xc0` |
 
 - **Verified from this dump:** all four objects match the committed keys and set `GpPassthrough`. Their ALD instructions load generic attributes only. None loads `PrimitiveID` (`0x60`) or a physical attribute address. The lean kernels retain four capture words each and the visible-index storage writes.
-- **Compute-split follow-up:** the [shared primitive-ID correction](../../../docs/reference/shaders.md#split-geometry-primitive-ids) now retains the draw's primitive offset through compute chunks too. The synthetic Maxwell regression covers the ID behavior; these four shaders still do not load it.
-- **General correctness fix found during review:** the mesh composer repeated guest primitive IDs across groups. These four shaders do not consume that ID; their invocation indices address the capture and generated output. The [general finding and GPU regression](../../../docs/reference/shaders.md#mesh-geometry-primitive-ids-restart-per-group) distinguish the synthetic failure from this game's verified behavior.
+- **Compute-split follow-up:** the [shared primitive-ID correction](../../../peanuts-docs/reference/shaders.md#split-geometry-primitive-ids) now retains the draw's primitive offset through compute chunks too. The synthetic Maxwell regression covers the ID behavior; these four shaders still do not load it.
+- **General correctness fix found during review:** the mesh composer repeated guest primitive IDs across groups. These four shaders do not consume that ID; their invocation indices address the capture and generated output. The [general finding and GPU regression](../../../peanuts-docs/reference/shaders.md#mesh-geometry-primitive-ids-restart-per-group) distinguish the synthetic failure from this game's verified behavior.
 - **Integration:** the lean and mesh paths retain #336's dependency-aware batching, index cache, parallel compaction and upload fixes, reconciled with main through `d0b7c846` (the four-game gameplay comparison below used `3e77816c`; final shader equivalence and native checks cover the subsequent integration). The M1 measurements in PR #416 describe the original implementation; validation of the reconciled host is recorded below.
 
 - **Rebuilt for this reconciliation:** all 1,225 shaders and 96 mesh pairs for Mac and iOS, for both global and Asian profiles in separate stamped directories, on chain `a78f966a7b38`. The native graphics suite (including 1,920 geometry checks), host suite, tool tests, translated geometry GPU tests and 178-source iPhone SDK compile check pass. A further 110 native checks cover restored geometry-feedback capture, pause/resume and raster discard. The original mesh ID mapping fails the strengthened GPU oracle at primitive 32 of a 33-triangle draw; the fix passes all 48 cases.
@@ -82,28 +82,41 @@ The objects in `data000.cpk/shader.dat` decode as follows:
 
 ## Found on this game
 
-- **Offline depth metadata:** [Offline pipeline archive and profile depth disagree](../../../docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree).
-- [Size-delimited PlatinumGames shader objects](../../../docs/reference/shaders.md#size-delimited-platinumgames-shader-objects).
-- [Mapped-range flushes taken as uploads](../../../docs/reference/nvn-objects.md#mapped-range-flushes-taken-as-uploads-tex_flush_upload).
-- [Geometry reader viewport masks](../../../docs/reference/shaders.md#geometry-reader-viewport-masks).
-- [Geometry-stage storage-buffer table](../../../docs/reference/shaders.md#geometry-stage-storage-buffer-table).
-- [A range given to the GPU across two placed parts of a pool](../../../docs/reference/memory.md#a-range-given-to-the-gpu-across-two-placed-parts-of-a-pool-android): the profile's `place_join_mb` (Android) until the measured join cap (0.1.11). <!-- PEANUTS: GitHub issues #394, #651 -->
-- [Storage-buffer write flag in translation metadata](../../../docs/reference/shaders.md#storage-buffer-write-flag-in-translation-metadata).
-- [Passthrough geometry output bounds follow input topology](../../../docs/reference/shaders.md#passthrough-geometry-output-bounds-follow-input-topology).
-- [Passthrough geometry kernels lose raster vertices](../../../docs/reference/shaders.md#passthrough-geometry-kernels-lose-raster-vertices).
-- [Same-pass feedback read through a snapshot](../../../docs/reference/rendering.md#same-pass-feedback-read-through-a-snapshot).
-- [Geometry capture waits for every indexed draw](../../../docs/reference/shaders.md#geometry-capture-waits-for-every-indexed-draw).
-- [Geometry compaction serial prefix scan](../../../docs/reference/shaders.md#geometry-compaction-serial-prefix-scan).
-- [Geometry jobs preserve transform-feedback replay](../../../docs/reference/shaders.md#geometry-jobs-preserve-transform-feedback-replay), found while checking the integration against main's existing feedback path; the native replay fixture covers the restored behavior.
-- [Raw NVN timestamp units](../../../docs/reference/frame-rate.md#raw-nvn-timestamp-units).
-- [GPU timestamps per submission segment](../../../docs/reference/frame-rate.md#gpu-timestamps-per-submission-segment).
-- [Controller haptic engines without advanced players](../../../docs/reference/services.md#controller-haptic-engines-without-advanced-players): the game's rumble on a GameSir Super Nova (iPhone).
-- [Regression rewrites register copied profiles twice](../../../docs/reference/rewriter.md#regression-rewrites-register-copied-profiles-twice).
-- [Mesh geometry primitive IDs restart per group](../../../docs/reference/shaders.md#mesh-geometry-primitive-ids-restart-per-group): the general defect was exposed by a synthetic shader during this review.
-- [Passthrough geometry shaders drawn by the vertex shader](../../../docs/reference/shaders.md#passthrough-geometry-shaders-drawn-by-the-vertex-shader): the lean kernels and dependency-aware batching; the pairs in `geo_mesh.tsv` (shadow-map vertex shaders `zmap_vs_*` with the four `IndexBuildIndependent_*` kernels) as mesh draws.
+- **Offline depth metadata:** [Offline pipeline archive and profile depth disagree](../../../peanuts-docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree).
+- [Size-delimited PlatinumGames shader objects](../../../peanuts-docs/reference/shaders.md#size-delimited-platinumgames-shader-objects).
+- [Mapped-range flushes taken as uploads](../../../peanuts-docs/reference/nvn-objects.md#mapped-range-flushes-taken-as-uploads-tex_flush_upload).
+- [Geometry reader viewport masks](../../../peanuts-docs/reference/shaders.md#geometry-reader-viewport-masks).
+- [Geometry-stage storage-buffer table](../../../peanuts-docs/reference/shaders.md#geometry-stage-storage-buffer-table).
+- [A range given to the GPU across two placed parts of a pool](../../../peanuts-docs/reference/memory.md#a-range-given-to-the-gpu-across-two-placed-parts-of-a-pool-android): the profile's `place_join_mb` (Android) until the measured join cap (0.1.11). <!-- PEANUTS: GitHub issues #394, #651 -->
+- [Storage-buffer write flag in translation metadata](../../../peanuts-docs/reference/shaders.md#storage-buffer-write-flag-in-translation-metadata).
+- [Passthrough geometry output bounds follow input topology](../../../peanuts-docs/reference/shaders.md#passthrough-geometry-output-bounds-follow-input-topology).
+- [Passthrough geometry kernels lose raster vertices](../../../peanuts-docs/reference/shaders.md#passthrough-geometry-kernels-lose-raster-vertices).
+- [Same-pass feedback read through a snapshot](../../../peanuts-docs/reference/rendering.md#same-pass-feedback-read-through-a-snapshot).
+- [Geometry capture waits for every indexed draw](../../../peanuts-docs/reference/shaders.md#geometry-capture-waits-for-every-indexed-draw).
+- [Geometry compaction serial prefix scan](../../../peanuts-docs/reference/shaders.md#geometry-compaction-serial-prefix-scan).
+- [Geometry jobs preserve transform-feedback replay](../../../peanuts-docs/reference/shaders.md#geometry-jobs-preserve-transform-feedback-replay), found while checking the integration against main's existing feedback path; the native replay fixture covers the restored behavior.
+- [Raw NVN timestamp units](../../../peanuts-docs/reference/frame-rate.md#raw-nvn-timestamp-units).
+- [GPU timestamps per submission segment](../../../peanuts-docs/reference/frame-rate.md#gpu-timestamps-per-submission-segment).
+- [Controller haptic engines without advanced players](../../../peanuts-docs/reference/services.md#controller-haptic-engines-without-advanced-players): the game's rumble on a GameSir Super Nova (iPhone).
+- [Regression rewrites register copied profiles twice](../../../peanuts-docs/reference/rewriter.md#regression-rewrites-register-copied-profiles-twice).
+- [Mesh geometry primitive IDs restart per group](../../../peanuts-docs/reference/shaders.md#mesh-geometry-primitive-ids-restart-per-group): the general defect was exposed by a synthetic shader during this review.
+- [Passthrough geometry shaders drawn by the vertex shader](../../../peanuts-docs/reference/shaders.md#passthrough-geometry-shaders-drawn-by-the-vertex-shader): the lean kernels and dependency-aware batching; the pairs in `geo_mesh.tsv` (shadow-map vertex shaders `zmap_vs_*` with the four `IndexBuildIndependent_*` kernels) as mesh draws.
+
+## Tested on
+
+- 1.0.3: the Mac and the iPhone, in the sections above.
+- 1.0.2: AYN Thor (Snapdragon 8 Gen 2, Adreno 740, 12 GB, Android 13) with Turnip (Balemuni Apex v2 Ultimate, Mesa 26.3.0-devel), [On the AYN Thor](#update-102). The Qualcomm system driver did not run.
+
+## Builds
+
+| Version | `main` | `subsdk0` | `sdk` |
+|---|---|---|---|
+| 1.0.3 (`v131072`), the package | `3c10ec35c5ef4c3686b4053afb0e58e7` | `be1ee79a9968a35a6b63fc8f1036a6d4` | `e8cdceb1e77a8465fe20f21928e8d296` |
+| 1.0.2 (`v65536`) | `e43525f22282a47785aaed2dfff6e2e9` | the same | the same |
 
 ## Open
 
+- 1.0.2 on the Thor: the Qualcomm system driver, dynamic resolution on (the `drs_floor` row's checks), the 30 fps cap and the game speed were not run.
 - Conditional rendering is still drawn unconditionally (`SetRenderEnableConditional` is the route's only `[RED]` warning); no visible fault was found from it in this route.
 - iPhone performance remains scene-dependent; a constant 60 FPS across the full game has not been established. The current reconciliation's regression coverage is recorded in the geometry optimization review above.
 
@@ -114,27 +127,27 @@ The following checkpoints and screenshots were reported with PR #336 before the 
 
 ### Factory combat capture and 9S texture follow-up
 
-9S's magenta face/hair was traced to ASTC images already present in CPU-uncached storage before texture registration. Upstream now has that first-use fill; this integration keeps it and adds the original mip/color/reuse regression test. Dirty uploads are also enabled for textures rewritten later without a mapped flush. See [initial uncached storage](../../../docs/reference/nvn-objects.md#storage-of-a-cpu-uncached-pool-at-first-use).
+9S's magenta face/hair was traced to ASTC images already present in CPU-uncached storage before texture registration. Upstream now has that first-use fill; this integration keeps it and adds the original mip/color/reuse regression test. Dirty uploads are also enabled for textures rewritten later without a mapped flush. See [initial uncached storage](../../../peanuts-docs/reference/nvn-objects.md#storage-of-a-cpu-uncached-pool-at-first-use).
 
 ### CPU preparation after query batching
 
-Independent geometry draws share capture and compute encoders across compatible state and query boundaries. Exact-byte index caching reuses primitive maps and capture IDs; CPU edits and GPU writes invalidate reuse. Unknown dependencies and sparse aliases stop reordering. Newer upstream hazard proofs, unaligned-stream preparation and large-draw splitting remain. See [geometry runs](../../../docs/reference/rendering.md#geometry-shader-draws-encoded-a-run-at-a-time), [dependencies](../../../docs/reference/shaders.md#geometry-runs-retain-external-buffer-dependencies) and [query boundaries](../../../docs/reference/shaders.md#geometry-runs-across-occlusion-query-boundaries).
+Independent geometry draws share capture and compute encoders across compatible state and query boundaries. Exact-byte index caching reuses primitive maps and capture IDs; CPU edits and GPU writes invalidate reuse. Unknown dependencies and sparse aliases stop reordering. Newer upstream hazard proofs, unaligned-stream preparation and large-draw splitting remain. See [geometry runs](../../../peanuts-docs/reference/rendering.md#geometry-shader-draws-encoded-a-run-at-a-time), [dependencies](../../../peanuts-docs/reference/shaders.md#geometry-runs-retain-external-buffer-dependencies) and [query boundaries](../../../peanuts-docs/reference/shaders.md#geometry-runs-across-occlusion-query-boundaries).
 
 ### Upload stability follow-up
 
-Upload slots retain bounded primary and overflow staging buffers. The integration keeps upstream's batch-memory budget and retirement on upload completion. The warmup seed adds 841 unique shader/pipeline records from later Mac checkpoints and iPhone factory combat. See [staging reuse](../../../docs/reference/frame-rate.md#reusing-upload-staging-after-a-slot-completes).
+Upload slots retain bounded primary and overflow staging buffers. The integration keeps upstream's batch-memory budget and retirement on upload completion. The warmup seed adds 841 unique shader/pipeline records from later Mac checkpoints and iPhone factory combat. See [staging reuse](../../../peanuts-docs/reference/frame-rate.md#reusing-upload-staging-after-a-slot-completes).
 
 ### Library checkpoint: geometry GPU cost
 
-Small geometry outputs use fused compaction; large outputs use ordered block scans. Capture initializes only missing words. Masked depth draws omit color attachments only when attachment bounds and state prove that safe. Upstream's full 32-attribute map, scratch limits and overflow guards remain. See [capture initialization](../../../docs/reference/shaders.md#geometry-capture-initializes-only-missing-words).
+Small geometry outputs use fused compaction; large outputs use ordered block scans. Capture initializes only missing words. Masked depth draws omit color attachments only when attachment bounds and state prove that safe. Upstream's full 32-attribute map, scratch limits and overflow guards remain. See [capture initialization](../../../peanuts-docs/reference/shaders.md#geometry-capture-initializes-only-missing-words).
 
 ### Small light-probe array uploads
 
-The bounded RGBA16F array path uploads every face in one compute dispatch per mip through an integer view, preserving the stored bits. Unsupported formats and sparse pools keep staging. Temporary views survive upload completion; targets participate in dropped-upload recovery. See [small array uploads](../../../docs/reference/frame-rate.md#small-array-texture-uploads-without-per-face-staging).
+The bounded RGBA16F array path uploads every face in one compute dispatch per mip through an integer view, preserving the stored bits. Unsupported formats and sparse pools keep staging. Temporary views survive upload completion; targets participate in dropped-upload recovery. See [small array uploads](../../../peanuts-docs/reference/frame-rate.md#small-array-texture-uploads-without-per-face-staging).
 
 ### Library shadow sequence and geometry ordering
 
-Geometry encoder boundaries may submit prepared work through the existing segment policy. Queries, events, dependent storage writes and depth coverage retain their order. The independent unwritten-attachment store proof is enabled; broader lookahead/pass merging remains at its upstream default. See [early geometry submission](../../../docs/reference/frame-rate.md#geometry-boundaries-submit-prepared-work-early) and [unwritten stores](../../../docs/reference/rendering.md#unwritten-attachment-stores-without-lookahead).
+Geometry encoder boundaries may submit prepared work through the existing segment policy. Queries, events, dependent storage writes and depth coverage retain their order. The independent unwritten-attachment store proof is enabled; broader lookahead/pass merging remains at its upstream default. See [early geometry submission](../../../peanuts-docs/reference/frame-rate.md#geometry-boundaries-submit-prepared-work-early) and [unwritten stores](../../../peanuts-docs/reference/rendering.md#unwritten-attachment-stores-without-lookahead).
 
 ### iPhone resolution and frame-rate controls
 
@@ -146,14 +159,44 @@ The earlier direct-encoding experiment is not forced. The iPhone retest below is
 
 The author of [PR #336](https://github.com/seedds/nxnative/pull/336) reports a complete playthrough at stable 60 FPS on that revision. The 2B/Adam capture below shows 60.00 FPS, 8.48 ms GPU time and a 16.67 ms frame interval on macOS 27.0. That screenshot is one scene; the full-game result comes from that reported playthrough, not from the still image. The HUD's 2560×1440 value is the presentation size, not proof of the game's internal render resolution.
 
-![NieR on M4 Pro: 2B facing Adam, HUD at 60.00 FPS](../../../docs/images/nier-mac-m4-pro-adam-gameplay.png)
+![NieR on M4 Pro: 2B facing Adam, HUD at 60.00 FPS](../../../peanuts-docs/images/nier-mac-m4-pro-adam-gameplay.png)
 
 ### iPhone: 17 Pro Max
 
 The author of PR #336 reports improved performance after retesting that revision on iPhone 17 Pro Max. It reaches 60 FPS in some areas, but it is not a constant 60 FPS through the whole game. The 2B/9S Bunker capture below shows 59.99 FPS, 11.23 ms GPU time and a 16.67 ms frame interval on iOS 27.0. This is a scene-specific example, not a full-game 60 FPS claim.
 
-![NieR on iPhone 17 Pro Max: 2B and 9S in the Bunker, HUD at 59.99 FPS](../../../docs/images/nier-iphone17-pro-max-bunker-gameplay.png)
+![NieR on iPhone 17 Pro Max: 2B and 9S in the Bunker, HUD at 59.99 FPS](../../../peanuts-docs/images/nier-iphone17-pro-max-bunker-gameplay.png)
 
 ## Frame interval and dynamic resolution
 
 Formerly `hle_fpslock.c` `k_nier_dr`, now this profile's `game.tsv` rows: `fps_lock` `interval_mode_u32` at `main+0x192c304` (the display object `main+0x192be00` + `0x504`: 0 = 60 fps, 1 = 30 fps) and `interval_i32` behind `main+0x192be00` at the NVN device's `+0x9c160` (1 or 2 vsyncs), written only while the game holds one of its own values and never put back; `drs_floor` at `main+0x128e068` (the preset minimum, then the maximum) with floor 0.7, after checking the scale clamp (`main+0x9bf568`), the publish branch (`main+0x9bf578`) and the two fallback floors the rewrite replaces (`main+0x9bf528`, `main+0x9bf534`). Same behaviour as the table (dm/tools/tests/test_nier_profile_rows.py, and a differential over scripted sessions); Android only (the launcher passes the rows).
+
+## Update 1.0.2
+
+Update 1.0.2 (`v65536`) over the same base. Its `subsdk0` and `sdk` are 1.0.3's (the same build IDs); only `main` differs (`e43525f22282a47785aaed2dfff6e2e9`). The profile registers it with 1.0.3's settings, and the rows keyed by `main`'s build are 1.0.3's at 1.0.2's places. Each was found in 1.0.2's `main` and checked by its instructions; no 1.0.3 `main` was at hand, so `nso_fnmap.py` was not run.
+
+| Rows | 1.0.3 | 1.0.2 | How it was found |
+|---|---|---|---|
+| cut: present interval mode 1 → 0 | `0x591198` | `0x591198` | `mov w0, #1` before the call of `main+0x9bf180`, which stores its argument at the display object + 0x504 (the frame-interval mode) |
+| cut: NVN present interval 2 → 1 | `0x9bad68` | `0x9bad18` | `mov w1, #2` on the mode-1 branch that stores the interval at the NVN device + 0x9c160 |
+| cuts: the four thresholds | `0x9bf434`, `0x9bf484`, `0x9bf4d4`, `0x9bf4f8` | `0x9bf3e4`, `0x9bf434`, `0x9bf484`, `0x9bf4a8` | [FPSLocker Warehouse's 1.0.2 entry](https://github.com/masagrator/FPSLocker-Warehouse/blob/v4/SaltySD/plugins/FPSLocker/patches/010056B015FE8000/E43525F22282A477.yaml), the same original bytes there |
+| cuts: the two lower bounds | `0x9bf528`, `0x9bf534` | `0x9bf4d8`, `0x9bf4e4` | the only places of 1.0.3's original bytes within 128 KiB |
+| `drs_floor` checks | `0x9bf568`, `0x9bf578` | `0x9bf518`, `0x9bf528` | the scale clamp (`fcsel`) and the publish branch (`b.ls`), the same words: the controller is 1.0.3's instruction for instruction, 0x50 earlier |
+| `fps_lock`: the display object | `main+0x192be00` | `main+0x192b000` | the GOT slot (`main+0x12c3c50`) the interval-mode setter loads it from, by its RELATIVE relocation |
+| `drs_floor`: the scale bounds | `main+0x128e068` | `main+0x1290068` | the GOT slot (`main+0x12c9438`) the controller loads the preset minimum through |
+
+The rewrite asserts every cut's original bytes on 1.0.2's `main`, and all eight apply (`main.cuts.tsv`).
+
+**Shaders.** A full split of 1.0.2 (its RomFS and `main` read in place from a `.nup`) finds the same 1,225 shaders (31 compute, 4 geometry, 739 pixel, 451 vertex) and 902 pairs. Its `shader_map.tsv`, `shader_facts.tsv` and `shader_pairs.tsv` are the profile's row for row; only the first two tables' header comments are worded otherwise by today's tool. The tables are therefore the union of both versions (`shader_versions v65536 v131072`), so a 1.0.2 dump takes the targeted split. The pack's library translates all 1,225, every module valid for `spirv-val`.
+
+**On the AYN Thor.** Snapdragon 8 Gen 2 (Adreno 740), 12 GB, Android 13, Turnip (Balemuni Apex v2 Ultimate, Mesa 26.3.0-devel, driver version `0x6802063`); the test app with this profile only (`-PnxGames=010056B015FE8000`) on dev `0cc99e94`, and a pack made on Linux from a `.nup` of the cartridge, update 1.0.2 and the DLC (`010056B015FE9001`). The log names `PN_BUILD_ID=E43525F2…`, "game versions: update 65536 (1.0.2)", the DLC given to the game, "2 engine frame-limit rows of the profile for build e43525f2…" and "NieR frame interval 2 → 1". A new game from an empty save: the name keyboard (the launcher's text box), the opening, the ocean flight, the factory's shooting sections, 2B on foot through the factory, the first boss and on through the factory after it: 12.9 minutes of play from the ocean flight on. No `[RED]` line, no crash; the audio's only underruns are 2 (35 ms) in its first 2,000 callbacks, at start. While it played, `DM_CTL peek` read 1.0 / 1.0 at `main+0x1290068` (the scale bounds the host holds at full resolution with dynamic resolution off), 0 at `main+0x192b504` (60 fps mode) and 1 at the NVN device + 0x9c160.
+
+Frame times at the 60 fps cap, from SurfaceFlinger's present times (the panel refreshes at 118.2 Hz, so a 60 fps frame is two refreshes, 16.92 ms):
+
+| Where | Window | fps | Median / p99 / slowest |
+|---|---:|---:|---|
+| ocean flight into the factory's shooting sections | 121 s | 59.11 | 16.92 / 16.92 / 25.38 ms |
+| 2B on foot in the factory | 121 s | 57.34 | 16.92 / 25.38 / 135.32 ms |
+| the first boss | 62 s | 49.44 | 16.92 / 25.38 / 33.84 ms |
+
+On foot and at the boss the GPU is the limit at full resolution (the host's GPU busy p50 17 to 21 ms, p90 33 to 42 ms); dynamic resolution was not tried. Memory peak (the host's footprint): 1,230 MiB.

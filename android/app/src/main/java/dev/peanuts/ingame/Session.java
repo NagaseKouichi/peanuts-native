@@ -26,7 +26,7 @@ import dev.peanuts.ui.GameStats;
  * last look (Bridge.frameTimes, also given to ShaderWatch, which counts the stutters), the power from the battery's current and voltage, the battery's
  * level and the time left, the SoC's temperature. A look without new frames (the game paused, or in the background) counts for nothing. The report (what this
  * session ran at, the driver, the settings) is written to the app's external files, reports/, as text and JSON, every minute and when asked, so a tester
- * also gets it with adb (peanuts/docs/SESSION-REPORT.md).
+ * also gets it with adb (peanuts-docs/development/SESSION-REPORT.md).
  */
 public final class Session {
     private Session() {}

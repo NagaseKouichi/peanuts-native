@@ -10,9 +10,9 @@ import java.util.List;
 import dev.peanuts.PeanutsPrefs;
 
 /**
- * The game's own env lines (upstream's Game settings, Prefs.gameEnv) that the library fills in for the player: the console's shared fonts. A game that decodes the
- * shared font at boot (SDK 20's ScalableFontEngineHelper: The Legend of Zelda: Echoes of Wisdom) crashes without DM_SHARED_FONT, and button glyphs need the extended
- * font (DM_SHARED_FONT_EXT). The files come from Setup's firmware step (PeanutsPrefs.fontsDir: standard.ttf, nintendo_ext.ttf); a line the player set stays.
+ * The game's own env lines (upstream's Game settings, Prefs.gameEnv) that the library fills in for the player: PN_BUILD_ID and Peanuts' per-title defaults. The
+ * app's lines for every game (the Miis, the users' pictures, the console's shared fonts and MiiModel: {@link OwnEnv}) are not written here: GameActivity.start sets
+ * them, and {@link #ensureDefaults} takes out the copies earlier versions wrote here, which the run's log listed as the player's own lines.
  */
 public final class GameEnv {
     private static final String TAG = Prepare.TAG;
@@ -34,33 +34,18 @@ public final class GameEnv {
                 Log.w(TAG, "env " + titleId + ": " + e);
             }
         }
-        try {   // the player's own Miis (Settings › Users › Miis): games list them as the console's; independent of the fonts
+        try {   // the app's own lines that earlier versions wrote into the player's Extra environment (OwnEnv); the start sets them now
             String env = Upstream.gameEnv(c, titleId);
-            String out = withDefault(env, "DM_MII_DB", dev.peanuts.mii.MiiStore.database(c.getFilesDir()).getPath());
-            File pics = dev.peanuts.users.UserImages.dir(c);   // the users' pictures, which a game asks the console for (hle_account.c LoadProfileImage); not tied to the fonts
-            if (pics.isDirectory()) out = withDefault(out, "DM_USER_IMAGES", pics.getPath());
-            if (!out.equals(env == null ? "" : env)) { Upstream.gameEnv(c, titleId, out); Log.i(TAG, "env " + titleId + ": DM_MII_DB set"); }
+            String out = OwnEnv.without(env, own(c, false));
+            if (!out.equals(env == null ? "" : env)) { Upstream.gameEnv(c, titleId, out); Log.i(TAG, "env " + titleId + ": the app's own lines taken out"); }
         } catch (ReflectiveOperationException e) {
             Log.w(TAG, "env " + titleId + ": " + e);
         }
     }
 
-    public static void ensureFonts(Context c, String titleId) {
-        ensureDefaults(c, titleId);
-        if (titleId == null || titleId.isEmpty()) return;
-        File dir = PeanutsPrefs.fontsDir(c);
-        File std = new File(dir, "standard.ttf"), ext = new File(dir, "nintendo_ext.ttf");
-        if (!std.isFile()) return;
-        try {
-            String env = Upstream.gameEnv(c, titleId);
-            String out = withDefault(env, "DM_SHARED_FONT", std.getPath());
-            if (ext.isFile()) out = withDefault(out, "DM_SHARED_FONT_EXT", ext.getPath());
-            File mii = PeanutsPrefs.miiModelDir(c);   // the console's MiiModel (Mario Kart 8 Deluxe's Mii heads): the host mounts it instead of its empty stand-in
-            if (new File(mii, "ShapeHigh.dat").isFile()) out = withDefault(out, "DM_MII_MODEL", mii.getPath());
-            if (!out.equals(env == null ? "" : env)) { Upstream.gameEnv(c, titleId, out); Log.i(TAG, "env " + titleId + ": shared fonts set"); }
-        } catch (ReflectiveOperationException e) {
-            Log.w(TAG, "env " + titleId + ": " + e);
-        }
+    /** The app's own lines on this device (OwnEnv); present: only those whose file is there, as GameActivity.start sets them */
+    public static List<String> own(Context c, boolean present) {
+        return OwnEnv.lines(dev.peanuts.mii.MiiStore.database(c.getFilesDir()), dev.peanuts.users.UserImages.dir(c), PeanutsPrefs.fontsDir(c), PeanutsPrefs.miiModelDir(c), present);
     }
 
     /**
@@ -69,6 +54,7 @@ public final class GameEnv {
      */
     public static void ensureBuildId(Context c, String titleId, File dump) {
         if (titleId == null || dump == null) return;
+        if (Upstream.collectionApp(titleId) != null) return;   // a collection's game: DumpLayout.find reads program 0, the menu, whose build ID is not the game's
         try {
             Object found = Upstream.call(Upstream.k("DumpLayout"), null, "find", new Class<?>[] {File.class, boolean.class}, dump, true);
             Object ids = Upstream.get(found, "buildIds");

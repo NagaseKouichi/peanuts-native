@@ -9,7 +9,7 @@ translator's (GlobalToStorage.cs TryGenerateRawStorageOp):
 - a plain helper with a branch, which keeps it.
 
 Every search step must stay: a search cut to 6 steps finds only the first 64 of the table's entries (Donkey Kong Bananza's terrain records sat past them; the cut
-came back once with a merge: docs/reference/shaders.md, A search cut that came back). Each result passes spirv-val.
+came back once with a merge: peanuts-docs/reference/shaders.md, A search cut that came back). Each result passes spirv-val.
 
 test_translator_chain: the search as the translator emits it (a 2 MiB-chunk hint first, then 13 steps from 4096, each step's index a value of its own, so that
 after promote_locals each OpSelect takes the one before it as its false operand): all 13 steps stay. test_loop_search: loop_pool_search makes that chain one loop

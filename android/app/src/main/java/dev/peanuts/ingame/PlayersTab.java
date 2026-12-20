@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 
 import dev.peanuts.Bridge;
 import dev.peanuts.local.LanAddress;
@@ -49,8 +50,23 @@ import dev.peanuts.local.RoomState;
 public final class PlayersTab extends LinearLayout {
     static final long POLL_MS = 500;   // CONTRACT C2: readers poll at most twice a second
 
+    /** The card above Local's part: the quick menu's Online card (OnlineCard.CARD, which ModsPanel hands in, so this tab compiles without Nextendo's classes) */
+    public interface Card {
+        /** What the card shows now, for the rebuild key; null: no card */
+        String key();
+        View view(Context c);
+        /** Whether the game is in its online play right now (its online menus or an online session): then the tab shows the Online part alone */
+        default boolean playing() { return false; }
+        /** The players the game met online now, their in-game names (in "In your room"'s place while it plays online) */
+        default List<String> players() { return new ArrayList<>(); }
+    }
+
+    /** The online players' heading (the card's own words would need Nextendo's classes here) */
+    static final String PLAYING_WITH = "Playing with you";
+
     private final Consumer<View> style;
-    private final int confirm, back;   // the controller's keys in the panel (the game's A and B, InGamePanel.keys), for the room code's dialog
+    private final Card card;
+    private final IntFunction<int[]> keys;   // a controller's keys in the panel by device id (its own A and B over the game's, InGamePanel.keys), for the room code's dialog
     private final Runnable tick = this::tick;
     private RoomState room = RoomState.NONE;
     private String shownKey;
@@ -63,16 +79,19 @@ public final class PlayersTab extends LinearLayout {
     private String codeLine;         // before a room: what the last typed room code did (LocalGame.join); null none
     private boolean codeBad;
 
-    /** The tab into the panel's box; style: the panel's look over views added after the build (ModsPanel.style); keys: the panel's confirm and back keys */
-    public static void fill(Context c, LinearLayout box, Consumer<View> style, int[] keys) {
-        box.addView(new PlayersTab(c, style, keys), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    /**
+     * The tab into the panel's box; style: the panel's look over views added after the build (ModsPanel.style); keys: a controller's confirm and back keys by device id;
+     * card: the card above Local's part (null: none)
+     */
+    public static void fill(Context c, LinearLayout box, Consumer<View> style, IntFunction<int[]> keys, Card card) {
+        box.addView(new PlayersTab(c, style, keys, card), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
-    private PlayersTab(Context c, Consumer<View> style, int[] keys) {
+    private PlayersTab(Context c, Consumer<View> style, IntFunction<int[]> keys, Card card) {
         super(c);
         this.style = style;
-        confirm = keys[0];
-        back = keys[1];
+        this.card = card;
+        this.keys = keys;
         setOrientation(VERTICAL);
         read();
         styled = true;
@@ -133,7 +152,12 @@ public final class PlayersTab extends LinearLayout {
         }
         boolean before = LocalStart.ready() && !r.inRoom();   // a run started without choosing, no room yet: the game's own local play makes or finds it
         boolean wifi = !before || LanAddress.of(getContext()) != null;
-        String key = (before ? nearbyKey() + "\n" + wifi + "\n" : "") + PlayersList.key(r) + "\n" + (asking != null ? asking.index : -1) + "\n" + result + "\n" + resultBad + "\n" + joined;
+        String top = card == null ? null : card.key();
+        boolean playing = top != null && card.playing();   // the game is in its online play (menus or a session): the Online part alone
+        boolean together = !playing && r.inRoom() && rows.size() > 1;   // a Local room with someone else in it: Local's part alone
+        boolean online = top != null && !together, local = (LocalStart.on() || r.present) && !playing;   // a game Nextendo knows: its Online card; Local's part only with Local
+        List<String> met = playing ? card.players() : new ArrayList<>();
+        String key = (online ? top + "\n" + met + "\n" : "") + (before ? nearbyKey() + "\n" + wifi + "\n" : "") + PlayersList.key(r) + "\n" + (asking != null ? asking.index : -1) + "\n" + result + "\n" + resultBad + "\n" + joined;
         if (key.equals(shownKey)) return;
         shownKey = key;
 
@@ -141,10 +165,30 @@ public final class PlayersTab extends LinearLayout {
         Object at = f != null ? f.getTag() : null;   // the controller's place (a row's or a button's tag), to put it back after the rebuild
         removeAllViews();
         Context c = getContext();
-        String code = r.host && r.inRoom() ? roomCode(c, r) : null;
+        if (online) {
+            View v = card.view(c);   // its fresh check changes the card's key: the next read builds the tab again
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = Look.dp(c, 6);
+            lp.bottomMargin = Look.dp(c, local ? 10 : 0);
+            addView(v, lp);
+            if (styled && style != null) style.accept(v);
+            if (!met.isEmpty()) {   // whom the game met online: as "In your room" lists a Local room
+                add(heading(c, PLAYING_WITH, String.valueOf(met.size()), "players"));
+                for (int i = 0; i < met.size(); i++) {
+                    LinearLayout row = entry(c, initial(met.get(i)), met.get(i), false, null);
+                    row.setFocusable(true);   // the controller steps through the list
+                    row.setTag("online:" + i);
+                    row.setContentDescription(met.get(i));
+                    add(row);
+                }
+            }
+        }
+        String code = local && r.host && r.inRoom() ? roomCode(c, r) : null;
         if (code != null) add(codeCard(c, code));
         String state = PlayersList.state(r);
-        if (before) {
+        if (!local) {
+            // a start of a game without Local: the Online card alone
+        } else if (before) {
             nearby(c, r, wifi);
         } else if (state != null) {
             TextView t = text(c, state, 15, Look.TEXT, true);
@@ -286,6 +330,8 @@ public final class PlayersTab extends LinearLayout {
             return true;
         });
         d.setOnKeyListener((x, k, e) -> {
+            int[] cb = keys.apply(e.getDeviceId());   // this controller's own A and B
+            int confirm = cb[0], back = cb[1];
             if (k != confirm && k != back) return false;
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
                 if (k == back) x.cancel();

@@ -18,7 +18,9 @@ pad_layout	full
 # PEANUTS: 1.2.0 shares the SDK and shader tables, not the 1.4.0 main's job-pool patch.
 build	v262144	1.2.0	main=aaaa1ed3b0a458d66ab322e166622286	sdk=d83a56a5558798414c78ec722867a7da
 build	v393216	1.4.0	main=3cfd457814dd647f4cd0f0ae9f9454d2	sdk=d83a56a5558798414c78ec722867a7da
-package	v393216
+# 1.5.0 has a new main (same sdk); its job-pool wrapper sits at the same offsets as 1.4.0's, so the cut is registered for both
+build	v458752	1.5.0	main=1516af3dbe60fd3f206e2e11cbed46a2	sdk=d83a56a5558798414c78ec722867a7da
+package	v458752
 # PEANUTS: all 306 map rows are shared; no version-specific keys.
 shader_versions	v262144 v393216
 
@@ -36,6 +38,7 @@ mem_stack	0x10000000
 app_pool	0xCD500000
 # the rewritten modules (76 MB with the bss) are larger than the default 64 MB of used memory the game takes off the pool for its heap
 mem_used	0x4c00000
+baseline	1
 
 # ---- Shader split (shader_split.py: GLSLC outputs in the technique files resources_nx/release/master/shader/*.tec and in main, each a single-stage program) ----
 shader_groups	/resources/=resources /resources_nx/=resourcesnx

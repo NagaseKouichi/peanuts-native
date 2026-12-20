@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.2	2026-12-10	0.2.0	ab7ce687ffe742fe47d1a920ecb4d0aa2857f294650e58908f62cdbde7016e93
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.1	2026-11-25	0.1.8	a71408bbfb108fb72cd83958761efa473ac57a521766d6727328fb0ea2f9e725
 changed	Starts at 60 fps until you pick a frame rate cap. The game's own rate stays a choice.	igawa6
 version	1.0.0	2026-11-25	0.1.8

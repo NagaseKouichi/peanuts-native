@@ -12,6 +12,25 @@ app_category	public.app-category.role-playing-games
 pad_layout	full
 # PEANUTS: Android: the game times its own 30 fps (33.23 ms) while presenting at interval 1, which beats against the panel (AYN Thor 117.84 Hz: 4 refreshes = 33.94 ms): 1 frame in ~7 stayed 5 refreshes (SurfaceFlinger, 2026-11-25). The limiter ticks in whole panel refreshes: 10,809 of 10,809 frames at 4 over six minutes (README)
 fps_limit	30
+# Reviewed FPSLocker Warehouse 1.1.2 (92C78BB3DCBBC3F7) 60 fps support: 30 fps by default, 60 selectable; the vsync interval (vsync_u32) and the frame time step (inverse_f32) follow the cap
+present_interval	display
+fps_limit_min	30
+fps_modes	30,60
+fpslocker	92c78bb3dcbbc3f7a3caf601d7b85f7a	vsync_u32	@0x13bfda0	1	0
+fpslocker	92c78bb3dcbbc3f7a3caf601d7b85f7a	inverse_f32	0x14016d8/0x70	1	1:1
+# PEANUTS: under the 60 cap, dialogue and event scenes run at 30, as the game times them. Row 1: ml::DrMan::s_pTop+0x39e8, the byte
+# fw::RenderParam::setEventScene (main+0x597d0) sets from SeqCsEvent/SeqScriptEvent onEnter to onLeave (cutscenes, event scenes). Row 2: the NPC
+# talk count ControlInfo::addFieldTalkCount (main+0x12d690) keeps for SeqFieldTalk, a u16 at GameController+0x1b8, reached through
+# RtmEvtManager::s_global -> Document -> applet -> GameController. Field play, battle, Visions and menus leave both at 0
+fpslocker	92c78bb3dcbbc3f7a3caf601d7b85f7a	flag_cap_u8	0x1b35ec0/0x39e8	1	1:30
+fpslocker	92c78bb3dcbbc3f7a3caf601d7b85f7a	flag_cap_u8	0x1408980/0x8/0x0/0x680/0x1b8	1	1:30
+option	DM_VK_TU_FLUSHALL	GPU hang fix	Flushes the GPU's caches after every draw, so the game does not stop with "the GPU driver stopped responding". Turnip only. Restart the game to apply.	restart
+# PEANUTS: on an Adreno 840 with Turnip Gen8 V39-patched (driverVersion 0x06863063) the GPU stops in a late part of a normal field frame and the
+# device is lost, at 30 and at 60 fps, after 2 to 36 min (README.md, "GPU hang on the Adreno 840"); TU_DEBUG=flushall played past it at the same
+# spot. Recommended on that driver build and GPU only (gpu.device: the Adreno chip ID, 0x44050a31 = Adreno 840)
+recommend	driver.id=18,driver.version=0x06863063,gpu.vendor=0x5143,gpu.device&0xffffff00=0x44050a00	option.DM_VK_TU_FLUSHALL=on
+# The game sets NVN depth mode near = -w (gl): stated so the first launch prepares its shader parts for it (#1537; 10,681 of 10,681 built, 0 discarded, on the Odin 2)
+depth_mode	gl
 # PEANUTS: Android: about one boot in four corrupted the heap 1-4 s into nnMain (README): the game's own race between CPU(3) on core 2 and core 0's threads; this lock slows core 0 at boot, a timing guard: 0 of 60 boots crashed with it (the first 20 s)
 core_preempt	lock
 

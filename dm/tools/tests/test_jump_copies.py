@@ -561,6 +561,18 @@ class ScheduledOffsets(unittest.TestCase):
                 struct.pack_into('<i', self.image, self.table, target - self.table)
                 self.assertIsNone(self.resolve())
 
+    # PEANUTS(upstream-candidate): table base copied to another register between ldrsw and add (Persona 5 Strikers 1.0.0 main+0x496f20).
+    def test_copied_table_base_between_load_and_add(self):
+        # Replace ADDR(18, 18, 7) with: mov x12, x7; mov w7, wzr; add x18, x18, x12 (keeping br at pc 92).
+        self.words[8:11] = [mov(12, 7), mov(7, 31, False), ADDR(18, 18, 12)]
+        self.assertEqual(self.resolve(), ([96, 100, 104], 0))
+        # Clobbering the copied base between mov and add must be refused.
+        self.words[9] = mov(12, 0)
+        self.assertIsNone(self.resolve())
+        # Clobbering the original base between load and mov must be refused.
+        self.words[8:12] = [mov(7, 0), mov(12, 7), ADDR(18, 18, 12), NOP]
+        self.assertIsNone(self.resolve())
+
 
 class ScheduledOffsetsRewrite(unittest.TestCase):
     """The scheduled resolver through the rewriter itself: analyse_fn's eighth result (its dispatches) merged from the workers, the summary line, and the

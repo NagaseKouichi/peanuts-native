@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.4	2026-12-10	0.2.0	076c8e79e06ed07b260513d98283f9d8e7120d674816a485545bd2a3fc59e001
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.3	2026-11-27	0.1.9	b7010587e3de57d328249962500fa89a9ef761af8e7937b908c9e52429bc592d
 fixed	Textures no longer stay blurry or missing after the first area.	igawa6
 version	1.0.2	2026-11-25	0.1.8

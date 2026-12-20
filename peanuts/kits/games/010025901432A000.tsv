@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	3de357f3e0054a252ad495ffdff53e5400dfcf43875e47168f249d358f7f9239
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-12-01	0.1.10	e187501aecf2cdb03eaa86c2192ffd5ccb201f2530129c87970a9bbe4117abe9
 about	The profile was first made with nx2android's experimental port.
 new	Builds update 1.3.0, with a first profile.	zeedif	1070

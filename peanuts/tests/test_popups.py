@@ -4,6 +4,8 @@ the bottom center it comes up; when it goes it slips back toward its edge and fa
 (PopupQueue): up to four on screen, newest at the edge, 32 waiting, one move at a time, a key that takes the place of the same key, the time plus its two
 moves, text on two lines only when it is wider than the room, a quieter second line under the text, a held pop-up that stays until it is ended (a
 minute at the latest), only small pop-ups stacking (a big one comes in over the ones on screen, the next one over it, a covered held one comes back).
+In the launcher (PopupPills) Peanuts' own look: a pill like the dock's bar that joins later pop-ups into one shape, always at the top center;
+Settings' sample is that look, as many at once as Pop-ups at once lets come and one more that waits.
 
 The pure half runs on the JVM (android/app/src/jvmtest/java/dev/peanuts/ui/PopupQueueJvmTest.java); skipped without a JDK. The source checks say that
 the four-finger tap shows a pop-up instead of a toast, in one marked upstream line, and that Settings › App › Pop-ups has its six rows, each explained."""
@@ -18,7 +20,7 @@ APP = REPO / 'android/app/src'
 UI = APP / 'main/java/dev/peanuts/ui'
 SRC = [UI / 'PopupQueue.java']
 TEST = APP / 'jvmtest/java/dev/peanuts/ui/PopupQueueJvmTest.java'
-ROWS = ['Pop-ups', 'Pop-up place', 'Pop-up time', 'Pop-up size', 'Pop-ups at once', 'Pop-up sound']
+ROWS = ['Pop-ups', 'Place in games', 'Pop-up time', 'Pop-up size', 'Pop-ups at once', 'Pop-up sound']
 
 
 def read(p):
@@ -86,6 +88,33 @@ class Wiring(unittest.TestCase):
         mark = p[p.index('private static final class Mark'):]
         self.assertNotIn('frame(', mark, 'the mark has no line')
         self.assertIn('setContentDescription("Weak connection")', p, 'TalkBack says the mark once')
+
+    def test_launcher_look(self):
+        # in the launcher Peanuts' own look (David 2026-12-05: look A, pills that join into one shape, a top size per device; E2-E4 as recommended)
+        p = read(UI / 'Popups.java')
+        pills = read(UI / 'PopupPills.java')
+        self.assertIn('a instanceof dev.nxnative.android.GameActivity', p, 'the in-game look only over the game')
+        self.assertIn('PopupPills.at(a, ', p)
+        for x in ('R.color.bn_card), dp(24), PUi.col(a, R.color.bn_card_stroke)', 'setElevation(PUi.dp(a, 6))', 'R.color.bn_text, 500', 'R.color.bn_text_2, 400'):
+            self.assertIn(x, pills, "the dock's bar: " + x)
+        self.assertIn('"check", PUi.col(a, R.color.bn_on_leaf)', pills, "done is the covers' Ready mark")
+        self.assertIn('R.color.bn_accent : R.color.bn_danger', pills, 'information in the accent, a warning in danger')
+        self.assertIn('q.next(SystemClock.uptimeMillis(), max, i -> false)', pills, 'every pop-up joins the shape, none shows alone')
+        self.assertIn('pill.addView(r, 0)', pills, 'the newest on top, the shape grows')
+        self.assertIn('tall * 0.28f / dp(48)', pills, 'at most as many rows as fit in 28 % of the window')
+        self.assertIn('Gravity.TOP | Gravity.CENTER_HORIZONTAL', pills, 'always at the top center')
+        self.assertIn('WindowInsets.Type.statusBars()', pills, 'under the status bar')
+        for x in ('Motion.ENTER', 'Motion.EXIT', 'Motion.OUT', 'Motion.on()'):
+            self.assertIn(x, pills, "the app's motion: " + x)
+        self.assertNotIn('Haptics', pills, 'no vibration')
+        self.assertIn('PopupPills.clearAll();', p, "the Settings sample starts afresh with the settings as they are now")
+        self.assertIn('int n = PopupQueue.samples(p == null ? 1 : p.max, SAMPLE_TEXT.length);', p,
+                      "the sample: one at a time plays one, more at once plays as many as come at once here and one that waits")
+        self.assertIn('"sample" + i, false, false);', p, "the samples are the launcher's pills, each its own")
+        self.assertIn('"This one waited its turn"', p)
+        self.assertIn('margin = side;', p, 'over the game as near the top or bottom edge as the sides')
+        self.assertIn('wi.getInsets(WindowInsets.Type.systemBars())', p, 'clear of the system bars where they show')
+        self.assertIn('In the app they always show at the top center', read(UI / 'SettingsHelp.java'))
 
     def test_settings(self):
         p = read(UI / 'Popups.java')

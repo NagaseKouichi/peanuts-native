@@ -1,6 +1,5 @@
 """The shader library ABI (dm/gfx/nvn/dmsh_abi.h): the one definition of the NVN driver segment layout and the binding kinds that the shader build (dmsh_build.py, through
-dm/gfx/tools/dmsh_abi.py) and the host (nvn_mtl.m, nvn_refl.m) share. The header parses, its tables fit together, the build takes its values from it, the host handles every kind
-it names, the translator's own copy of the c2 layout (Program.cs) agrees, and a ratchet keeps the numbers and kind names from coming back as literals in the files that use them."""
+dm/gfx/tools/dmsh_abi.py) and the host share. The header parses, its tables fit together, the build takes its values from it, the translator's own copy of the c2 layout (Program.cs) agrees, and a ratchet keeps the numbers and kind names from coming back as literals in the files that use them."""
 import ast
 import collections
 import io
@@ -17,22 +16,18 @@ import dmsh_abi as abi   # noqa: E402
 
 # Literals of the ABI still written in each file (outside comments), counted as the ratchet below does: the value, or the kind string (repr). These stay for other reasons:
 # a json key spelled like a kind ('c1', 'geometry', 'tex', 'img' in the facts and reflection json), an NVN stage name ("geometry"), a "?" placeholder in a log line, and 0x100
-# where it is not the push constant block's size (DMSH_PUSH_SIZE): a viewport swizzle value in nvn_mtl.m, the start of compute code in a package record in dmsh_build.py,
+# where it is not the push constant block's size (DMSH_PUSH_SIZE): the start of compute code in a package record and the embedded VertexA c1 alignment in dmsh_build.py,
 # a single texture bind record's flag bit in nvn_obj.h (BIND_TEX1_NOBASE) and its p_draw.prim of an NVN2 mesh-task draw (NVN_PRIM_MESH).
-# 0x1000 where it is not the pool table's entry count (DMSH_GMEM_MAP_ENTRIES): the 4 KB page step of nvn_mtl.m's sparse residency map.
 # A count may only go down; when it does, lower it here.
-# Binding kinds only the Android build writes: the Apple build never answers the translator's shared_max (dmsh_abi.h), so its
-# shaders never have them. Checked against vk_android_build.py and vka_bind.c instead of dmsh_build.py and nvn_refl.m.
+# Binding kinds only the Android build writes: the Metal build never answers the translator's shared_max (dmsh_abi.h), so its
+# shaders never have them. Checked against vk_android_build.py and vka_bind.c instead of dmsh_build.py.
 # img_ubo (an image handle in the game's uniform buffer, Unreal Engine 5 on the Switch 2) is bound by the Vulkan replay only: this tree's Metal path does not take it
 # (upstream nxnative's has it as NVN_RB_IMGU).
 ANDROID_ONLY_KINDS = ('KIND_SHARED_SPILL', 'KIND_IMG_UBO')
 
 BASELINE = {
-    'dm/gfx/nvn/nvn_mtl.m': {"'?'": 2, "'geometry'": 3, '0x100': 2, '0x1000': 2},
-    'dm/gfx/nvn/nvn_refl.m': {"'c1'": 1},
-    'dm/gfx/nvn/nvn_refl.h': {},
     'dm/gfx/nvn/nvn_obj.h': {'0x100': 2},
-    'dm/gfx/tools/dmsh_build.py': {"'c1'": 4, "'geometry'": 3, "'img'": 1, "'tex'": 1, '0x100': 2},
+    'dm/gfx/tools/dmsh_build.py': {"'c1'": 4, "'geometry'": 3, "'img'": 1, "'tex'": 1, '0x100': 3},
     'dm/gfx/tools/dmsh_fetch.py': {},
     'dm/gfx/tools/cb_extent.py': {},
 }
@@ -75,14 +70,14 @@ class Header(unittest.TestCase):
         for bad in ('#define DMSH_A (0x20 + 8)', '#define DMSH_A 010', '#define A 1', 'enum { DMSH_A = 1 };', '#define DMSH_A 1 /* a */', '#define DMSH_A 1\n#define DMSH_A 2', '// only a comment'):
             with self.assertRaises(ValueError, msg=bad): abi.parse(bad)
 
-    def test_tables_fit(self):   # the same as nvn_mtl.m's _Static_asserts, and what dmsh_build.py's slot decoding relies on
+    def test_tables_fit(self):   # what dmsh_build.py's slot decoding relies on
         a = abi
         self.assertEqual(a.C2_TEX + a.C2_ROW * a.C2_TEX_SLOTS, a.C2_SEPTEX)
-        self.assertEqual(a.C2_TEX + a.C2_ROW * 32, a.C2_IMG, 'combined slot 32 shares its word with image slot 0 (nvn_mtl.m tex_slot_h)')
+        self.assertEqual(a.C2_TEX + a.C2_ROW * 32, a.C2_IMG, 'combined slot 32 shares its word with image slot 0')
         self.assertLessEqual(a.C2_IMG + a.C2_ROW * a.C2_IMG_SLOTS, a.C2_SEPTEX)
         self.assertEqual(a.C2_SEPTEX + a.C2_ROW * a.C2_SEP_SLOTS, a.C2_SAMP)
         self.assertLessEqual(a.C2_SAMP + a.C2_ROW * a.C2_SEP_SLOTS, a.DRV_SIZE)
-        self.assertEqual(a.SEPTEX_SLOT0 + a.C2_SEP_SLOTS, 256, 'the host has 256 texture slots a stage (nvn_mtl.m NTEX)')
+        self.assertEqual(a.SEPTEX_SLOT0 + a.C2_SEP_SLOTS, 256, 'the host has 256 texture slots a stage')
         self.assertEqual(a.C0_CS_UBO + a.C0_ROW * a.C0_CS_UBO_SLOTS, a.C0_SSBO_CS)
         self.assertLessEqual(a.C0_DISPATCH + 12, a.C0_CS_UBO)
         bases = sorted((a.C0_SSBO_VS, a.C0_SSBO_CS, a.C0_SSBO_GS, a.C0_SSBO_PS))
@@ -123,14 +118,7 @@ class Build(unittest.TestCase):
 
 class Host(unittest.TestCase):
     def test_host_includes_the_header(self):
-        self.assertIn('#include "dmsh_abi.h"', (REPO / 'dm/gfx/nvn/nvn_mtl.m').read_text())
-        self.assertIn('#include "dmsh_abi.h"', (REPO / 'dm/gfx/nvn/nvn_refl.m').read_text())
         self.assertRegex((REPO / 'dm/gfx/nvn/nvn_obj.h').read_text(), r'(?m)^#define NVN_SEPTEX_SLOT0 DMSH_SEPTEX_SLOT0$')
-
-    def test_host_reads_every_kind(self):   # a kind the build may write that the host does not know fails the shader at load time
-        src = (REPO / 'dm/gfx/nvn/nvn_refl.m').read_text()
-        missing = [k for k in abi.VALUES if k.startswith('KIND_') and k not in ('KIND_UNKNOWN', *ANDROID_ONLY_KINDS) and f'@DMSH_{k}]' not in src]
-        self.assertEqual(missing, [], 'binding kinds nvn_refl.m does not convert')
 
     def test_android_reads_android_only_kinds(self):   # the Vulkan replay binds them (vka_bind.c), under their dmsh_abi_vk.h numbers
         src = (REPO / 'dm/gfx/vk_android/vka_bind.c').read_text()

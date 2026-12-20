@@ -38,9 +38,18 @@ final class GameList {
 
     static boolean samePath(String a, String b) { return a != null && b != null && canon(a).equals(canon(b)); }
 
-    /** Whether two entries are the same game: the same file, or the same title with the same known build key */
+    /**
+     * Whether two title IDs on one file are two programs of a collection's .nup (Pack.nupMembers: Kingdom Hearts HD 1.5+2.5 ReMIX's games, programs 1 and 3 of
+     * one application), each a game with a card of its own: another title ID of the same application in the same .nup
+     */
+    static boolean otherProgram(String idA, String idB, String gameDir) {
+        if (idA == null || idB == null || idA.equalsIgnoreCase(idB) || gameDir == null || !gameDir.toLowerCase(java.util.Locale.ROOT).endsWith(".nup")) return false;
+        try { return (Long.parseUnsignedLong(idA, 16) & ~0xFL) == (Long.parseUnsignedLong(idB, 16) & ~0xFL); } catch (NumberFormatException e) { return false; }
+    }
+
+    /** Whether two entries are the same game: the same file (not another program of a collection's .nup), or the same title with the same known build key */
     static boolean same(View a, String keyA, View b, String keyB) {
-        if (samePath(a.gameDir(), b.gameDir())) return true;
+        if (samePath(a.gameDir(), b.gameDir()) && !otherProgram(a.titleId(), b.titleId(), a.gameDir())) return true;
         return a.titleId().equalsIgnoreCase(b.titleId()) && keyA != null && keyA.equals(keyB);
     }
 
@@ -50,7 +59,7 @@ final class GameList {
         String c = canon(gameDir);
         for (int i = 0; i < list.size(); i++) {
             T g = list.get(i);
-            if (canon(g.gameDir()).equals(c)) { out.add(i); continue; }
+            if (canon(g.gameDir()).equals(c) && !otherProgram(g.titleId(), titleId, gameDir)) { out.add(i); continue; }
             if (key != null && g.titleId().equalsIgnoreCase(titleId) && key.equals(keyOf.apply(g))) out.add(i);
         }
         return out;

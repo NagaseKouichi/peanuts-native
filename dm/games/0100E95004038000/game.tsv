@@ -34,3 +34,40 @@ sys_resource	0x0
 # ---- Shader split ----
 shader_groups	/stream/=stream
 shader_note	Xenoblade Chronicles 2 shaders
+
+# ---- Frame rate ----
+# Reviewed FPSLocker Warehouse 2.1.0 (F77F1559371C0EC6) 60 fps support
+# Whole 60 Hz divisors only (vsync_u32): default 30 fps, 60 fps selectable, Game owned skips the code plan.
+# Host monotonic elapsed time (time_ratio_f32 %0x0) replaces the Switch-only cntpct_el0 tick cave; cutscene flag main+0xbd7f40 caps cutscenes to 30 fps.
+present_interval	display
+fps_limit	30
+fps_limit_min	30
+fps_modes	30,60
+# The game sets NVN depth mode near = -w (gl): stated so the first launch prepares its shader parts for it (#1537; 12,028 of 12,028 built, 0 discarded, on the Thor)
+depth_mode	gl
+fpslocker	f77f1559371c0ec6d50e78774ac59d95	vsync_u32	@0xb74bf0	2	0
+fpslocker	f77f1559371c0ec6d50e78774ac59d95	time_ratio_f32	%0x0	1	1:0.0333333333
+fpslocker	f77f1559371c0ec6d50e78774ac59d95	flag_cap_u8	@0xbd7f40	1	1:30
+# dynamicSpeed cave hooked at main+0x700164: load host-computed game_speed from aux+0x0, write [main+0xb8f0d0]+0x78/+0x7c and [main+0xc222c8]+0x80 (null-guarded), run mov w8,#0x21a0, ret
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	c0x0	-	p8:0x0
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	c0x4	-	000140bd
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	c0x8	-	q8:0xb8f000
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	c0xc	-	086940f9
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	c0x10	-	680000b4
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	c0x14	-	007900bd
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	c0x18	-	007d00bd
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	c0x1c	-	q8:0xc22000
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	c0x20	-	086541f9
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	c0x24	-	480000b4
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	c0x28	-	008100bd
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	c0x2c	-	08348452
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	c0x30	-	c0035fd6
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	m0x700164	08348452	l0x0
+# Wind speed (main+0x747dd8): read game_speed from aux+0x0
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	m0x747dd8	681300b0	p8:0x0
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	m0x747ddc	067140bd	060140bd
+# Dynamic resolution base frame time (main+0x6aa14c): read 1/60 s (0x3c888889) from aux+0x4 (multiplied by vsync at main+0x6aa16c)
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	m0x6aa14c	086940f9	p8:0x4
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	m0x6aa150	00013fd6	000540bd
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	d0x0	-	8988083d
+fpslocker_plan	f77f1559371c0ec6d50e78774ac59d95	d0x4	-	8988883c

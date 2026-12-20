@@ -43,11 +43,12 @@ class Wiring(unittest.TestCase):
     def test_the_tab_while_there_is_a_co_op_node(self):
         mp = MODS_PANEL.read_text(encoding='utf-8')
         opening = body(mp, 'static int opening(')
-        self.assertIn('if (dev.peanuts.local.LocalStart.on() || dev.peanuts.Bridge.localRoomSafe().present) names.add(PLAYERS);', opening, 'only while the run has Peanuts Local')
+        self.assertIn('if (dev.peanuts.local.LocalStart.on() || dev.peanuts.Bridge.localRoomSafe().present || dev.peanuts.play.PlayMode.online().offered()) names.add(PLAYERS);',
+                      opening, 'only while the run has Peanuts Local, or its game has an Online card')
         self.assertLess(opening.index('names.add(MODS)'), opening.index('names.add(PLAYERS)'), 'after Mods')
         self.assertLess(opening.index('names.add(PLAYERS)'), opening.index('names.add("Controls")'), 'before Controls')
         build = body(mp, 'static boolean build(')
-        self.assertIn('if (PLAYERS.equals(name)) { ModsTab.left(); dev.peanuts.ingame.PlayersTab.fill(a, box, v -> style(a, v), InGamePanel.keys(a)); return true; }', build)
+        self.assertIn('if (PLAYERS.equals(name)) { ModsTab.left(); dev.peanuts.ingame.PlayersTab.fill(a, box, v -> style(a, v), device -> InGamePanel.keys(a, device), dev.peanuts.ingame.OnlineCard.CARD); return true; }', build)
         self.assertLess(build.index('PLAYERS.equals(name)'), build.index('if (!MODS.equals(name)'), 'built before the Mods tab test sends it to upstream')
 
     def test_its_icon(self):

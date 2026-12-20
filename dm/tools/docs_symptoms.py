@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-# Writes docs/agents/symptoms.md, the symptom index, from the subsystem references in docs/reference: one line per entry that has a "- **Symptom:**" bullet (the text of that
-# bullet, links reduced to their text) with a link to the entry's heading, grouped by reference file in the order docs/reference/README.md lists them. Run it after adding or
+# Writes peanuts-docs/agents/symptoms.md, the symptom index, from the subsystem references in peanuts-docs/reference: one line per entry that has a "- **Symptom:**" bullet (the text of that
+# bullet, links reduced to their text) with a link to the entry's heading, grouped by reference file in the order peanuts-docs/reference/README.md lists them. Run it after adding or
 # changing an entry; --check only reports whether the index is current (dm/tools/tests/test_docs.py runs it).
 # Usage: docs_symptoms.py [--check]
 import re, sys, pathlib, unicodedata
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-REF = REPO / 'docs' / 'reference'
-OUT = REPO / 'docs' / 'agents' / 'symptoms.md'
+REF = REPO / 'peanuts-docs' / 'reference'
+OUT = REPO / 'peanuts-docs' / 'agents' / 'symptoms.md'
 
 def slug(h):
     # GitHub's heading anchor: lower case, punctuation dropped except - and _, spaces to -
@@ -16,7 +16,7 @@ def slug(h):
     return h.replace(' ', '-')
 
 def ref_files():
-    # the reference files in the order of the table in docs/reference/README.md
+    # the reference files in the order of the table in peanuts-docs/reference/README.md
     return [REF / m for m in re.findall(r'^\| \[[^\]]+\]\(([a-z-]+\.md)\)', (REF / 'README.md').read_text(encoding='utf-8'), re.M)]
 
 def entries(path):

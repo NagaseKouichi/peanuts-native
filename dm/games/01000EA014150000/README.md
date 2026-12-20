@@ -24,7 +24,7 @@ These are the generated survey's values, taken from the PE PDB GUID plus `dbiRVA
 - `shader_split.py` reported `split: shaders: 1655` with no `[RED]` line: 1,655 programs — 56 compute, 1 geometry, 801 pixel, 797 vertex.
 - They come from 78 NVN shader containers in the RomFS totalling 478,093,834 bytes of chunked NVN packets, version 5. The RomFS holds 863 files (700 MiB); exefs is 1222 MiB.
 - `shader_map.tsv` has 1,656 rows; `shader_facts.tsv` has 56 rows, the compute shaders' thread group and shared memory read from the control section. `shader_pairs.tsv` has 797 vertex/pixel pairs. `pso_pairs.tsv`, `pso_manifest.tsv` and `bf_want.tsv` are headers only, and the conflicts table is empty.
-- No prewarm seed is recorded, so a first start makes its pipelines on the frame path ([Pipelines made on the frame path](../../../docs/reference/rendering.md#pipelines-made-on-the-frame-path-on-the-vulkan-replay)).
+- No prewarm seed is recorded, so a first start makes its pipelines on the frame path ([Pipelines made on the frame path](../../../peanuts-docs/reference/rendering.md#pipelines-made-on-the-frame-path-on-the-vulkan-replay)).
 
 ## Memory
 

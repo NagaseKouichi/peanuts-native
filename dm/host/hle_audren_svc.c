@@ -9,7 +9,7 @@
 //     renderer is started, queues it on the host's PCM output (dm_pcmout_*, as hle_audren.c's render_main) and signals the event.
 // RequestUpdate, as SDK 1.3.1's client builds and reads it (RequestUpdateAudioRenderer, sdk+0x1617d0): a 0x40-byte header each way. Input header +0 revision, +4 behavior, +8 memory
 // pools, +0xc voices, +0x10 voice channel resources, +0x14 effects, +0x18 mixes, +0x1c sinks, +0x20 performance, +0x24 splitter, +0x3c total (sizes in bytes); the sections follow in
-// the order behavior, memory pools, voice channel resources, voices, effects, splitter, mixes, sinks, performance. Elements, each read from the SDK's writers (docs/reference/audio.md):
+// the order behavior, memory pools, voice channel resources, voices, effects, splitter, mixes, sinks, performance. Elements, each read from the SDK's writers (peanuts-docs/reference/audio.md):
 //   memory pool 0x20 (+0 address, +8 size, +0x10 state);
 //   voice 0x170 (UpdateVoiceInParameter, sdk+0x15f684): +8 new, +9 in use, +0xa play state 0 started / 1 stopped / 2 paused, +0xb sample format (2 PCM16, 6 ADPCM), +0xc sample rate,
 //     +0x18 channels, +0x1c pitch, +0x20 volume, +0x24 two biquads (0xc each), +0x48 / +0x50 ADPCM coefficients (address, size), +0x58 destination mix id, +0x140 six channel resource
@@ -30,7 +30,7 @@
 // input buffers of the final mix are downmixed to stereo (L = FL + 0.707 FC + 0.707 BL, R = FR + 0.707 FC + 0.707 BR, no LFE) and clamped to PCM16. The voices' played samples and
 // consumed wave buffers come from this rendering, so the game's GetReleasedWaveBuffer and played sample counts move as on a console; a stopped voice gives back all its buffers.
 // Open: effects, splitters and the performance buffer are ignored; a renderer rate other than 48000 is only
-// linearly resampled per block (docs/reference/audio.md "An SDK with no renderer of its own")
+// linearly resampled per block (peanuts-docs/reference/audio.md "An SDK with no renderer of its own")
 #include "hle.h"
 #include <math.h>
 #include <pthread.h>
@@ -45,7 +45,7 @@ void *dm_pcmout_released(void *k);
 void dm_pcmout_wait(void *k, int ms);
 
 enum { REN_MAX = 4, VOICE_MAX = 1024, WB = 4, IN_POOL = 0x20, IN_VOICE = 0x170, IN_EFFECT = 0xc0, IN_SINK = 0x140, IN_VRES = 0x70, IN_MIX = 0x930, OUT_BEHAVIOR = 0xb0, OUT_PERF = 0x10,
-       FRAME_NS = 5000000, FRAME_MAX = 1024, NBUF = PLAT_APPLE ? 4 : 8, MIXBUF = 24, MIX_MAX = 32, RES_MAX = 1024, OUT_RATE = 48000, DATA_MAX = 0x40000000 };
+       FRAME_NS = 5000000, FRAME_MAX = 1024, NBUF = 8, MIXBUF = 24, MIX_MAX = 32, RES_MAX = 1024, OUT_RATE = 48000, DATA_MAX = 0x40000000 };
 typedef struct { void *ptr; uint64_t cap, size; } gbuf;   // same as hle_audren.c's
 typedef struct { uint64_t addr, size, ctx, ctxsz; int32_t start, end; uint8_t loop, eos; } rwb;
 typedef struct {   // one voice: its parameters from the last update, and where the render thread is in its wave buffers

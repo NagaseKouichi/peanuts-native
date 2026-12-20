@@ -1,4 +1,4 @@
-"""The full check of a build's kept shaders on the Android side (issue #120, peanuts/docs/INCREMENTAL-BUILD.md "The full check, later"):
+"""The full check of a build's kept shaders on the Android side (issue #120, peanuts-docs/development/INCREMENTAL-BUILD.md "The full check, later"):
 android/app/src/ondevice/java/dev/nxnative/android/PackService.java checkKept and android/app/src/main/java/dev/peanuts/build/ReuseCheck.java. They need
 Android to run, so these tests read how they are wired, each for a fault a review found. No game files."""
 import re
@@ -146,7 +146,7 @@ class Starts(unittest.TestCase):
         # in that window (9699ef8 sends such starts here) it removed the foreground and asked the service to stop: the post's start of a job that waited for the
         # check ("while this service is still in the foreground") then came from the background, and a stop while a foreground start is unanswered ends the process
         br = self.nothing()
-        self.assertRegex(br, r'boolean ending = worker != null;')
+        self.assertIn('boolean ending = worker != null || !afterShortTool.isEmpty();', br)
         self.assertRegex(br, r'if \(!ending\) \{ stopForeground\(STOP_FOREGROUND_REMOVE\); stopSelf\(startId\); \}')
 
     def test_a_check_takes_the_devices_go_on_anyway_as_a_jobs_run_does(self):
@@ -182,7 +182,7 @@ class Stale(unittest.TestCase):
     def test_a_refused_check_start_leaves_no_job_to_send(self):
         # `job = j` comes before startForeground; refused, the check's done job stayed the service's job, and a client that binds is sent it (as after a check)
         s = PACK.read_text(encoding='utf-8')
-        refused = s[s.index('        if (!startForeground(j)) {'):]
+        refused = s[s.index('\n        if (!startForeground(j)) {'):]
         refused = refused[:refused.index('return START_NOT_STICKY;')]
         self.assertRegex(refused, r'if \(check\) job = null;')
 
@@ -306,6 +306,7 @@ class WorkerEnd(unittest.TestCase):
         work = s[s.index('    private void work() {'):]
         work = work[:work.index('\n    }\n')]
         fin = work[work.index('} finally {'):]
+        self.assertRegex(s, r'if \(worker != null && worker\.isAlive\(\)\) \{[^\n]*\n\s*startForeground\(job\);')
         self.assertNotIn('main.post(this::finished);', fin)
         self.assertRegex(fin, r'Thread self = Thread\.currentThread\(\);[^\n]*\n\s*main\.post\(\(\) -> finished\(self\)\);')
         end = s[s.index('    private void finished('):]

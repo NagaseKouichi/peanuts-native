@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Unpacks a .nup into a dump folder in the layout scripts/pack_dump.py reads, for the tools that take only a dump folder (scripts/build_ipa_from_nsp.py's
-# survey and provisional profile, dm/gfx/tools/shader_split.py): a new game's first steps (peanuts/docs/NEW-GAME.md). The .nup is only read.
+# survey and provisional profile, dm/gfx/tools/shader_split.py): a new game's first steps (peanuts-docs/development/NEW-GAME.md). The .nup is only read.
 #   base package       <out>/base/exefs, <out>/base/romfs
 #   update packages    <out>/updates/<version>/exefs, romfs
 #   add-on packages    <out>/dlc/<add-on title ID>/<version>/romfs

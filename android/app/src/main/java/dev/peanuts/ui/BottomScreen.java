@@ -104,6 +104,7 @@ public final class BottomScreen {
     private static Runnable pendingCard;
     private static Activity focusOwner;
     private static boolean ownerFocused = true;
+    private static boolean pageFocused;                       // a page in a window of its own whose second screen is its own (LocalPage.secondScreen) has the focus
     private static boolean setup;                               // first run: no way around it to Settings
     private static final Set<String> pages = new HashSet<>();  // the app's other pages in front (AppScreens)
     private static Activity popsOf;                             // the MainActivity that counts a popped peanut
@@ -124,7 +125,7 @@ public final class BottomScreen {
 
     /** MainActivity.buildHome (PEANUTS hook) */
     public static void home(Activity a, Runnable settings) {
-        SettingsPage.homeBuilt();   // a tablet's Settings opens on its tiles again
+        SettingsPage.homeBuilt();   // Settings on a tablet or an upright phone opens on its sections again
         dev.peanuts.mods.CheatsPage.left();   // Home shows: a game's Mods & Cheats is closed
         GamePage.left();   // and a game's page opens on its tiles again
         watch(a);
@@ -149,9 +150,19 @@ public final class BottomScreen {
                 else if (l.lostFocus && started) launchCancelled();   // a dialog came and went: no game
                 return;
             }
-            if (panel != null) panel.dim(!f && resumed);   // a dialog; another page of the app pauses this one first
+            if (panel != null) panel.dim(!f && !pageFocused && resumed);   // a dialog; another page of the app pauses this one first
         });
     }
+
+    /** LocalPage.secondScreen: the page has the focus (lit) or lost it to a dialog over it (dimmed) */
+    public static void pageFocus(Activity a, boolean f) {
+        if (a != owner) return;
+        pageFocused = f;
+        if (panel != null && launch == null) panel.dim(!ownerFocused && !f && resumed);
+    }
+
+    /** LocalPage.secondScreen: the page closed; the owner's focus coming back lights the panel */
+    public static void pageClosed(Activity a) { if (a == owner) pageFocused = false; }
 
     /** MainActivity.onCreate (PEANUTS hook): what a peanut popped on this screen does, the same as the top screen's (count, Settings' line) */
     public static void onPop(Activity a, Runnable counted) { popsOf = a; pops = counted; }
@@ -324,7 +335,7 @@ public final class BottomScreen {
         UI.removeCallbacks(launchDialog);
         UI.removeCallbacks(launchEnd);
         show();
-        if (panel != null) panel.dim(!ownerFocused);
+        if (panel != null) panel.dim(!ownerFocused && !pageFocused);
     }
 
     /** Still in front a while after Play (an error, a toast): no game is coming */
@@ -401,7 +412,7 @@ public final class BottomScreen {
         if (panel == null) {
             try { panel = new BottomPanel(a, d); }
             catch (RuntimeException e) { Log.w(TAG, "bottom screen: no window on display " + d.getDisplayId() + ": " + e); panel = null; return; }
-            panel.dim(!ownerFocused && resumed && launch == null);   // dimmed for a dialog over Home, not for another page of the app (ThemePage)
+            panel.dim(!ownerFocused && !pageFocused && resumed && launch == null);   // dimmed for a dialog over Home, not for another page of the app (ThemePage)
             panel.setPad(Pads.connected(a));
             BackgroundFlow.stale();
             BottomPanel made = panel;
@@ -516,7 +527,7 @@ public final class BottomScreen {
                 dismiss();
                 if (dm != null && displays != null) { try { dm.unregisterDisplayListener(displays); } catch (RuntimeException ignored) { } }
                 dm = null; displays = null; owner = null; openSettings = null; card = null; focused = null; building = null; explain = null; started = resumed = false;
-                focusOwner = null; ownerFocused = true;
+                focusOwner = null; ownerFocused = true; pageFocused = false;
             }
             @Override public void onActivityCreated(Activity x, Bundle b) {}
             @Override public void onActivityPaused(Activity x) { if (x == owner) resumed = false; }

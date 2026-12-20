@@ -404,6 +404,7 @@ struct Texture {
     unsigned rows = 0;
     bool ready = false, uploaded = false, linear_checked = false;
     std::vector<std::byte> linear_shadow;
+    bool gpu_written = false;
     uint64_t linear_ticket = 0;
 };
 
@@ -2358,6 +2359,20 @@ public:
     void add_color_target(uint64_t serial, uint32_t width, uint32_t height, std::span<std::byte> rgba,
                           int format = NVN_FORMAT_RGBA8, uint32_t depth = 0, uint32_t layers = 1,
                           uint16_t levels = 1);
+    void flush_cpu_texture(uint64_t serial)
+    {
+        // Preserve the CPU shadow across explicit flushes. A fresh scan on
+        // the next bind skips identical uploads and narrows changed rows.
+        const auto it = textures_.find(serial);
+        if (it != textures_.end() && !it->second.linear_shadow.empty() &&
+            !it->second.gpu_written && !targets_.contains(serial)) {
+            ++sampled_binding_epoch_;
+            it->second.linear_checked = false;
+            it->second.linear_ticket = 0;
+            return;
+        }
+        remove_color_target(serial);
+    }
     void remove_color_target(uint64_t serial)
     {
         ++sampled_binding_epoch_;
@@ -5260,7 +5275,7 @@ ComPtr<ID3D12Resource> Replay::Device::stage_texture(Texture &texture, const tex
     const bool expand = expanded_texture(storage_format);
     const auto pixel_bytes = expand ? nvn_fmt_bpb(storage_format, nullptr, nullptr) : 0;
     const auto source_row = expand ? desc.Width * pixel_bytes : texture.row_bytes;
-    const auto stride = object.d.stride ? uint64_t(object.d.stride) : object.L.layer_size / object.d.height;
+    const auto stride = nvn_tex_linear_stride(&object.d, &object.L, 0);
     if (!object.mem || levels != object.d.levels || (linear && (astc_format(object.d.format) ||
             desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ||
             subresources != 1 || stride < source_row ||
@@ -5941,7 +5956,7 @@ void Replay::Device::refresh_linear_texture(Texture &texture, const tex_t &objec
     const auto format = texture_storage_format(object.d.format);
     const auto bytes = expanded_texture(format)
         ? uint64_t(object.d.width) * nvn_fmt_bpb(format, nullptr, nullptr) : texture.row_bytes;
-    const auto stride = object.d.stride ? uint64_t(object.d.stride) : object.L.layer_size / object.d.height;
+    const auto stride = nvn_tex_linear_stride(&object.d, &object.L, 0);
     const auto rows = texture.rows;
     if (!rows || stride < bytes || (rows - 1) * stride + bytes > object.L.size)
         throw std::runtime_error("Invalid NVN linear texture storage");
@@ -6105,7 +6120,7 @@ void Replay::Device::copy_textures(std::span<const std::byte> payload)
             add_texture(object.serial, 0, object.d.format, object.d.width, object.d.height);
         auto &texture = textures_.at(object.serial);
         if (preserve) prepare_texture(texture, object);
-        if (!reading) texture.uploaded = true;
+        if (!reading) texture.gpu_written = texture.uploaded = true;
         return std::pair{texture.gpu.Get(), D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE};
     };
     const bool partial = copy.dr.xoffset || copy.dr.yoffset ||
@@ -7769,8 +7784,15 @@ bool Replay::Device::bind_guest_resources(const GuestBindings &layout,
             const unsigned first_slice = view.set_layers ? view.min_layer : 0;
             const unsigned slice_count = view.set_layers && view.nlayers ? view.nlayers :
                 first_slice < slices ? slices - first_slice : 0;
-            const bool slice_2d = (array || cube || cube_array) && view.set_target &&
-                                  view.target == NVN_TEXTURE_TARGET_2D && slice_count == 1;
+            // Like the Vulkan sampler, a reflected Texture2D selects the first
+            // layer of the registered range even without an explicit 2D view.
+            // Validate the full range below before copying the selected mip chain.
+            const bool reflected_2d = (binding.dim & (DMSH_VK_DIM_MASK | DMSH_VK_DIM_ARRAY)) == 1;
+            const bool slice_2d = (array && reflected_2d &&
+                                   (!view.set_target || view.target == NVN_TEXTURE_TARGET_2D_ARRAY ||
+                                    view.target == NVN_TEXTURE_TARGET_2D)) ||
+                                  ((array || cube || cube_array) && view.set_target &&
+                                   view.target == NVN_TEXTURE_TARGET_2D && slice_count == 1);
             const bool cube_view = array && view.set_target &&
                 (view.target == NVN_TEXTURE_TARGET_CUBEMAP || view.target == NVN_TEXTURE_TARGET_CUBEMAP_ARRAY) &&
                 first_slice % 6 == 0 && slice_count % 6 == 0 && object.d.width == object.d.height;
@@ -8602,24 +8624,6 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
     if (!scanning) ++timing_.draws;
     const auto vertex_serial = state.vertex_serial;
     auto *preview = scanning ? scan->targets.get() : nullptr;
-    // Fragment storage writes and occlusion queries work with zero attachments.
-    const bool rasterize = !state.discard;
-    const auto fragment_serial = rasterize ? state.fragment_serial : 0;
-    const auto vs = guest_programs_.find(vertex_serial);
-    const auto ps = guest_programs_.find(fragment_serial);
-    if (vs == guest_programs_.end() || vs->second.vertex.code.empty() ||
-        (rasterize && state.fragment && ps == guest_programs_.end()))
-        throw std::runtime_error("NVN draw needs translated graphics stages");
-    const auto &vertex = vs->second.vertex;
-    const bool physical_stores = has_physical_stores(vertex);
-    if (!rasterize && !physical_stores) return;
-    if (physical_stores && std::ranges::any_of(vertex.bindings, [](const auto &binding) {
-            return binding.kind == DMSH_VK_KIND_SBUF && (binding.flags & DMSH_VK_BF_RW);
-        }))
-        throw std::runtime_error("Unsupported mixed NVN physical and storage-buffer writes");
-    const GraphicsShader no_fragment{};
-    const auto &fragment = ps == guest_programs_.end() ? no_fragment : ps->second.fragment;
-    const bool trace_inputs = !scanning && tracing_frame() && target.width(level) >= 768;
     int primitive, base_vertex, base_instance;
     if (indexed) {
         const auto draw = read_draw<p_draw_idx>(payload);
@@ -8633,6 +8637,32 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
         base_instance = draw.base_instance;
     }
     const auto topology = primitive_topology(primitive);
+    // NVN front-and-back culling removes polygons, not points or lines.
+    // D3D12 has no equivalent cull mode. Use the vertex-only path for
+    // observable vertex writes and produce no fragment or query samples.
+    const bool culled = state.polygon.cull == NVN_FACE_FRONT_AND_BACK &&
+                        topology.type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    const bool rasterize = !state.discard && !culled;
+    const auto fragment_serial = rasterize ? state.fragment_serial : 0;
+    const auto vs = guest_programs_.find(vertex_serial);
+    const auto ps = guest_programs_.find(fragment_serial);
+    if (vs == guest_programs_.end() || vs->second.vertex.code.empty() ||
+        (rasterize && state.fragment && ps == guest_programs_.end()))
+        throw std::runtime_error("NVN draw needs translated graphics stages");
+    const auto &vertex = vs->second.vertex;
+    const bool physical_stores = has_physical_stores(vertex);
+    if (!rasterize && !physical_stores &&
+        std::ranges::none_of(vertex.bindings, [](const auto &binding) {
+            return binding.kind == DMSH_VK_KIND_IMG ||
+                   (binding.kind == DMSH_VK_KIND_SBUF && (binding.flags & DMSH_VK_BF_RW));
+        })) return;
+    if (physical_stores && std::ranges::any_of(vertex.bindings, [](const auto &binding) {
+            return binding.kind == DMSH_VK_KIND_SBUF && (binding.flags & DMSH_VK_BF_RW);
+        }))
+        throw std::runtime_error("Unsupported mixed NVN physical and storage-buffer writes");
+    const GraphicsShader no_fragment{};
+    const auto &fragment = ps == guest_programs_.end() ? no_fragment : ps->second.fragment;
+    const bool trace_inputs = !scanning && tracing_frame() && target.width(level) >= 768;
     const bool points = primitive == NVN_DRAW_PRIMITIVE_POINTS;
     // Native points already cover one pixel. Expanding them would insert
     // PointCoord ahead of ordinary varyings in the geometry output signature.
@@ -8650,7 +8680,6 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
     if (fragment.point_coord && !point_geometry)
         throw std::runtime_error("NVN point draw needs a matching point-sprite shader pipeline");
     if (state.samples.samples > 1 || state.samples.a2c || state.polygon.mode != NVN_POLYGON_MODE_FILL ||
-        state.polygon.cull == NVN_FACE_FRONT_AND_BACK ||
         state.color.logic_op != NVN_LOGIC_OP_COPY)
         throw std::runtime_error("Unsupported NVN guest graphics pipeline state: inputs " +
             std::to_string(vertex.inputs) + " stencil " + std::to_string(state.depth_stencil.st) +
@@ -8688,7 +8717,8 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
     // carry padding or settings for inactive attachments and vertex streams.
     GuestPipelineKey key{};
     if (alpha_test) key.color |= graphics_alpha_test;
-    key.polygon = state.polygon.cull | (state.polygon.front << 2);
+    const unsigned cull = state.polygon.cull == NVN_FACE_FRONT_AND_BACK ? 0u : state.polygon.cull;
+    key.polygon = cull | (state.polygon.front << 2);
     key.depth_clamp = state.depth_clamp;
     key.lower_left = state.region.lower_left;
     key.topology = topology.type;
@@ -9194,6 +9224,10 @@ void Replay::Device::draw_guest(std::span<const std::byte> payload, bool indexed
     }
     if (depth) transition(*depth, read_only_depth ? sampled_depth_read : D3D12_RESOURCE_STATE_DEPTH_WRITE);
     set_draw_region(target, state.region, level);
+    if (!rasterize) {
+        const D3D12_RECT empty{};
+        list_->RSSetScissorRects(1, &empty);
+    }
 #ifdef NVN_D3D12_FSR3
     // Shift raster samples together for the depth prepass and subsequent
     // geometry. Leave fullscreen processing, shadow maps and the HUD alone.
@@ -11010,16 +11044,18 @@ void Replay::Device::submit(std::span<const std::span<const std::byte>> records,
     } catch (...) {
         if (prefixes_submitted_ && SUCCEEDED(queue_->Signal(fence_.Get(), ++fence_value_)))
             fence_->SetEventOnCompletion(fence_value_, nullptr);
+        // EndQuery and Close may still access the bound attachments.
+        // Keep recycled targets alive until recording has finished.
+        if (segment_open_) {
+            end_occlusion();
+            usable_ = SUCCEEDED(list_->Close());
+        }
         if (hexagon_) hexagon_->cancel();
         finish_attachment_states(!segment_open_);
         for (auto serial : recycled_depth_serials_) release_depth(serial);
         recycled_depth_serials_.clear();
         for (auto serial : recycled_color_serials_) targets_.erase(serial);
         recycled_color_serials_.clear();
-        if (segment_open_) {
-            end_occlusion();
-            usable_ = SUCCEEDED(list_->Close());
-        }
         if (prefixes_submitted_) usable_ = false;
         segment_open_ = false;
         gpu_timing_used_ = 0;
@@ -11630,6 +11666,11 @@ std::vector<std::byte> Replay::Device::read_color_target(uint64_t serial)
 Replay::Replay() : device_(std::make_unique<Device>()) {}
 Replay::~Replay() = default;
 
+void Replay::flush_cpu_texture(uint64_t serial)
+{
+    device_->drain();
+    device_->flush_cpu_texture(serial);
+}
 void Replay::remove_color_target(uint64_t serial)
 {
     device_->drain();

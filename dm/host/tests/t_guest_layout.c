@@ -42,6 +42,21 @@ int main(void) {
     CHECK(guest_alias(0x140000000, 0x118000000, 39, 0, "0x8000000", pg).from == GL_BAD_ENV);
     CHECK(guest_alias(0x140000000, 0x118000000, 39, 0, "0x10001000", pg).from == GL_BAD_ENV);
     CHECK(guest_alias(0x140000000, 0x118000000, 39, 0, "0x10001000", 0x1000).from == GL_ENV);
+
+    // The guard is the last writable word before the key page. A different guard or either bound excludes this layout.
+    uint64_t image[14] = { [11] = 0x8000, [12] = 0x80004, [13] = 4 };
+    uint8_t *base = (uint8_t *)image;
+    const size_t data = 0x10, key = sizeof image;
+    CHECK(guest_legacy_stack(base, data, key, base + data) == image + 10);
+    CHECK(!guest_legacy_stack(base, data, key - 8, base + data));
+    CHECK(!guest_legacy_stack(base, data, key, NULL));
+    CHECK(!guest_legacy_stack(base, data, key, base + data - 8));
+    CHECK(!guest_legacy_stack(base, data, key, base + data + 1));
+    for (int i = 11; i <= 13; i++) {
+        image[i]++;
+        CHECK(!guest_legacy_stack(base, data, key, base + data));
+        image[i]--;
+    }
     printf("guest layout: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

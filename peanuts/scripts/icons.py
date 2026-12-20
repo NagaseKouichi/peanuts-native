@@ -18,6 +18,7 @@ A new icon: add its layers below, run the script, and use it by name (dev.peanut
 """
 
 import pathlib
+import re
 import sys
 
 STROKE = 1.75
@@ -42,12 +43,28 @@ PEANUT = ("M12 2.5C15 2.5 17 4.6 17 7.2C17 9 16 10.2 15.4 11.2C15 11.9 15 12.4 1
           "C6.4 15.6 7.6 14.4 8.5 13.2C9 12.4 9 11.9 8.6 11.2C8 10.2 7 9 7 7.2C7 4.6 9 2.5 12 2.5Z")
 SEED_TOP = "M12 4.6c1.6 0 2.7 1.1 2.7 2.6S13.6 9.9 12 9.9 9.3 8.7 9.3 7.2 10.4 4.6 12 4.6Z"
 SEED_BOTTOM = "M12 14.1c1.8 0 3.1 1.2 3.1 2.8s-1.3 2.8-3.1 2.8-3.1-1.2-3.1-2.8 1.3-2.8 3.1-2.8Z"
+
+
+def peanut(sx, sy=None):
+    """The peanut scaled about the grid's centre (sx across, sy down; PEANUT has only absolute M, C and Z)"""
+    sy = sx if sy is None else sy
+    xy = iter(re.findall(r"[MCZ]|-?\d*\.?\d+", PEANUT))
+    out = ""
+    for t in xy:
+        if t in "MCZ":
+            out += t
+            continue
+        x, y = 12 + (float(t) - 12) * sx, 12 + (float(next(xy)) - 12) * sy
+        out += ("" if out[-1] in "MC" else " ") + f"{x:.2f} {y:.2f}"
+    return out
 CONTROLLER = ("M7 7h10c2.8 0 4.5 2.5 4.5 6v2.5c0 2.3-1.5 3.5-3 3.5-1.5 0-2.3-1-3-2l-.7-1H9.2l-.7 1"
               "c-.7 1-1.5 2-3 2S2.5 17.8 2.5 15.5V13C2.5 9.5 4.2 7 7 7Z")
 # A device with two screens, the top one wider (the companion, Screens)
 TOP_SCREEN = rrect(2.5, 3, 19, 8.5, 2.5)
 BOTTOM_SCREEN = rrect(4.5, 13.5, 15, 7.5, 2.5)
 FOLDER = "M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"
+# A five-pointed star (a favorite)
+STAR = "M12 3.3L14.29 9.44L20.84 9.73L15.71 13.81L17.47 20.12L12 16.5L6.53 20.12L8.29 13.81L3.16 9.73L9.71 9.44Z"
 
 ICONS = {
     # Marks: shells only
@@ -88,6 +105,7 @@ ICONS = {
     "folder_games": [("s", FOLDER), ("k", "M10.2 9.9 15.6 13.2 10.2 16.5Z")],
     "addons": [("s", FOLDER), ("k", "M12 9.3 15.3 12.6H13.1V16.4H10.9V12.6H8.7Z")],
     "folder_build": [("s", FOLDER), ("k", "M11.75 8.68L16.5 12.66L14.82 14.66L10.08 10.67ZM11.76 12.09L13.14 13.24L10.18 16.77L8.8 15.61Z")],
+    "folder_saves": [("s", FOLDER), ("k", "M8.6 9.4H15.4A.8.8 0 0 1 16.2 10.2V10.9A.8.8 0 0 1 15.4 11.7H8.6A.8.8 0 0 1 7.8 10.9V10.2A.8.8 0 0 1 8.6 9.4ZM8.6 12.5H15.4V15.6A1 1 0 0 1 14.4 16.6H9.6A1 1 0 0 1 8.6 15.6Z")],   # the saves' box (saves) in the folder
     "download": [("s", "M12 3.5V15M7.5 10.5 12 15l4.5-4.5M5 19.5h14")],
     "share": [("s", "M12 3.5V14M8 7.5l4-4 4 4M5 11v7.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V11")],
     "trash": [("s", "M4.5 6.5h15M9.5 6.5v-2h5v2M6.5 6.5l1 12.5a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5l1-12.5M10.5 10v6.5M13.5 10v6.5")],
@@ -132,6 +150,7 @@ ICONS = {
     "swap_off": [("s", TOP_SCREEN), ("s", BOTTOM_SCREEN), ("k", "M10.25 4.9 14.5 7.25 10.25 9.6Z")],
     "swap_on": [("s", TOP_SCREEN), ("s", BOTTOM_SCREEN), ("k", "M10.5 15.1 14.25 17.25 10.5 19.4Z")],
     "screen_landscape": [("s", rrect(2.5, 6.5, 19, 11, 2.5)), ("k", rrect(5.5, 9.25, 11, 5.5, 1.2)), ("s", "M19 10.5v3")],
+    "screen_landscape_reverse": [("s", rrect(2.5, 6.5, 19, 11, 2.5)), ("k", rrect(7.5, 9.25, 11, 5.5, 1.2)), ("s", "M5 10.5v3")],   # screen_landscape turned round
     "screen_rotate": [("s", rrect(8.5, 4, 7, 16, 2)), ("k", rrect(10.5, 7, 3, 7.5, 0.8)), ("s", "M11 17.25h2"),
                       ("s", "M3.77 16.75A9.5 9.5 0 0 1 5.28 5.28M2.68 5.28H5.28V7.88"),
                       ("s", "M20.23 7.25A9.5 9.5 0 0 1 18.72 18.72M21.32 18.72H18.72V16.12")],
@@ -179,6 +198,8 @@ ICONS = {
     "layers": [("s", "M12 4H18A2.5 2.5 0 0 1 20.5 6.5V12.5A2.5 2.5 0 0 1 18 15H12A2.5 2.5 0 0 1 9.5 12.5V6.5A2.5 2.5 0 0 1 12 4Z"), ("s", "M8 8.5H5.5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V17"), ("k", "M13.6 7H16.4A1.1 1.1 0 0 1 17.5 8.1V10.9A1.1 1.1 0 0 1 16.4 12H13.6A1.1 1.1 0 0 1 12.5 10.9V8.1A1.1 1.1 0 0 1 13.6 7Z")],
     "leaf": [("s", "M5 19C5 10.5 10.5 5 19.5 4.5 19 13.5 13.5 19 5 19Z"), ("s", "M5 19l6-6"), ("k", "M13 9.4a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0Z")],
     "link": [("s", "M3.5 12a5.25 5.25 0 1 0 10.5 0a5.25 5.25 0 1 0 -10.5 0Z"), ("s", "M10 12a5.25 5.25 0 1 0 10.5 0a5.25 5.25 0 1 0 -10.5 0Z"), ("k", "M12 9.1A4 4 0 0 1 12 14.9A4 4 0 0 1 12 9.1Z")],
+    # Disconnect an account: link's two rings pulled apart, the break marked above and below (a mark: no kernel)
+    "unlink": [("s", circle(6.75, 12, 4.25)), ("s", circle(17.25, 12, 4.25)), ("s", "M12 4.5v2.25M12 17.25v2.25")],
     "lock": [("s", "M7.5 10.5H16.5A2.5 2.5 0 0 1 19 13V18A2.5 2.5 0 0 1 16.5 20.5H7.5A2.5 2.5 0 0 1 5 18V13A2.5 2.5 0 0 1 7.5 10.5Z"), ("s", "M8.25 10.5V8a3.75 3.75 0 0 1 7.5 0v2.5"), ("k", "M12 13.5H12A1.25 1.25 0 0 1 13.25 14.75V16.25A1.25 1.25 0 0 1 12 17.5H12A1.25 1.25 0 0 1 10.75 16.25V14.75A1.25 1.25 0 0 1 12 13.5Z")],
     "log": [("s", "M8 3H16A2.5 2.5 0 0 1 18.5 5.5V18.5A2.5 2.5 0 0 1 16 21H8A2.5 2.5 0 0 1 5.5 18.5V5.5A2.5 2.5 0 0 1 8 3Z"), ("k", "M9.75 6.75H14.25A1.25 1.25 0 0 1 15.5 8V8A1.25 1.25 0 0 1 14.25 9.25H9.75A1.25 1.25 0 0 1 8.5 8V8A1.25 1.25 0 0 1 9.75 6.75Z"), ("s", "M9 12.5h6M9 16h3.5")],
     "log_run": [("s", "M8 3H16A2.5 2.5 0 0 1 18.5 5.5V18.5A2.5 2.5 0 0 1 16 21H8A2.5 2.5 0 0 1 5.5 18.5V5.5A2.5 2.5 0 0 1 8 3Z"), ("s", "M9 7.25h6"), ("k", "M9.9 11 15.3 14.4 9.9 17.8Z")],   # Share log: a game run's
@@ -217,6 +238,10 @@ ICONS = {
     "touch_controls": [("s", rrect(1.75, 6, 20.5, 12, 3)), ("s", "M7.25 9.75v4.5M5 12h4.5"), ("k", circle(16.75, 12, 2.2))],
     "eye": [("s", "M2.5 12c2.2-4 5.5-6 9.5-6s7.3 2 9.5 6c-2.2 4-5.5 6-9.5 6s-7.3-2-9.5-6Z"), ("k", circle(12, 12, 2.6))],
     "eye_off": [("s", "M2.5 12c2.2-4 5.5-6 9.5-6s7.3 2 9.5 6c-2.2 4-5.5 6-9.5 6s-7.3-2-9.5-6Z"), ("s", "M4.5 20 19.5 4")],   # eye, struck through
+    # Peanuts Online's friends: a favorite, no longer one, and a player blocked
+    "star": [("s", STAR), ("k", circle(12, 12.9, 1.6))],
+    "star_off": [("s", STAR), ("s", "M4.5 20 19.5 4")],   # star, struck through
+    "block": [("s", circle(12, 12, 8.5)), ("s", "M6 18 18 6")],
     "haptics": [("k", circle(12, 12, 2.2)), ("s", circle(12, 12, 5)), ("s", "M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8")],   # a touch, and what it sends back
     "motion": [("s", "M2.75 19.5C3.3 9 8.6 9 9.5 19.5C10 15.4 11.2 13.2 13.2 12.3"), ("s", circle(17, 8.25, 4)), ("k", circle(17, 8.25, 1.8))],   # a ball bouncing on
     "kit": [("s", rrect(2.75, 8, 18.5, 11.5, 2.5)), ("s", "M8.5 8V6.25a1.75 1.75 0 0 1 1.75-1.75h3.5a1.75 1.75 0 0 1 1.75 1.75V8M2.75 13h6.5M14.75 13h6.5"), ("k", rrect(10.4, 11.25, 3.2, 3.6, 0.9))],   # a build kit: a tool box
@@ -244,6 +269,18 @@ ICONS = {
     "amiibo": [("s", "M4 17.6a8 2.5 0 1 0 16 0a8 2.5 0 1 0 -16 0ZM4 17.6v1.3a8 2.5 0 0 0 16 0v-1.3"),
                ("s", "M8.40 5.38A4.7 4.7 0 0 0 8.40 11.42M15.60 5.38A4.7 4.7 0 0 1 15.60 11.42M5.70 4.15A7.6 7.6 0 0 0 5.70 12.65M18.30 4.15A7.6 7.6 0 0 1 18.30 12.65"),
                ("k", "M9.9 8.4a2.1 2.1 0 1 0 4.2 0a2.1 2.1 0 1 0 -4.2 0Z")],
+
+    # Peanuts Online (the game page's tile and area, consent, Who can join)
+    "globe": [("s", circle(12, 12, 8.5)), ("s", "M3.5 12h17M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5c-2.3-2.4-3.4-5.2-3.4-8.5S9.7 5.9 12 3.5Z")],
+
+    # Play together: the feature marks. Peanuts Local is the nut reaching the devices around it, Peanuts Online the nut with a ring around the world and
+    # a dot on it (the ring: an ellipse 10.2 by 3.5 about the centre, tilted 24° up to the right; its back half stops where it passes behind the nut)
+    "peanuts_local": [("s", peanut(0.64)), ("s", "M18.2 8.6a4.8 4.8 0 0 1 0 6.8M20.3 6.4a7.2 7.2 0 0 1 0 11.2"),
+                      ("s", "M5.8 8.6a4.8 4.8 0 0 0 0 6.8M3.7 6.4a7.2 7.2 0 0 0 0 11.2"),
+                      ("k", "M10.25 8.98a1.75 1.7 0 1 0 3.5 0a1.75 1.7 0 1 0 -3.5 0Z")],
+    "peanuts_online": [("s", peanut(0.74)),
+                       ("s", "M21.32 7.85A10.2 3.5 -24 0 0 16.84 6.89M7.44 10.44A10.2 3.5 -24 0 0 2.68 16.15M2.68 16.15A10.2 3.5 -24 0 0 21.32 7.85"),
+                       ("k", "M3.29 17.19a1.35 1.35 0 1 0 2.7 0a1.35 1.35 0 1 0 -2.7 0Z")],
 }
 
 

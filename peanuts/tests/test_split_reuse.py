@@ -285,5 +285,111 @@ class SplitReuse(unittest.TestCase):
         self.assertNotEqual(split_reuse.canon(a), split_reuse.canon(('x', {}, set(), {})))
 
 
+    def test_reuse_streams_with_bounded_memory_and_lazy_kept_files(self):
+        # Streaming pooled() with pn active bounds in-flight batches on a fresh build and keeps non-empty reused .pkl files on disk until drain()
+        import concurrent.futures as cf, contextlib, io, threading
+        from unittest import mock
+        nup = self.nup(self.files)
+        jobs = [(f'{nup}:base/romfs/{rel}', rel) for rel in sorted(self.files)]
+        fake_res = lambda j: (j[1], {j[1]: ('w', 'vs', b'c', b'k')} if j[1].startswith('Shader/') else {}, set(), {})
+        want = [fake_res(j) for j in jobs]
+
+        os.environ['PN_REUSE_DIR'] = str(self.reuse)
+        try:
+            # First run: fresh build streams through ThreadPoolExecutor with bounded in-flight batches
+            pn1 = split_reuse.Context(None, {}, None, None, [], ss.ResultUnpickler)
+            gate, entered, started, lock = threading.Event(), threading.Event(), [], threading.Lock()
+            def slow_first(b):
+                with lock: started.append(b[0][1])
+                if b[0][1] == jobs[0][1]:
+                    entered.set()
+                    gate.wait(5)
+                return [fake_res(j) for j in b]
+            got1 = []
+            with cf.ThreadPoolExecutor(max_workers=2) as ex, contextlib.redirect_stdout(io.StringIO()), \
+                 mock.patch.object(ss, 'scan_batch_spilled', side_effect=slow_first), \
+                 mock.patch.object(ss, 'unspill', side_effect=lambda x: x):
+                t = threading.Thread(target=ss.pooled, args=(ex, jobs, len(jobs), 0, 1, None), kwargs=dict(pn=pn1, sink=got1.append, workers=2))
+                t.start()
+                self.assertTrue(entered.wait(5))
+                import time; time.sleep(0.15)
+                with lock: peak = len(started)
+                self.assertLessEqual(peak, 4)   # limit = max(2*2, 4): bounded while first batch is blocked
+                gate.set()
+                t.join(10)
+                self.assertFalse(t.is_alive())
+            self.assertEqual(got1, want)
+
+            # Second run: fill() keeps non-empty reused files on disk (cache.have[idx] is None, path in cache.reuse_files) and streams them lazily
+            pn2 = split_reuse.Context(None, {}, None, None, [], ss.ResultUnpickler)
+            cache = ss.ScanCache(str(self.tmp / 'scan'), 'D')
+            got2 = []
+            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(ss, 'scan_file', side_effect=fake_res):
+                pn2.fill(cache, jobs, 0, 16)
+                shader_idxs = [i for i, (_, rel) in enumerate(jobs) if rel.startswith('Shader/') and i not in pn2.expect]
+                self.assertTrue(shader_idxs)
+                for idx in shader_idxs:
+                    self.assertIsNone(cache.have[idx])
+                    self.assertIn(idx, cache.reuse_files)
+                # Run pooled() on a fresh Context + cache to exercise full lazy drain
+                pn3 = split_reuse.Context(None, {}, None, None, [], ss.ResultUnpickler)
+                ss.pooled(ss.InProcess(lambda: None, ()), jobs, len(jobs), 0, 16, ss.ScanCache(str(self.tmp / 'scan2'), 'D'), pn=pn3, sink=got2.append)
+            self.assertEqual(got2, want)
+        finally:
+            os.environ.pop('PN_REUSE_DIR', None)
+
+    def test_stale_raises_before_sink_is_called(self):
+        # When a sampled reused file differs, pooled() must raise Stale before invoking sink() so split_tables() state is never polluted
+        import contextlib, io
+        from unittest import mock
+        nup = self.nup(self.files)
+        jobs = [(f'{nup}:base/romfs/{rel}', rel) for rel in sorted(self.files)]
+        fake_res = lambda j: (j[1], {j[1]: ('w', 'vs', b'c', b'k')} if j[1].startswith('Shader/') else {}, set(), {})
+        os.environ['PN_REUSE_DIR'] = str(self.reuse)
+        try:
+            pn1 = split_reuse.Context(None, {}, None, None, [], ss.ResultUnpickler)
+            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(ss, 'scan_file', side_effect=fake_res):
+                ss.pooled(ss.InProcess(lambda: None, ()), jobs, len(jobs), 0, 16, None, pn=pn1, sink=lambda _: None)
+            # Corrupt every kept file so any sampled check detects Stale
+            for f in self.reuse.rglob('*.pkl'):
+                data = pickle.loads(f.read_bytes())
+                if f.name.startswith('empty-'): data = {k: (r[0], r[1], {('0' * 16, '1' * 16)}, r[3]) for k, r in data.items()}
+                else: data = (data[0], {}, set(), data[3])
+                f.write_bytes(pickle.dumps(data))
+            pn2 = split_reuse.Context(None, {}, None, None, [], ss.ResultUnpickler)
+            seen = []
+            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(ss, 'scan_file', side_effect=fake_res), self.assertRaises(split_reuse.Stale):
+                ss.pooled(ss.InProcess(lambda: None, ()), jobs, len(jobs), 0, 16, ss.ScanCache(str(self.tmp / 'scan_stale'), 'D'), pn=pn2, sink=seen.append)
+            self.assertEqual(seen, [], 'sink must not be called before Stale verification passes')
+        finally:
+            os.environ.pop('PN_REUSE_DIR', None)
+
+    def test_reuse_with_parallel_workers_and_resume_matches_reference(self):
+        # End-to-end J=2 + DM_SPLIT_RESUME + PN_REUSE_DIR (fresh + reused) matches reuse=False byte for byte
+        nup = self.nup(self.files)
+        ref, _, _ = self.split(nup, 'ref_j2', reuse=False)
+        resume = str(self.tmp / 'resume_j2')
+        first, line1, _ = self.split(nup, 'first_j2', J='2', DM_SPLIT_RESUME=resume)
+        self.assertEqual(self.kept(line1), 0)
+        self.same(first, ref)
+        shutil.rmtree(resume, ignore_errors=True)
+        again, line2, _ = self.split(nup, 'again_j2', J='2', DM_SPLIT_RESUME=resume)
+        self.assertGreater(self.kept(line2), MODELS // 2)
+        self.same(again, ref)
+
+    def test_runtime_dm_split_vars_preserve_reuse_part(self):
+        # Changing execution-only DM_SPLIT_* vars must not change Context.part or wipe cached results; scan-affecting vars must change part
+        base_env = {'PN_REUSE_DIR': str(self.reuse)}
+        with unittest.mock.patch.dict(os.environ, {**base_env, 'DM_SPLIT_WORKER': 'w1', 'DM_SPLIT_RESUME': '/tmp/r1', 'DM_SPLIT_SPILL': '1024', 'DM_SPLIT_LARGE': '4096', 'DM_SPLIT_DIFF_DIR': '/tmp/d1', 'DM_SPLIT_FILES': '/tmp/f1', 'DM_SPLIT_MAINS': '/tmp/m1'}, clear=False):
+            c1 = split_reuse.Context(None, {}, None, None, [], ss.ResultUnpickler)
+        with unittest.mock.patch.dict(os.environ, {**base_env, 'DM_SPLIT_WORKER': '', 'DM_SPLIT_RESUME': '/tmp/r2', 'DM_SPLIT_SPILL': '999999', 'DM_SPLIT_LARGE': '8192', 'DM_SPLIT_DIFF_DIR': '/tmp/d2', 'DM_SPLIT_FILES': '/tmp/f2', 'DM_SPLIT_MAINS': '/tmp/m2'}, clear=False):
+            c2 = split_reuse.Context(None, {}, None, None, [], ss.ResultUnpickler)
+        self.assertEqual(c1.part, c2.part)
+        for k, v in (('DM_SPLIT_DECODER', 'game'), ('DM_SPLIT_SELECTED', '1'), ('DM_SPLIT_TARGETED', '1'), ('DM_SPLIT_DIRECT', '1')):
+            with unittest.mock.patch.dict(os.environ, {**base_env, k: v}, clear=False):
+                c3 = split_reuse.Context(None, {}, None, None, [], ss.ResultUnpickler)
+            self.assertNotEqual(c1.part, c3.part, f'{k} must remain in the reuse digest')
+
+
 if __name__ == '__main__':
     unittest.main()

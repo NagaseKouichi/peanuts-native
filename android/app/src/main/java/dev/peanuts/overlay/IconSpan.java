@@ -43,7 +43,7 @@ final class IconSpan extends ReplacementSpan {
         line.setStrokeCap(Paint.Cap.ROUND);
         line.setStrokeJoin(Paint.Join.ROUND);
         Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        fill.setColor(color == dev.peanuts.ingame.Look.TEXT ? dev.peanuts.ingame.Look.YELLOW : color);   // the kernel in the menu's yellow (PeanutsIconMenu); a warning colours the whole icon
+        fill.setColor(color == dev.peanuts.ingame.Look.TEXT ? dev.peanuts.ingame.Look.YELLOW : color);   // the kernel in the menu's yellow; a warning colours the whole icon
         fill.setStyle(Paint.Style.FILL);
         switch (kind) {
             case TEMP: {

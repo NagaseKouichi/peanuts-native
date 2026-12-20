@@ -1,0 +1,60 @@
+# Game profile - Teenage Mutant Ninja Turtles: Shredder's Revenge (Switch, base cart v0, SDK 13.3.2)
+# Title ID 0100BB8017F24000. Survey of the dump in <work dir>/tmnt_dump, report in its 0100BB8017F24000_survey/survey.md.
+# Played on a phone (see README.md, "Status"): the game boots, draws, plays its sound and holds 60 fps.
+
+# ---- Identity ----
+title_id	0100BB8017F24000
+program_id	0100BB8017F24000
+name	Teenage Mutant Ninja Turtles: Shredder's Revenge
+ipa	0100bb8017f24000.ipa
+app_category	public.app-category.action-games
+
+# ---- Versions ----
+# The cart is base v0 and carries no update; the dump holds no control partition, so the NACP's own display version string was not read: 1.0.0 is the
+# cartridge's version and is what the games table lists. Replace it if the eShop lists another.
+build	v0	1.0.0	main=cd04abd22479cf46f5e8d087f325ad28	subsdk0=a8cb97803f7f442a3b6cce1c7cd4ee4a	subsdk1=357efc198e728cb5d55265aff304f03c	sdk=357efc198e728cb5d55265aff304f03c
+package	v0
+shader_versions	v0
+
+# ---- Files ----
+# subsdk2 (GLSLC, build ff3407155045cd3aabd068e223862fe4) is not loaded: main and the EOSSDK NRO import 0 of its 14 glslc* exports.
+modules	main subsdk0 subsdk1 sdk
+romfs_marker	Content/Audio/SFXPack.pbn
+zip_store	.mp4:.nro:.nro_old:.nro_old2:.nro_old3:.ogv:.opus:.pbn:.pdb
+
+# ---- Memory ----
+# main.npdm checked directly: 39-bit address space (META +0xc bits 1-3 = type 3), system resource 0 MB (META +0x14 = 0), 64-bit.
+address_space	39
+sys_resource	0x0
+# guess (survey): main sets a heap of at most the pool - 64 MB - 8 MB of bss (counted as used memory): a 3328 MB heap region.
+mem_reserve	0x100000000
+# guess
+mem_alias	0x10000000
+# mem_stack 0x10000000 and app_pool 0xCD500000 are the host defaults (KEY_DEFAULTS); left out on purpose.
+# mem_used: measured on a phone (Adreno 830v1 / Turnip, run 0100BB8017F24000-20261215-055907). The host's default 64 MB made
+# nninitStartup ask for a 0xc8c00000 heap, and `SetHeapSize 0xc8c00000 + modules 0xa7d4000 > app pool 0xcd500000` failed the SDK's
+# own check, so the game aborted itself (nn::diag abort, subsdk1+0x16ba48) on its first frame. The rewritten modules take
+# 0xa7d4000 (167.7 MiB), so used memory is reported as 176 MiB: the heap request then lands at pool - used and
+# request + modules stays under the 3.21 GB app pool, as on hardware.
+mem_used	0xb000000
+
+# ---- Shader split ----
+shader_groups	/Content/=content
+# NVN game (main imports nn::nvn; no EGL / glShaderSource / vkCreateInstance). 17 shaders (10 vertex, 7 pixel): 5 built-in effects read from main's raw
+# control sections, and 12 the host saved with DM_NVN_SHDUMP on the phone, which the game binds at run time. Its 13 Content/Shaders/*.zxnb effects and the
+# .zpbn assets are the game's own packed container, which no reader here opens yet: those 12 are not in the RomFS in plain form (a byte search for each
+# code area's header over all 3499 files finds none), so the save is their only source until the container is reversed.
+shader_note	17 shaders: 5 built-in effects from main, 12 saved from the phone (DM_NVN_SHDUMP); the .zxnb/.zpbn container is not reversed yet
+
+# ---- Frame rate ----
+# Measured on the phone: a steady 60 fps at the 60 cap (frame time p50 16.67 ms) with the game's own pacing under present_interval display.
+# 30, 90 and 120 are offered, none measured yet: 1 (fps_limit_present) keeps them opt-in, as Diablo III's does, and README.md "Open" says so.
+# Inferred, not measured: this is a BRUTE MonoGame build whose framework default is IsFixedTimeStep=true with TargetElapsedTime=1/60 s, so the logic steps on
+# a fixed-time accumulator and a higher render rate should not change game speed; whether the ParisEngine subclass overrides the fixed step is unconfirmed.
+# If a cap changes game speed, the first fix is present_interval game with fps_limit 60 only.
+present_interval	display
+fps_limit_present	1
+fps_limit	60
+fps_limit_max	120
+fps_limit_min	30
+# No baseline row: the run was on a local build of the 0.2.0 tag, not on dev's default-gate epochs, so the old defaults are kept until a run on dev says.

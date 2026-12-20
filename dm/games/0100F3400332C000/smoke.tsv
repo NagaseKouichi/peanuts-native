@@ -1,0 +1,8 @@
+# Android: continue from the first Chapter 1 Argentum checkpoint, then walk Rex toward the crates on the dock.
+# The two screenshots show the starting spot and where Rex stops after the stick input.
+android_save	argentum
+android_keys	f300:A~.15,f520:A~.15,f700:A~.15,f900:A~.15,f1450:LUp~1.5
+android_secs	80
+android_reach	1800@65
+android_window	50	15
+android_shots	45,55

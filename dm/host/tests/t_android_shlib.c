@@ -245,7 +245,7 @@ static void test_walk(void) {
         CHECK(treg_id(i) == s.tex_base + 7 && treg_at(i) == treg_lookup(treg_id(i)), "capture lost the pool ID");
     }
     s.tex_base = 100;
-    // PEANUTS: the fallback arrays of dynamic texture handles (tex_dyn_slots; Octopath Traveler 0's particle vertex shaders): element k is slot k (combined, else separate), the sampler
+    // PEANUTS: the fallback arrays of dynamic texture handles (Octopath Traveler 0's particle vertex shaders): element k is slot k (combined, else separate), the sampler
     // the separate sampler k or the combined handle's; c2 contains indices, the descriptors name resources in the selected pool.
     {
         vka_bstate d; memset(&d, 0, sizeof d);

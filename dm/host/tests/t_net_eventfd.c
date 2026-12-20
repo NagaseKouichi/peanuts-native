@@ -17,6 +17,11 @@ static int g_wfd;
 static void *late_write(void *p) { (void)p; dm_guest_sleep_ns(50000000); h_sk_EventFdWrite(g_wfd, 3); return NULL; }
 
 int main(void) {
+    CHECK(h_ssl_FinCpp() == 0xca7b, "SSL cleanup before initialization reports not initialized");
+    CHECK(h_ssl_InitCpp() == 0 && h_ssl_Initialize() == 0x1927b, "SSL C and C++ share the initialization count");
+    CHECK(h_ssl_Finalize() == 0 && h_ssl_FinCpp() == 0 && h_ssl_FinCpp() == 0xca7b, "SSL cleanup drains the count, then terminates");
+    CHECK(h_ssl_Initialize() == 0 && h_ssl_Finalize() == 0, "offline SSL can be initialized again after finalization");
+
     uint64_t v = 0;
     // gRPC's availability check: EventFd(0, 0), then close
     int a = h_sk_EventFd(0, 0);

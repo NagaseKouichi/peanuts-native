@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.1.2	2026-12-07	0.1.11
+version	1.1.2	2026-12-07	0.2.0	6c6edc5277ad0a0296be9fb57708db5751673ea6f93851f65b0d70bc396ba202
 changed	The memory alignment the game's engine needs is part of the app for every game now, so this kit no longer sets it. Nothing changes in play.	igawa6
 version	1.1.1	2026-11-25	0.1.8	579f7488664e915f167f22b696161fdbdf48bbd88f2e91f20ba1426fc2be0dfb
 changed	Starts at 60 fps until you pick a frame rate cap. The game's own rate stays a choice.	igawa6

@@ -1,0 +1,6 @@
+# The run's own save, no input: boot to the title. Reach from the boot of two logged runs on the AYN Thor (Turnip 27.0.0-R2): frame 1,805 at 33 s
+# (2026-12-03) and 1,177 at 40 s (2026-12-06, an 18 s start), so frame 1,500 by 60 s leaves room.
+save	run
+secs	70
+reach	1500@60
+shots	40,60

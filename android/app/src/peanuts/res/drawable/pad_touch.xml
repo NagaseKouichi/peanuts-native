@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The on-screen controls: a phone on its side with touch buttons, drawn in the style of the other pad_ pictures -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp" android:height="64dp" android:viewportWidth="64" android:viewportHeight="64">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M10 19H54Q60 19 60 25V39Q60 45 54 45H10Q4 45 4 39V25Q4 19 10 19ZM11 22.5H53Q55.5 22.5 55.5 25V39Q55.5 41.5 53 41.5H11Q8.5 41.5 8.5 39V25Q8.5 22.5 11 22.5Z"/>
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M13 35a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM14.6 35a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0ZM44.2 31.5a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0ZM47.7 35a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0Z"/>
+</vector>

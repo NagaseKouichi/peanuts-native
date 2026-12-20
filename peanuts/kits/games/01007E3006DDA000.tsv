@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.2	2026-12-10	0.2.0	4cdba9de6302987aadc4d76a4ddf80b3300e91d3108b8e3a914e3c6cfd0248fb
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.1	2026-12-01	0.1.10	ff70c6fd213da4067b477f4172f1f51a9dfab40af8d3fb18638a4cd92134dccd
 fixed	Fire and ice marks draw right.	intermission88	1094
 version	1.0.0	2026-11-29	0.1.10

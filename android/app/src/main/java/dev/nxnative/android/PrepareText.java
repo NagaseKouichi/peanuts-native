@@ -38,7 +38,7 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
     static final String ID_PROFILE_KEY = "build-profile-key", ID_TOOL_BUG = "build-tool-bug", ID_READ = "build-read-error", ID_EXCEPTION = "build-tool-error",
             ID_XLATE = "build-xlate-mismatch", ID_DAMAGED = "build-file-damaged", ID_MEMORY = "build-memory", ID_SPACE = "build-storage-full",
             ID_SHADERS_FAILED = "build-shaders-failed", ID_SHADERS_ABSENT = "build-shaders-absent", ID_KILLED = "build-killed", ID_STOPPED = "build-tool-stopped",
-            ID_APP = "build-app-error", ID_KILLED_AGAIN = "build-killed-repeatedly";
+            ID_APP = "build-app-error", ID_KILLED_AGAIN = "build-killed-repeatedly", ID_GUEST_VULKAN = "build-guest-vulkan-version";   // PEANUTS: ID_GUEST_VULKAN (#2184)
 
     /** A profile (dm/games/<title ID>/game.tsv) without a key a tool needs: games/game.py's KeyError, an app bug for that game that Retry cannot mend */
     static final Pattern PROFILE_KEY = Pattern.compile("KeyError: '[^']*game\\.tsv has no key (\\w+)'");
@@ -90,6 +90,13 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
     static final String CAUSE_ADDON = "addon_not_imported";
     /** PEANUTS: a failure's cause: a game file whose index points outside it (shader_split.py damaged(), GitHub issue #561); dev.peanuts.build.Prepare ends the build as FILE_DAMAGED on it */
     public static final String CAUSE_DAMAGED = "game_file_damaged";
+    /** PEANUTS: a failure's cause: a guest Vulkan game packed from a version it cannot play from (GUEST_VULKAN_ONLY, #2184); dev.peanuts.build.Prepare ends the build as VERSION_UNPLAYABLE on it */
+    public static final String CAUSE_GUEST_VULKAN = "guest_vulkan_version";
+    /**
+     * PEANUTS: what pack_android.py's [RED] line says (its GUEST_VULKAN_ONLY) when a guest Vulkan game (guest_vulkan row: Hades) is packed from another main build than
+     * the row's, before the version it plays from and a ';'. test_android_preparetext.py checks the tool still prints this text
+     */
+    static final String GUEST_VULKAN_ONLY = "draws with its own Vulkan shaders, which this app passes to the phone only for";
     /** PEANUTS: what shader_split.py's [RED] line for such a file says after the file's path */
     static final String DAMAGED = ": the game file is damaged: ";
 
@@ -116,6 +123,15 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
             return coded(ID_DAMAGED, step, code, red, new Failure(what + " A game file is damaged: " + shown(red.substring(0, red.indexOf(DAMAGED)))
                     + ". Copy or dump the game again, then import it again.", detail, FIX_NONE, CAUSE_DAMAGED, 0, 0));
         // PEANUTS end
+        // PEANUTS begin: a guest Vulkan game's other version (#2184) stops the same way at every try: no Retry (FIX_NONE), the card names the version it plays from,
+        // and the build offers the game's sheet, where that update is added (CAUSE_GUEST_VULKAN)
+        int only = red.indexOf(GUEST_VULKAN_ONLY);
+        if (only >= 0) {
+            String rest = red.substring(only + GUEST_VULKAN_ONLY.length()).trim(), version = rest.contains(";") ? rest.substring(0, rest.indexOf(';')).trim() : "";
+            return coded(ID_GUEST_VULKAN, step, code, red, new Failure(what + " This game plays only from " + (version.isEmpty() ? "" : version + ", ")
+                    + "the version its own Vulkan shaders were checked with. Add that update to the game, then build again.", detail, FIX_NONE, CAUSE_GUEST_VULKAN, 0, 0));
+        }
+        // PEANUTS end
         if (red.contains("MemoryError") || red.contains("out of memory") || code == 137)
             return coded(ID_MEMORY, step, code, red, new Failure(what + " The phone ran out of memory. Close other apps, then tap Retry.", detail, FIX_RETRY));
         if (red.contains("No space left") || red.contains("ENOSPC"))
@@ -124,7 +140,7 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
             return coded(ID_SHADERS_FAILED, step, code, red, new Failure(what + " Some shaders could not be made. Try anyway builds the game without them, so some effects may not show.", detail, FIX_ANYWAY));   // PEANUTS: build text in the player's words (0.1.8)
         if (red.contains("are not in the package"))
             return coded(ID_SHADERS_ABSENT, step, code, red, new Failure(what + " The game files do not have the shaders this app expects for this game version. If you dumped the game again, tap Retry.", detail, FIX_RETRY));
-        if (red.contains("Killed") || code == -9)
+        if (red.contains("Killed") || red.contains("ended with exit code -9") || code == -9)
             return coded(ID_KILLED, step, code, red, new Failure(what + " Android closed it. Close other apps, then tap Retry.", detail, FIX_RETRY));
         // An uncaught Python exception: a profile without a key and the tool's own logic stop the same way at every Retry (the Hades build of 0.1.10 was tried
         // nine times), so they offer none (FIX_UPDATE: another app version may mend it); a file that could not be read may read at the next try

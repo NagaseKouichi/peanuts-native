@@ -8,7 +8,7 @@ body:
       value: |
         **Requests for new games are not accepted.** Issues are for problems with the games and versions the app already supports (the [Supported games](https://github.com/igawa6/peanuts-native#supported-games) list). An issue asking for a game, another version or DLC is closed.
 
-        Building on the device? Use **Build problem**. The desktop builder is described in [BUILDER.md](https://github.com/igawa6/peanuts-native/blob/main/peanuts/docs/BUILDER.md). A problem with Peanuts Native Builder, the official app for Windows and Linux, goes to [its own issues](https://github.com/davdxpx/peanuts-native-builder/issues).
+        Building on the device? Use **Build problem**. The desktop builder is described in [BUILDER.md](https://github.com/igawa6/peanuts-native/blob/main/peanuts-docs/development/BUILDER.md). A problem with Peanuts Native Builder, the official app for Windows and Linux, goes to [its own issues](https://github.com/davdxpx/peanuts-native-builder/issues).
         Give paths only as far as they matter, and never attach game files, keys or anything the builder extracted from a game. Write in English if you can; another language is fine too.
   - type: textarea
     id: what
@@ -41,7 +41,7 @@ body:
     attributes:
       label: "Source"
       description: "The release or the commit you built from (git rev-parse --short HEAD)."
-      placeholder: "v0.1.11 or 04cad56"
+      placeholder: "v0.2.2.1 or 04cad56"
   - type: input
     id: command
     attributes:

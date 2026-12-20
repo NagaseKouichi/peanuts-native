@@ -1,5 +1,5 @@
 // DM_NVN_CAPTURE on Android: one frame captured at the replay boundary (nvnQueueSubmitCommands → mtl_exec) into one file, for the replayer on the phone (vka_replay.c,
-// nxhost_replay; android/TESTING.md "Frame capture and replay") to replay against the Vulkan replay without the game. It is dm/gfx/nvn/nvn_capture.inc (the Mac's) with the Vulkan
+// nxhost_replay; peanuts-docs/development/android/TESTING.md "Frame capture and replay") to replay against the Vulkan replay without the game. It is dm/gfx/nvn/nvn_capture.inc (the Mac's) with the Vulkan
 // replay's tables: the pools (vka_mem.c), the texture and sampler registries and the images by serial (vka_tex.c), and the shader library's binding records for the interface hash.
 // The file format is nvn_capture.h's, written uncompressed (no LZFSE here). What a frame holds, and how each later submit adds what changed, is described in nvn_capture.inc.
 // Images whose content only the GPU has (render targets, copy and clear destinations, and images filled once from storage that may have changed since) are read back; images that
@@ -10,6 +10,7 @@
 #if defined(__ANDROID__)
 #include "vka_capture.h"
 #include "../nvn/nvn_hmap.h"
+#include "../nvn/nvn_progsnap.h"
 #include "../../host/plat/plat.h"
 #include <errno.h>
 #include <math.h>
@@ -338,7 +339,7 @@ static int cap_enc_obj(void *ctx, int kind, uint64_t *field, uint8_t *payload, u
             }
             *field = cap_tex_obj((const tex_t *)(uintptr_t)v); return 1;
         case CAP_K_PROG: {
-            const prog_t *p = (const prog_t *)(uintptr_t)v; uint64_t k[2] = {v, p->serial};
+            const prog_t *p = (const prog_t *)(uintptr_t)v; uint64_t k[2] = {p->magic == PROG_SNAP_MAGIC ? 0 : v, p->serial};   // a BindProgram record's copy: one entry per serial (nvn_progsnap.h)
             void *have = nvn_hm_get(&g_cap_prog, k); if (have) { *field = cap_obj(CAP_K_PROG, (uint64_t)(uintptr_t)have - 1); return 1; }
             uint32_t idx = g_cap_nprog++; nvn_hm_put(&g_cap_prog, k, (void *)(uintptr_t)(idx + 1));
             cap_prog o = {idx, p->nstage, p->serial, {{0}}, 0, {0}, {0}};

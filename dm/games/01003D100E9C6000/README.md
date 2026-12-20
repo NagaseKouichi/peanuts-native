@@ -24,9 +24,9 @@ The `sdk` module is the RU edition's (nxnative's profile); `main` is built per e
 |---|---|
 | REDengine 3 shader cache readers (`shader_split.py` `rdhs_shaders`, `fzlc_shaders`, from nxnative a4c82979) | the material caches (`shadernx.cache`, 'RDHS' footer) and the static cache (`staticshadernx.cache`, 'FZLC') hold all but the 563 loose shaders: 29,673 shaders (compute 46, domain 13, geometry 22, hull 7, pixel 4,964, vertex 24,621) |
 | Tessellated draws on Vulkan (`OP_PATCH_SIZE`, `vka_draw.c`, `vka_pso.c`) | the terrain and the water are patches of one control point (7 hull, 13 domain shaders); Vulkan skipped them ("tessellation patches are not on Vulkan yet") |
-| The domain shaders' own tessellation mode ([A domain shader built in the translator's default tessellation mode](../../../docs/reference/shaders.md#a-domain-shader-built-in-the-translators-default-tessellation-mode-vulkan)) | quads, fractional_even: built as triangles, the valley was fans of wedges |
-| Type-2 samplers ([A separate sampler ID in a uniform buffer on Vulkan](../../../docs/reference/shaders.md#a-separate-sampler-id-in-a-uniform-buffer-on-vulkan-handle-type-2)) | 20,212 bindings in 6,323 shaders took no sampler of the game's: the shadows were a grid of black and yellow squares, the light hard-edged blocks |
-| The hardware Opus decoder's hooks on the big host stack (`hle_codec.c`, `HLE_FORCE_BIG`) | the title screen sets up its decoders from a thread with a 4 KB stack; the hook's logging overflowed it ([Host calls on small guest stacks](../../../docs/reference/memory.md#host-calls-on-small-guest-stacks)) |
+| The domain shaders' own tessellation mode ([A domain shader built in the translator's default tessellation mode](../../../peanuts-docs/reference/shaders.md#a-domain-shader-built-in-the-translators-default-tessellation-mode-vulkan)) | quads, fractional_even: built as triangles, the valley was fans of wedges |
+| Type-2 samplers ([A separate sampler ID in a uniform buffer on Vulkan](../../../peanuts-docs/reference/shaders.md#a-separate-sampler-id-in-a-uniform-buffer-on-vulkan-handle-type-2)) | 20,212 bindings in 6,323 shaders took no sampler of the game's: the shadows were a grid of black and yellow squares, the light hard-edged blocks |
+| The hardware Opus decoder's hooks on the big host stack (`hle_codec.c`, `HLE_FORCE_BIG`) | the title screen sets up its decoders from a thread with a 4 KB stack; the hook's logging overflowed it ([Host calls on small guest stacks](../../../peanuts-docs/reference/memory.md#host-calls-on-small-guest-stacks)) |
 | A 50 GiB alias region (`mem_alias 0xC80000000`) | a constructor reserves 48 GiB and later allocations reach alias +49.00 GB (Thor log); 3.0–3.3 GB is touched |
 | `present_interval display`, `fps_limit 60`, `fps_limit_max 120` | time-based logic (below) |
 | `depth_mode zero` | the game sets near-zero depth (the seed's shader parts are prepared for it) |
@@ -47,6 +47,6 @@ Targeted split against the full one, same inputs (PC, Linux): full 120 s over 97
 
 ## Found on this game
 
-- Resolved: shadows and light drawn as grids and blocks on Vulkan → [A separate sampler ID in a uniform buffer on Vulkan (handle type 2)](../../../docs/reference/shaders.md#a-separate-sampler-id-in-a-uniform-buffer-on-vulkan-handle-type-2).
-- Resolved: the valley's terrain as fans of wedges → [A domain shader built in the translator's default tessellation mode (Vulkan)](../../../docs/reference/shaders.md#a-domain-shader-built-in-the-translators-default-tessellation-mode-vulkan).
-- Resolved: a crash at the title screen in `strncpy` on a 4 KB guest stack under `h_codec_HwOpusInit` → [Host calls on small guest stacks](../../../docs/reference/memory.md#host-calls-on-small-guest-stacks).
+- Resolved: shadows and light drawn as grids and blocks on Vulkan → [A separate sampler ID in a uniform buffer on Vulkan (handle type 2)](../../../peanuts-docs/reference/shaders.md#a-separate-sampler-id-in-a-uniform-buffer-on-vulkan-handle-type-2).
+- Resolved: the valley's terrain as fans of wedges → [A domain shader built in the translator's default tessellation mode (Vulkan)](../../../peanuts-docs/reference/shaders.md#a-domain-shader-built-in-the-translators-default-tessellation-mode-vulkan).
+- Resolved: a crash at the title screen in `strncpy` on a 4 KB guest stack under `h_codec_HwOpusInit` → [Host calls on small guest stacks](../../../peanuts-docs/reference/memory.md#host-calls-on-small-guest-stacks).

@@ -56,7 +56,7 @@ jobs:
           sh peanuts/scripts/check-profiles.sh
           sh peanuts/scripts/check-runtime-profile.sh
           sh peanuts/scripts/check-runtime-version.sh
-      # How deep each game reaches into shared code, and game IDs added to shared code (peanuts/docs/ARCHITECTURE.md): printed, not blocking
+      # How deep each game reaches into shared code, and game IDs added to shared code (peanuts-docs/project/ARCHITECTURE.md): printed, not blocking
       - name: Modular levels and game IDs in shared code (non-blocking)
         run: |
           python peanuts/scripts/game_levels.py || echo "::warning::game_levels.py failed (see above)"

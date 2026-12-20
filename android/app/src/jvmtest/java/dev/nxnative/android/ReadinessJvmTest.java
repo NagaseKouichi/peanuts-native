@@ -104,6 +104,9 @@ public final class ReadinessJvmTest {
         java.util.Set<String> paths = new java.util.HashSet<>(List.of("DM_SAVE", "DM_ROMFS", "HOME"));
         String[] ge = Readiness.gameEnv(List.of("DM_VK_DRIVER=/d/turnip", "DM_SAVE=/x", "FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1", "TU_DEBUG=startup", "HOME=/h", "DM_VK_DRIVER=system"), paths);
         check(String.join(",", ge).equals("DM_VK_DRIVER=/d/turnip,FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1,TU_DEBUG=startup,DM_VK_DRIVER=system"), "gameEnv: " + String.join(",", ge));
+        // PEANUTS: online play's keys never reach the check's environment, which is set in the game's process before start (OnlineEnv, GameActivity.guard)
+        ge = Readiness.gameEnv(List.of("PN_ONLINE=1", "PN_NEXTENDO_SERVER=192.0.2.1", " PN_NEXTENDO_PIN=h=00", "PN_NET_TRACE=1", "DM_VK_DRIVER=system"), paths);
+        check(String.join(",", ge).equals("PN_NET_TRACE=1,DM_VK_DRIVER=system"), "gameEnv without online play's keys: " + String.join(",", ge));
         java.util.Set<String> known = new java.util.HashSet<>(List.of("DM_VK_PSO_ASYNC", "DM_VK_DRIVER", "DM_LANG", "DM_OVERLAY"));
         check(Readiness.unknownSwitches(List.of("DM_VK_PS0_ASYNC=1", "DM_LANG=fr", "FD_DEV_FEATURES=x", "DM_VK_PS0_ASYNC=2", "DM_NOPE=1"), known).equals(List.of("DM_VK_PS0_ASYNC", "DM_NOPE")),
                 "unknownSwitches: only DM_ names, once each");

@@ -1,0 +1,18 @@
+PEANUTS: ooz's Kraken_DecodeMultiArray keeps its entropy arrays in two tables of 64 entries, not 32, applied after ooz-guards.patch (build.sh). The stream gives
+the number of arrays in 6 bits (1 to 63), and nothing checked it against the tables: a stream with more than 32 arrays wrote past both on the stack
+(Assassin's Creed II's Oodle Leviathan .forge chunks hold 48; issue #2013). 64 holds every count the field can give, so every such stream decodes and no
+check is needed. Licence: GPL-3.0-or-later, as kraken.cpp (COPYING).
+
+--- a/kraken.cpp
++++ b/kraken.cpp
+@@ -1337,8 +1337,8 @@
+     return src - src_org; // not supported yet
+   }
+ 
+-  uint8 *entropy_array_data[32];
+-  uint32 entropy_array_size[32];
++  uint8 *entropy_array_data[64];
++  uint32 entropy_array_size[64];
+ 
+   // First loop just decodes everything to scratch
+   uint8 *scratch_cur = scratch;

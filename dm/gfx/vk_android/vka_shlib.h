@@ -1,4 +1,4 @@
-// The Vulkan shader library reader (android/SHADERS.md "Library format"): one file per game, dmsh_vk.lib, made by dm/gfx/tools/vk_android_build.py. Plain C with no Vulkan,
+// The Vulkan shader library reader (peanuts-docs/development/android/SHADERS.md "Library format"): one file per game, dmsh_vk.lib, made by dm/gfx/tools/vk_android_build.py. Plain C with no Vulkan,
 // so the Mac unit test (dm/host/tests t_android_shlib) runs the same code against a real library. The replay (vka_shader.c) maps the file once and takes modules from it by key
 #pragma once
 #include <stddef.h>
@@ -17,7 +17,7 @@ typedef struct {
 // Checks a library image against what the host was built with: magic, version, chain, vk_chain and game (NULL = not checked), then every table and range inside the file and the
 // entries' key order. abi (the host's DMSH_VK_ABI; NULL = versions only): a library whose chain or vk_chain differs is still taken when its header's abi is this one (by_abi),
 // or, when abi is this host's DMSH_VK_ABI, a compatible older one (vka_abi_compat.h; differs says what to follow), the rule for an older library while its delta update runs
-// (android/SHADERS.md#delta-updates). 1 = usable; else 0 and err says why (one line)
+// (peanuts-docs/development/android/SHADERS.md#delta-updates). 1 = usable; else 0 and err says why (one line)
 int vka_shlib_check(vka_shlib *L, const void *base, size_t size, const char *chain, const char *vk_chain, const char *game, const char *abi, char *err, size_t errn);
 // Maps path read-only and checks it as above
 int vka_shlib_open(vka_shlib *L, const char *path, const char *chain, const char *vk_chain, const char *game, const char *abi, char *err, size_t errn);

@@ -7,7 +7,7 @@
 #   --python              coverage.py's JSON (`coverage json`, after `coverage run` and `coverage combine` over the tool tests; pyproject.toml configures it)
 #   --base REV            diff coverage: the lines `git diff REV...HEAD` adds or changes in C, Objective-C and Python sources, split into those the tests run and those
 #                         they do not. Only lines the coverage data knows (llvm-cov's mapped lines, coverage.py's statements) count; comments and blank lines do not
-# docs/development.md (Continuous integration) has the commands.
+# peanuts-docs/development/development.md (Continuous integration) has the commands.
 import argparse, json, os, re, subprocess, sys, pathlib
 
 REPO = pathlib.Path(__file__).resolve().parents[2]

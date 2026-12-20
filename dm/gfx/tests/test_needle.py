@@ -34,6 +34,21 @@ def container(*stages):
 
 
 class NeedleTests(unittest.TestCase):
+    def test_pacx405_root_reaches_embedded_shader(self):
+        root = b'\0\0\0\x00405L' + bytes(0x28) + b'VertexShader\0' + container('vs')
+        import lz4.block
+        packed = lz4.block.compress(root, store_size=False)
+        self.assertNotEqual(len(packed), len(root))
+        header = bytearray(0x3c)
+        header[:8] = b'PACx405L'
+        struct.pack_into('<III', header, 0x10, len(header), len(packed), len(root))
+        struct.pack_into('<II', header, 0x20, 0, 12)
+        struct.pack_into('<III', header, 0x30, 1, len(packed), len(root))
+        found = []
+        split.scan_blob(bytes(header) + packed, 'example.pac', found)
+        self.assertEqual([(stage, ctl, code) for _, stage, ctl, code in found],
+                         [('vs', *shader('vs')[1:])])
+
     def test_embedded_variants_and_headerless_compute(self):
         data = b'prefix\0' + container('vs', 'ps', 'cs') + b'suffix'
         found = []

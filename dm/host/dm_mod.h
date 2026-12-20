@@ -7,7 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DM_MOD_ABI 1   // raised when a field changes meaning; new fields go at the end (size grows)
+#define DM_MOD_ABI 1   // raised when a field changes meaning; new fields go at the end (size grows: a library built before them checks a smaller size and still loads)
 
 // The hooks: each may be NULL. rom_redirect: another RomFS path to look for in the overlay folders first (served only when one has it), or NULL for the path
 // as asked. save_commit_extra: writes the library's own file into a save's working folder before it is committed (name: the mount). save_hidden: 1 when a
@@ -17,6 +17,15 @@ typedef struct dm_mod_hooks {
     void (*save_commit_extra)(const char *name, const char *work_dir);
     int (*save_hidden)(const char *file);
 } dm_mod_hooks_t;
+
+// A hook on each draw the renderer replays (dm/gfx/vk_android/vka_draw.c), before the GPU reads its vertices: the vertex shader's key, stream 0's guest address and
+// stride, the index buffer (0: not indexed), its type (0 u8, 1 u16, 2 u32; -1 none), the base vertex, the first vertex of a draw that is not indexed, the count, and
+// the viewport's size. It runs on the thread that records the draw; it may rewrite the vertices in guest memory, or ask for the draw's viewport to be changed instead
+typedef void (*dm_mod_vertex_hook_t)(uint64_t vs, uint64_t vb, uint32_t stride, uint64_t ib, int itype, int32_t bv, int32_t first, int32_t count, float vpw, float vph);
+// What a vertex hook may ask of the draw it was called for, in place of rewriting vertices the game may write again before the GPU reads them: the viewport scaled
+// about a point, given as fractions of the viewport from its left and top edges (fx, fy), by kx across and ky down. on = 1 asks it; the renderer applies it to this
+// draw only and clears on. One per recording thread (vp_adjust below)
+typedef struct dm_mod_vp_adjust { int on; float fx, fy, kx, ky; } dm_mod_vp_adjust_t;
 
 typedef struct dm_mod_host {
     uint32_t abi, size;                                                    // DM_MOD_ABI, sizeof(dm_mod_host_t)
@@ -28,6 +37,13 @@ typedef struct dm_mod_host {
     // An observation gate's handler, by its name and its pinned number (peanuts/obs-gates.tsv): 0, or -1 when the number is out of range or already served
     int (*gate)(const char *name, int number, void (*fn)(uint64_t *regs, int param));
     int (*hooks)(const dm_mod_hooks_t *hooks);                             // 0, or -1 when the host has no room for another library's hooks
+    // Appended in ABI 1 (a library built before them checks the smaller size it knows and never reads them; one that uses them checks size covers them):
+    const char *(*main_build)(void);                                       // the main module's build ID as hex, "" before it is loaded (a library's code for one build checks it)
+    uint64_t (*frame)(void);                                               // the frame the renderer is recording (it grows by one a frame)
+    // Sets the vertex hook (above): 0, or -1 when another library's hook is set. Until one is set the renderer calls nothing per draw
+    int (*vertex_hook)(dm_mod_vertex_hook_t fn);
+    // The calling thread's viewport request for the draw being recorded: call it from the vertex hook, once for a draw it changes
+    dm_mod_vp_adjust_t *(*vp_adjust)(void);
 } dm_mod_host_t;
 
 // What a mod library exports (default visibility): the gate numbers it serves, ending with 0, read before anything of the library runs; and its init, called

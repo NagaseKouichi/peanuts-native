@@ -112,3 +112,106 @@ if __name__ == '__main__':
         except nso.Error as e: print(f'{path}\t-\t{e}'); continue
         call, vt, slot, why = find(bytes(m.image), m.text_end, m.segments[1][0], m.segments[2][0])
         print(f'{path}\t{m.build_id[:16].hex()}\t{why}')
+
+
+# The thread-local storage allocator pair nninitStartup hands nn::os::SetMemoryAllocatorForThreadLocal. Unreal Engine 5.8.1 (Professor Layton and the New World of Steam, main
+# cfeb7d84) gives it two functions that call FMallocBinned3's own allocate and free on the object of the constructor call cut above (main+0x21c520 / +0x21c550: adrp + add x0 of the
+# object, then b into the allocator), not through its vtable; the SDK calls the first at once, on pools the cut constructor never built. Unreal Engine 4.26 / 4.27 (RAIN CODE,
+# No More Heroes 3, Europa, One Piece Odyssey) give a pair over another allocator and Unreal Engine 5 (OCTOPATH TRAVELER 0) one through the vtable: neither makes the object's address,
+# so neither is named. The host gives the SDK its own zone's pair for the named one only (hle_uemalloc.c)
+TLS_SETTER = '_ZN2nn2os32SetMemoryAllocatorForThreadLocalEPFPvmmEPFvS1_mE'
+
+def add_imm(w):   # add Xd, Xn, #imm (64-bit, optionally shifted by 12): (d, n, imm), or None
+    if (w & 0xFF800000) != 0x91000000: return None
+    return w & 31, (w >> 5) & 31, ((w >> 10) & 0xFFF) << (12 * ((w >> 22) & 1))
+
+def _adr(w, pc):   # adr Xd, label: (d, address), or None
+    if (w & 0x9F000000) != 0x10000000: return None
+    imm = ((w >> 5) & 0x7FFFF) << 2 | (w >> 29) & 3
+    if imm & (1 << 20): imm -= 1 << 21
+    return w & 31, pc + imm
+
+def _made(word, reg, lo, hi):
+    """The address register reg holds at hi from adr, or adrp + add, between lo and hi (the last one written wins); None when it is not made so"""
+    val = {}
+    for t in range(max(0, lo), hi, 4):
+        w = word(t)
+        if (a := _adr(w, t)): val[a[0]] = a[1]; continue
+        if is_adrp(w): val[w & 31] = adrp_page(w, t); continue
+        if (ad := add_imm(w)) and ad[1] in val: val[ad[0]] = val[ad[1]] + ad[2]; continue
+        if (w & 31) in val and (w & 0x1F000000) not in (0x14000000,): val.pop(w & 31, None)   # anything else that may write a register forgets it
+    return val.get(reg)
+
+def tls_pair(img, text_end, calls):
+    """(alloc, free): the callbacks of the one nn::os::SetMemoryAllocatorForThreadLocal call within 0x100 bytes after a cut constructor call whose both functions make that
+    call's object in x0 before their first branch; None otherwise"""
+    import ue_region
+    stubs = ue_region.plt_stubs(img, text_end, TLS_SETTER)
+    if not stubs: return None
+    word = lambda a: struct.unpack_from('<I', img, a)[0]
+    def first_branch(cb):
+        for t in range(cb, min(text_end, cb + 48), 4):
+            if (word(t) & 0x7C000000) == 0x14000000 or word(t) == RET: return t
+        return None
+    found = set()
+    for c in calls:
+        obj = _made(word, 0, c - 16, c)
+        if obj is None: continue
+        for t in range(c + 4, min(text_end, c + 0x100), 4):
+            w = word(t)
+            if (w & 0x7C000000) != 0x14000000: continue
+            off = w & 0x3FFFFFF; off = off - 0x4000000 if off & 0x2000000 else off
+            if t + 4 * off not in stubs: continue
+            pair = _made(word, 0, t - 64, t), _made(word, 1, t - 64, t)
+            if None not in pair and all((b := first_branch(cb)) and _made(word, 0, cb, b) == obj for cb in pair): found.add(pair)
+            break
+    return found.pop() if len(found) == 1 else None
+
+
+# What the cut constructor would have published. Unreal Engine 5.8.1's FMallocBinned3 constructor (Professor Layton and the New World of Steam, main cfeb7d84, +0x8eaf0) ends by
+# storing this into GMalloc (+0x8ef70: str x19, [GMalloc]) and GMalloc's address into the variable a GOT slot names (+0x8ef80, GFixedMallocLocationPtr); nothing else sets GMalloc,
+# so with the call cut FMemory::Malloc found it null (main+0x1b2fb0). Earlier engines set GMalloc in GCreateMalloc instead, and their constructors store this nowhere: nothing is named.
+# The host makes both stores at the allocator gate (hle_uemalloc.c), with the object the gate sees
+def _str64(w):   # str Xt, [Xn, #imm] (64-bit, unsigned offset): (t, n, byte offset), or None
+    if (w & 0xFFC00000) != 0xF9000000: return None
+    return w & 31, (w >> 5) & 31, ((w >> 10) & 0xFFF) * 8
+
+def _ldr64(w):   # ldr Xt, [Xn, #imm] (64-bit, unsigned offset): (t, n, byte offset), or None
+    if (w & 0xFFC00000) != 0xF9400000: return None
+    return w & 31, (w >> 5) & 31, ((w >> 10) & 0xFFF) * 8
+
+def self_stores(img, text_end, calls):
+    """(GMalloc, GOT slot): the one global the constructor of the cut calls stores this in, when it also stores that global's address in the variable a GOT slot names;
+    (0, 0) otherwise"""
+    if not calls: return 0, 0
+    word = lambda a: struct.unpack_from('<I', img, a)[0]
+    w = word(calls[0]); off = w & 0x3FFFFFF; off = off - 0x4000000 if off & 0x2000000 else off
+    ctor = calls[0] + 4 * off
+    this, page, addr, got, glob, slot = {0}, {}, {}, {}, set(), set()
+    for t in range(ctor, min(text_end, ctor + 0x2000), 4):
+        u = word(t)
+        if u == RET: break
+        if (u & 0xFC000000) == 0x94000000 or (u & 0xFFFFFC1F) == 0xD63F0000:   # bl, blr: the argument and scratch registers are gone
+            this -= set(range(19)); [d.pop(r, None) for d in (page, addr, got) for r in range(19)]; continue
+        if (u & 0xFFE0FFE0) == 0xAA0003E0:   # mov xD, xS
+            d, src = u & 31, (u >> 16) & 31
+            if src in this: this.add(d)
+            else: this.discard(d)
+            continue
+        if is_adrp(u): page[u & 31] = adrp_page(u, t); this.discard(u & 31); continue
+        if (a := add_imm(u)):
+            if a[1] in page: addr[a[0]] = page[a[1]] + a[2]
+            if a[0] != a[1] or a[0] not in addr: this.discard(a[0])
+            continue
+        if (l := _ldr64(u)):
+            if l[1] in page: got[l[0]] = page[l[1]] + l[2]
+            this.discard(l[0]); continue
+        if (st := _str64(u)):
+            if st[0] in this and st[1] in page: glob.add(page[st[1]] + st[2])
+            elif st[2] == 0 and st[1] in got and st[0] in addr: slot.add((got[st[1]], addr[st[0]]))
+    # GMalloc is the global whose address the constructor also publishes through a GOT slot. Earlier engines' constructors store this in a static of their own (RAIN CODE, No More
+    # Heroes 3, Europa, One Piece Odyssey, OCTOPATH TRAVELER 0) and publish nothing: their GMalloc comes from GCreateMalloc, so nothing is named for them
+    for g in glob:
+        s = [k for k, v in slot if v == g]
+        if len(s) == 1 and len(glob) == 1: return g, s[0]
+    return 0, 0

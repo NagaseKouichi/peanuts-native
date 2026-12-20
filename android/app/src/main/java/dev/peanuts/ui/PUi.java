@@ -220,12 +220,11 @@ public final class PUi {
     /**
      * A message with its details apart: the plain text (what happened, what to do) and Details below it (closed). The caller adds the buttons; with none it gets OK
      */
-    public static AlertDialog.Builder explain(Activity a, CharSequence title, CharSequence message, CharSequence detail) {
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(body(a, message));
-        if (detail != null && detail.length() > 0) add(box, details(a, detail), 8);
-        return sheet(a, title, box);
+    public static Sheet explain(Activity a, CharSequence title, CharSequence message, CharSequence detail) {
+        Sheet.Body box = new Sheet.Body(a);
+        box.text(message);
+        if (detail != null && detail.length() > 0) box.add(details(a, detail), Sheet.LABEL);
+        return new Sheet(a).setTitle(title).setView(box);
     }
 
     /** A small warning chip ("! Pack from other tools") whose tap shows the whole sentence in a small dialog */
@@ -236,7 +235,7 @@ public final class PUi {
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
         t.setContentDescription(s + ": tap for details");
-        t.setOnClickListener(v -> new AlertDialog.Builder(a).setTitle(title).setMessage(message).setPositiveButton("OK", null).show());
+        t.setOnClickListener(v -> new Sheet(a).setTitle(title).setMessage(message).setPositiveButton("OK", null).show());
         return t;
     }
 
@@ -345,6 +344,11 @@ public final class PUi {
         scroll.addView(content, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         frame.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         frame.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
+        // set fallback centered padding immediately and re-request insets on attach so recreate/theme switch never leaves zero margins
+        int w0 = a.getResources().getDisplayMetrics().widthPixels;
+        int gutter0 = dp(a, a.getResources().getConfiguration().screenWidthDp < 360 ? 16 : 20);
+        int side0 = Math.max(gutter0, (w0 - dp(a, maxWidthDp)) / 2);
+        scroll.setPadding(side0, dp(a, 8), side0, dp(a, 24));
         scroll.setOnApplyWindowInsetsListener((v, in) -> {
             Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             int w = a.getResources().getDisplayMetrics().widthPixels;
@@ -355,7 +359,11 @@ public final class PUi {
             scrim.requestLayout();
             return in;
         });
-        frame.requestApplyInsets();   // a page built after the first layout gets the insets again (else it starts under the status bar)
+        if (frame.isAttachedToWindow()) frame.requestApplyInsets();   // a page built after the first layout gets the insets again (else it starts under the status bar)
+        else frame.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { v.removeOnAttachStateChangeListener(this); v.requestApplyInsets(); }
+            @Override public void onViewDetachedFromWindow(View v) {}
+        });
         return content;
     }
 
@@ -637,22 +645,17 @@ public final class PUi {
 
     // ---- Dialogs ----
 
-    /** A dialog whose content scrolls (a short screen, the folded phone, landscape): every custom dialog view goes through here */
-    public static AlertDialog.Builder sheet(Activity a, CharSequence title, View content) {
-        ScrollView sv = new ScrollView(a);
-        sv.setFillViewport(true);
-        sv.setClipToPadding(false);
-        int p = dp(a, 20);
-        content.setPadding(p, dp(a, 4), p, dp(a, 8));
-        sv.addView(content);
-        return new AlertDialog.Builder(a).setTitle(title).setView(sv);
+    /** A dialog with this view as its column (Sheet: it scrolls, on the panel's edges, with its spacing): every custom dialog view goes through here */
+    public static Sheet sheet(Activity a, CharSequence title, View content) {
+        if (content instanceof ViewGroup) content.setPadding(0, 0, 0, 0);   // the column's room is the sheet's (a lone field keeps its own inner room)
+        return new Sheet(a).setTitle(title).setView(content);
     }
 
     /**
      * Asks before something is deleted or forgotten: what goes and what stays, in the message; the yes button in the danger color, Cancel the default.
      */
     public static void confirmDanger(Activity a, String title, CharSequence message, String yes, Runnable r) {
-        AlertDialog d = new AlertDialog.Builder(a).setTitle(title).setMessage(message)
+        AlertDialog d = new Sheet(a).setTitle(title).setMessage(message)
                 .setPositiveButton(yes, (x, w) -> r.run()).setNegativeButton("Cancel", null).create();
         d.setOnShowListener(x -> {
             Button b = d.getButton(AlertDialog.BUTTON_POSITIVE);

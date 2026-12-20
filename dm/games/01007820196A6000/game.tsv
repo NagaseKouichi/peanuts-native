@@ -1,0 +1,39 @@
+# Red Dead Redemption (Rockstar's RAGE, Switch port by Double Eleven), SDK 15.3.2, NVN. Update v458752 holds the whole game (exefs and the complete RomFS).
+# Started from the NSP script's provisional profile (profile_guess.py); memory keys are the survey's guess until measured on a device (README.md).
+
+# ---- Identity ----
+title_id	01007820196A6000
+program_id	01007820196A6000
+
+# ---- App ----
+name	Red Dead Redemption
+ipa	RedDeadRedemption.ipa
+app_category	public.app-category.action-games
+
+# ---- Versions ----
+build	v458752	1.0.7	main=37531419da7654ec3f5b586693f7f331	sdk=8618895246b420329b77746b960a66ab
+package	v458752
+shader_versions	v458752
+
+# ---- Files ----
+# every module main imports from
+modules	main sdk
+romfs_marker	audio_switch.rpf
+zip_store	.bk2:.pkdswitch:.rpf
+
+# ---- Memory ----
+# main sets a heap of at most the pool − 64 MB − 1207 MB of bss (counted as used memory): a 2048 MB heap region
+mem_reserve	0xb0000000
+mem_alias	0x10000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon (Big Brain Academy: Brain vs. Brain sets a heap only then)
+sys_resource	0x0
+
+# ---- Rendering ----
+# Qualcomm's driver before 512.800 crashes in vkResetCommandBuffer at the opening with push descriptors, 6 of 6 runs (README.md, Push descriptors on Qualcomm's driver)
+push_desc_qcom_old	off
+
+# ---- Shader split ----
+shader_groups	/shaders.rpf=effects main=main
+shader_note	Red Dead Redemption effect shaders (rgxd in shaders.rpf and main)

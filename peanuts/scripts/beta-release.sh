@@ -1,5 +1,5 @@
 #!/bin/sh
-# beta-release.sh promote|withdraw <tag> [--dry-run] [--now] : the beta channel of a Peanuts Native app release (peanuts/docs/RELEASING.md, Beta channel).
+# beta-release.sh promote|withdraw <tag> [--dry-run] [--now] : the beta channel of a Peanuts Native app release (peanuts-docs/project/RELEASING.md, Beta channel).
 #
 # promote: a pre-release that has run a day (24 hours since it was published; --now skips the wait) becomes a full release, offered to every app.
 # withdraw: a release with a fault that must reach nobody else goes back to a draft. No app offers a draft, also not the apps up to 0.1.10 that offer a

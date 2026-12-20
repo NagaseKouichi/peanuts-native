@@ -42,6 +42,11 @@ public final class DeviceStatsJvmTest {
         check(Math.abs(d.cpuCap() - 1824000f / 2803200f) < 1e-6, "capped");
         put(root, "sys/class/kgsl/kgsl-3d0/gpu_busy_percentage", "garbage\n");
         check(d.gpuBusy() == -1, "GPU busy unreadable");
+        put(root, "sys/class/kgsl/kgsl-3d0/gpuclk", "0\n");
+        check(d.gpuMhz() == -1, "GPU clock zero returns -1");
+        new File(root, "sys/class/kgsl/kgsl-3d0/gpu_busy_percentage").delete();
+        new File(root, "sys/class/kgsl/kgsl-3d0/gpuclk").delete();
+        check(d.gpuBusy() == -1 && d.gpuMhz() == -1, "deleted kgsl files return -1");
         check(d.appCpuBytes(42) == -1 && d.appGpuBytes(42) == -1, "no process files");
         put(root, "proc/42/status", "Name:\tgame\nVmRSS:\t 3563504 kB\nRssAnon:\t 1891268 kB\nRssFile:\t 1668488 kB\nRssShmem:\t    3748 kB\n");
         check(d.appCpuBytes(42) == (1891268L + 3748L) * 1024L, "CPU side: anon + shmem, not the mapped files");

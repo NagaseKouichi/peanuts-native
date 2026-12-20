@@ -21,6 +21,9 @@ int main(void) {
     CHECK(nvn_gpu_ts_segment("segment", NVN_GPU_TS_SUBMISSION, NULL) == 1, "switch segment over a submission row");
     CHECK(nvn_gpu_ts_segment("1", NVN_GPU_TS_UNSET, NULL) == 0, "other switch values are submission");
     CHECK(!strcmp(nvn_gpu_ts_from_name(NVN_GPU_TS_FROM_HOST), "the host's default"), "log source name");
+    // PEANUTS: value reports carry the GPU time only when DM_NVN_REPORT_VALUE_TS is exactly 1
+    CHECK(!nvn_report_value_ts(NULL) && !nvn_report_value_ts("") && !nvn_report_value_ts("0"), "value report timestamps off by default");
+    CHECK(nvn_report_value_ts("1") && !nvn_report_value_ts("10") && !nvn_report_value_ts("yes"), "value report timestamps on with 1 only");
     printf("gpu timestamps: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

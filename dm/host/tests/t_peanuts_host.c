@@ -17,6 +17,8 @@
 void pn_ft_note(void) {}
 void pn_graph_frame(void) {}
 void pn_as_frame(uint64_t now_ns, int fps) { (void)now_ns; (void)fps; }   // PEANUTS: the audio follower (peanuts_audiosync.c) has its own test, t_peanuts_audiosync
+void pn_as_frame_ns(uint64_t now_ns, uint64_t dt_ns) { (void)now_ns; (void)dt_ns; }   // the same, for a game that steps by elapsed time
+uint8_t *dm_fps_state;   // loader.c's frame step state page: none here, so hle.h dm_fps_elapsed_step is 0
 
 // ---- the runtime (rt/peanuts_rt.h): what was asked of it ----
 struct PnRt { int unused; };
@@ -56,6 +58,7 @@ int plat_mem_write(uint64_t addr, const void *src, size_t len) { struct iovec l 
 uint64_t plat_slot_key_entry(unsigned slot) { (void)slot; return 0x40; }
 void *dm_module_arena_tail(size_t size) { (void)size; return NULL; }
 void dm_input_set(uint64_t b, int32_t lx, int32_t ly, int32_t rx, int32_t ry) { (void)b; (void)lx; (void)ly; (void)rx; (void)ry; }
+void dm_companion_pad_set(uint64_t b, int32_t lx, int32_t ly, int32_t rx, int32_t ry) { (void)b; (void)lx; (void)ly; (void)rx; (void)ry; }
 static _Atomic uint64_t g_pad_now; static _Atomic int n_pad_raw;
 void dm_pad_raw(uint32_t *npad, uint64_t *b, int32_t a[4]) { atomic_fetch_add(&n_pad_raw, 1); if (npad) *npad = 0x20; if (b) *b = atomic_load(&g_pad_now); if (a) a[0] = a[1] = a[2] = a[3] = 0; }
 void (*_Atomic dm_pad_gate)(int slot, uint64_t *buttons, int32_t axes[4]);

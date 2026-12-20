@@ -24,7 +24,7 @@ import dev.peanuts.mods.ModPort;
 public final class ModKitsJvmTest {
     private static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
 
-    static final String ID = "0100152000022000", PORT = "ctgpdx", ENTRY = "dm/games/" + ID + "/mod_ports/" + PORT + ".tsv";
+    static final String ID = "0100152000022000", PORT = "ctgpdx", ENTRY = Kits.KIT_GAMES + ID + "/mod_ports/" + PORT + ".tsv";
     static final String RECIPE = "name\tPack\nmatch\tromfs/Course\n";
     static final List<String> LOG = new ArrayList<>();
 
@@ -112,7 +112,7 @@ public final class ModKitsJvmTest {
         // a kit is its list's, and holds one recipe and nothing else
         ModKits.Kit k = of("1.1.0", 1, z);
         check(ModKits.recipe(z, k).version.equals("1.1.0"), "a kit");
-        check(wrong(zip("kit.tsv", tsv("1.1.0", 1, RECIPE), ENTRY, RECIPE, "dm/games/" + ID + "/patches.py", "print(1)"), k).contains("patches.py"), "code in a kit");
+        check(wrong(zip("kit.tsv", tsv("1.1.0", 1, RECIPE), ENTRY, RECIPE, Kits.KIT_GAMES + ID + "/patches.py", "print(1)"), k).contains("patches.py"), "code in a kit");
         check(wrong(zip("kit.tsv", tsv("1.1.0", 1, RECIPE), ENTRY, RECIPE, "../x.tsv", "x"), k).contains("../x.tsv"), "a file outside its folder");
         check(wrong(zip("kit.tsv", tsv("1.1.0", 1, RECIPE)), k).contains("not a mod kit"), "no recipe");
         check(wrong(zip("kit.tsv", tsv("1.1.0", 1, RECIPE), ENTRY, RECIPE + "drop\tx\n"), k).contains("kit.tsv is not of"), "a changed recipe");
@@ -196,6 +196,15 @@ public final class ModKitsJvmTest {
         ModKits.Kit gone = of("1.5.0", 1, kit("1.5.0", 1, RECIPE));
         try { ModKits.apply(c, new File(files, "mod"), gone, null, null, log); throw new AssertionError("applied"); }
         catch (IOException e) { check(e.getMessage().startsWith("Version 1.5.0 could not be downloaded"), "nowhere: " + e.getMessage()); }
+
+        // the catalogue is the fetched list's: an entry taken out of the tree and published is gone, though the APK's list still has it
+        check(!own.entries.isEmpty(), "this tree's list has the catalogue");
+        File fetchedList = new File(Kits.dir(c), "modkits.tsv");
+        Files.write(fetchedList.toPath(), list.getBytes(StandardCharsets.UTF_8));
+        check(ModKits.entries(c).size() == own.entries.size(), "the fetched list's entries");
+        Files.write(fetchedList.toPath(), list.replaceAll("(?m)^entry\t[^\n]*\n", "").getBytes(StandardCharsets.UTF_8));
+        check(ModKits.entries(c).isEmpty(), "an entry the published list took out is not brought back by the APK's");
+        check(fetchedList.delete() && ModKits.entries(c).size() == own.entries.size(), "no list fetched: the APK's");
         System.out.println("ok");
     }
 }

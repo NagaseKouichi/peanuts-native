@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The profile key mesh_prepass_cut's rows (dm/games/README.md; vka_draw.c mesh_cut, a workaround: docs/reference/rendering.md "Depth-only mesh prepass drawn as spikes
+"""The profile key mesh_prepass_cut's rows (dm/games/README.md; vka_draw.c mesh_cut, a workaround: peanuts-docs/reference/rendering.md "Depth-only mesh prepass drawn as spikes
 on Qualcomm's driver"): which mesh shader draws a material's depth-only prepass and which its colour pass, and where the colour pass's mesh module writes what the
 prepass's mesh module writes.
 

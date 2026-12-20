@@ -154,6 +154,12 @@ class GuardrailFiles(unittest.TestCase):
         counted = [p for p in files if is_chain(p)]
         self.assertGreater(len(counted), 20)
         self.assertEqual([p for p in counted if not vk_impact.CHAIN.match(p)], [])
+        # the translator's whole vendored source is counted, not only the project the file lists name (#2029); the names are xlate_tree.py's
+        sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
+        import xlate_tree
+        vendored = [p for p in xlate_tree.files() if p.startswith('dm/third_party/')]
+        self.assertGreater(len(vendored), 100)
+        self.assertEqual([p for p in vendored if not is_chain(p)], [])
 
 
 if __name__ == '__main__':

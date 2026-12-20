@@ -182,7 +182,7 @@ def guess(F, hooks=None):
     if F.get('main_markers', set()) & {'Unreal', 'Unreal 4'} and R['exts'].get('.pak') and 'nvnBootstrapLoader' in imp and F['sysres']:
         G['mem_reserve'] =('0x1028000000', 'Unreal: nninitStartup reserves a 62 GB address region and its FMallocBinned3 takes 37 GB of it, so a 64 GB alias region for the bring-up on the Mac. '
                             'The rewriter cuts the allocator in any Unreal 4 / 5 main (dm/tools/ue_malloc.py) and gives the region what the alias region has room for (dm/tools/ue_region.py), so an iPhone '
-                            'takes a smaller guest block, as Octopath Traveler 0\'s profile (docs/reference/memory.md)')
+                            'takes a smaller guest block, as Octopath Traveler 0\'s profile (peanuts-docs/reference/memory.md)')
         # Leave 128 MB for the initial heap after the 256 MB module and stack regions.
         # The old 64.125 GB alias consumed the entire block (SMT V: Vengeance's 6 MB heap failed).
         G['mem_alias'] = ('0x1000000000', '')
@@ -420,7 +420,7 @@ def region_findings(table, alias, sdk_syms=None, secs=15, cap=0):
     where = f'in its first {secs} s in nnMain the game\'s regions reach alias +{gb(reach)}'
     capped = any(r['api'] and 'StandardAllocator' in r['api'] and r['off'] + r['size'] > alias for r in rows)
     if not red and reach > alias and not capped: red.append('no single region is too big, but together they need more room than the alias region has')
-    if red: out.append((True, f'{where}, past the profile\'s {gb(alias)} alias region, the iPhone layout: ' + '; '.join(red) + ' (docs/reference/memory.md, Virtual address memory and the alias region)'))
+    if red: out.append((True, f'{where}, past the profile\'s {gb(alias)} alias region, the iPhone layout: ' + '; '.join(red) + ' (peanuts-docs/reference/memory.md, Virtual address memory and the alias region)'))
     elif reach > alias: out.append((False, f'{where}, past the profile\'s {gb(alias)} alias region only by StandardAllocator regions, which the host makes fit (what it takes later in play is not measured here)'))
     else: out.append((False, f'{where}, within the profile\'s {gb(alias)} alias region (what it takes later in play is not measured here)'))
     return out
@@ -488,7 +488,7 @@ def find_extraction(root, g):   # (ExeFS, RomFS manifest or folder) for a profil
     for d in sorted(Path(root).iterdir()):
         s = d / f'{g.id}_survey/extract'
         if (s / 'ExeFS').is_dir() and (s / 'romfs_manifest.tsv').exists(): return s / 'ExeFS', s / 'romfs_manifest.tsv'
-    for data in (f'{g.id}-work/data', f'{g.id}_build/extract'):   # the by-hand work layout (docs/development.md), then the NSP script's (<NSP folder>/<id>_build/extract/<version>): either holds what --check needs
+    for data in (f'{g.id}-work/data', f'{g.id}_build/extract'):   # the by-hand work layout (peanuts-docs/development/development.md), then the NSP script's (<NSP folder>/<id>_build/extract/<version>): either holds what --check needs
         for d in sorted(Path(root).iterdir()):
             base = d / data
             for v in [g.get('package', '')] + sorted(x.name for x in base.glob('v*')):

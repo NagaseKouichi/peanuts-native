@@ -42,6 +42,7 @@ public final class AmiiboWatch {
         void openTab();
         void closeMenus();
         int[] keys();   // the Switch's A and B in this game (PadPanel.confirmBack)
+        default int[] keys(int device) { return keys(); }   // the same for one controller (device id): its own map over the game's
         void lit(boolean on);
     }
 
@@ -243,7 +244,7 @@ public final class AmiiboWatch {
         if (show != null) { taken.add(k); if (e.getRepeatCount() == 0) show.skip(); return true; }
         AmiiboCard c = card;
         if (c == null || c.leaving() || host == null) return false;
-        int[] ab = host.keys();
+        int[] ab = host.keys(e.getDeviceId());
         int what = k == ab[0] || k == KeyEvent.KEYCODE_DPAD_CENTER ? K_A : k == ab[1] || k == KeyEvent.KEYCODE_BACK ? K_B
                 : k == KeyEvent.KEYCODE_DPAD_LEFT ? K_LEFT : k == KeyEvent.KEYCODE_DPAD_RIGHT ? K_RIGHT : 0;
         if (what == 0 && !KeyEvent.isGamepadButton(k) && k != KeyEvent.KEYCODE_DPAD_UP && k != KeyEvent.KEYCODE_DPAD_DOWN) return false;   // volume and the like

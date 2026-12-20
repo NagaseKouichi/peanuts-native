@@ -26,7 +26,7 @@ No `patches.py`; `dm/tools/sdk_patches.py`'s SDK-wide rules cut its `sdk` build 
 
 ## Rendering
 
-- **Resolved: same-pass feedback on the Mac too.** agl's post-effect program 987 (`54f58a7cab608766`, `agl_technique_pfx.sharcb`, the same program as 3D World's `66a71a3081b91b9a` in another build) writes the 1920x1080 RGB10A2 image as an attachment while sampling it. In 3D World the 16x16 magenta blocks showed only on the iPhone; here a Mac (Apple M6) showed one in about half the frames of the opening course, moving with the falling leaves. `DM_NVN_FB_SNAP=all` cleared every frame and named this one shader, which the profile then listed in a `feedback_snap` key. The host now snapshots such draws without a list ([Same-pass feedback read through a snapshot](../../../docs/reference/rendering.md#same-pass-feedback-read-through-a-snapshot)); this game was not run again with it (not on this Mac).
+- **Resolved: same-pass feedback on the Mac too.** agl's post-effect program 987 (`54f58a7cab608766`, `agl_technique_pfx.sharcb`, the same program as 3D World's `66a71a3081b91b9a` in another build) writes the 1920x1080 RGB10A2 image as an attachment while sampling it. In 3D World the 16x16 magenta blocks showed only on the iPhone; here a Mac (Apple M6) showed one in about half the frames of the opening course, moving with the falling leaves. `DM_NVN_FB_SNAP=all` cleared every frame and named this one shader, which the profile then listed in a `feedback_snap` key. The host now snapshots such draws without a list ([Same-pass feedback read through a snapshot](../../../peanuts-docs/reference/rendering.md#same-pass-feedback-read-through-a-snapshot)); this game was not run again with it (not on this Mac).
 - Its opening course renders with agl's transient targets: the storage-sharing table keeps its 26 entries and takes none over under the takeover rule (found on STEINS;GATE RE:BOOT), with the same memory and frame times as before.
 
 ## Files and shaders
@@ -50,8 +50,8 @@ No `patches.py`; `dm/tools/sdk_patches.py`'s SDK-wide rules cut its `sdk` build 
 
 General host changes first needed here; each applies to every game:
 
-- **GLSLC captures only when a module defines `glslcCompile`** (`shader_split.py`, as `profile_guess.py`): [Built-in shaders compiled with the game's own GLSLC](../../../docs/reference/shaders.md#built-in-shaders-compiled-with-the-games-own-glslc).
-- **Routes planned from a position probe and the stage map**: [05, Scripted input and thread scheduling](../../../docs/agents/05-debugging.md#scripted-input-and-thread-scheduling).
+- **GLSLC captures only when a module defines `glslcCompile`** (`shader_split.py`, as `profile_guess.py`): [Built-in shaders compiled with the game's own GLSLC](../../../peanuts-docs/reference/shaders.md#built-in-shaders-compiled-with-the-games-own-glslc).
+- **Routes planned from a position probe and the stage map**: [05, Scripted input and thread scheduling](../../../peanuts-docs/agents/05-debugging.md#scripted-input-and-thread-scheduling).
 
 ## Open
 

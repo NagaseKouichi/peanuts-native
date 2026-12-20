@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# PEANUTS: the shaders a files mod brings (android/SHADERS.md "Shaders a mod brings"). A mod laid over the game's RomFS (DM_ROMFS_OVERLAY) with models of its own
+# PEANUTS: the shaders a files mod brings (peanuts-docs/development/android/SHADERS.md "Shaders a mod brings"). A mod laid over the game's RomFS (DM_ROMFS_OVERLAY) with models of its own
 # brings shaders the game's library does not have, and the host skipped their draws ("is not in the shader library"). This tool finds them in the mod's files with
 # shader_split.py's own scan (no main, no game files), leaves out every key the game's library has, and translates the rest with vk_android_build.py in this
 # process, from a copy of the game's profile whose shader tables are the mod's: a library of the mod's own, which the host searches after the game's

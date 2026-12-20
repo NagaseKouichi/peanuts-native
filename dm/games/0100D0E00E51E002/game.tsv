@@ -1,0 +1,36 @@
+# Game profile of Hotline Miami 2: Wrong Number (Switch, Hotline Miami Collection program 2, update 2.03 = v458752)
+# Format: see dm/games/README.md
+# Hotline Miami Collection is a multi-program application: program 0 (0100D0E00E51E000) is the collection's picker, which starts
+# this game with nn::oe::ExecuteProgram(2). This profile runs program 2 as its own game, from a .nup that holds program 2's files.
+# Made by dm/games/profile_guess.py from the survey; SDK 12.3.3, NVN, modules main and sdk. The guess held on the Odin 2 runs in README.md.
+
+# ---- Identity ----
+title_id	0100D0E00E51E002
+program_id	0100D0E00E51E002
+
+# ---- App ----
+name	Hotline Miami 2: Wrong Number
+ipa	0100d0e00e51e002.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v458752	2.03	main=aabc3ad1cd1587b7ffc304f39cd5ccc8	sdk=dfa12b7019fffbe725fa4b4f1335988c
+package	v458752
+shader_versions	v458752
+baseline	1
+
+# ---- Files ----
+# every module main imports from
+modules	main sdk
+romfs_marker	hlm2_music_switch.wad
+zip_store	.wad
+
+# ---- Memory ----
+# main sets a heap of at most the pool − 64 MB − 106 MB of bss (counted as used memory): a 3328 MB heap region
+mem_reserve	0x100000000
+mem_alias	0x10000000
+# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon (Big Brain Academy: Brain vs. Brain sets a heap only then)
+sys_resource	0x0
+
+# ---- Shader split ----
+shader_note	Hotline Miami 2: Wrong Number shaders

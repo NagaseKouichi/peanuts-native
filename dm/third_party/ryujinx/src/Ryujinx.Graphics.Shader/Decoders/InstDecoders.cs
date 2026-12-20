@@ -929,6 +929,8 @@ namespace Ryujinx.Graphics.Shader.Decoders
         public bool PredInv => (_opcode & 0x80000) != 0;
         public int BcRz => (int)((_opcode >> 50) & 0x3);
         public bool E => (_opcode & 0x1000000000000) != 0;
+        public int Imm20 => (int)((_opcode >> 28) & 0xFFFFF);
+        public int Size => (int)((_opcode >> 49) & 0x7);
     }
 
     readonly struct InstAtoms
@@ -955,6 +957,8 @@ namespace Ryujinx.Graphics.Shader.Decoders
         public int Pred => (int)((_opcode >> 16) & 0x7);
         public bool PredInv => (_opcode & 0x80000) != 0;
         public int AtomsBcRz => (int)((_opcode >> 28) & 0x3);
+        public int Imm22 => (int)((_opcode >> 30) & 0x3FFFFF);
+        public bool Size64 => (_opcode & 0x10000000000000) != 0;
     }
 
     readonly struct InstB2r

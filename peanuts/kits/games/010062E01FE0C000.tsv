@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.3	2026-12-10	0.2.0	0b6c04ec4ef2ee8af7867a02a7a0c590950519c1dfb088b544a47476dc2d34a9
+changed	Its game code fixes come with this kit now, so a later fix can reach you without an app update. The game's code is rewritten once at its next build; the shaders are kept. Nothing changes in play.	igawa6	1921
 version	1.0.2	2026-11-27	0.1.9	67d0e2b8fa98ecd93db5ac603fd229483033a42690767edf7d99ca686d0f0670
 fixed	The resolution scale works at 2x.	intermission88	734
 version	1.0.1	2026-11-27	0.1.9

@@ -19,7 +19,7 @@ No update and no DLC are in the profile. The profile has no `patches.py`.
 ## Shaders
 
 - 11,906 shaders found by `shader_split.py`: 28 compute, 14 geometry, 9,202 pixel and 2,662 vertex. By the profile's shader groups: 9,924 in `archive` (`/Archive/`), 1,930 in other files, 49 in `main` and 3 in `movie`. The scan reported no `[RED]` line.
-- Most shaders are BNSH in the `.bfsha` entries of Bezel Engine archives. How they are stored and found is in [BNSH in Bezel Engine archives](../../../docs/reference/shaders.md#bnsh-in-bezel-engine-archives), and the `.bea` format is in [Big Brain Academy's note](../0100620012D6E000/README.md#files-and-shaders).
+- Most shaders are BNSH in the `.bfsha` entries of Bezel Engine archives. How they are stored and found is in [BNSH in Bezel Engine archives](../../../peanuts-docs/reference/shaders.md#bnsh-in-bezel-engine-archives), and the `.bea` format is in [Big Brain Academy's note](../0100620012D6E000/README.md#files-and-shaders).
 - The 14 geometry shaders belong to Bezel's line renderer (see Open).
 
 ## Memory
@@ -27,7 +27,7 @@ No update and no DLC are in the profile. The profile has no `patches.py`.
 The keys in [`game.tsv`](game.tsv) are the survey's guess, not measured:
 
 - `mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000`: the same 4 GB layout as Big Brain Academy, which sets a 3.3 GB heap region.
-- `sys_resource 0x0`: the NPDM declares no system resource, so `IsVirtualAddressMemoryEnabled` is false and `nninitStartup` takes the heap path, as on Horizon. See [Virtual address memory follows the NPDM's system resource](../../../docs/reference/memory.md#virtual-address-memory-follows-the-npdms-system-resource).
+- `sys_resource 0x0`: the NPDM declares no system resource, so `IsVirtualAddressMemoryEnabled` is false and `nninitStartup` takes the heap path, as on Horizon. See [Virtual address memory follows the NPDM's system resource](../../../peanuts-docs/reference/memory.md#virtual-address-memory-follows-the-npdms-system-resource).
 
 ## Files
 

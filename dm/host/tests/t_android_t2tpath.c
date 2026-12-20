@@ -18,6 +18,7 @@ int main(void) {
     CHECK(t2t_path(0, STENCIL, STENCIL, 0, 0, 0) == T2T_NONE, "a scaled stencil copy into no blit destination was blitted (invalid)");
     CHECK(t2t_path(0, COLOR, COLOR, 0, 0, 0) == T2T_NONE, "a scaled colour copy into a format that is no blit destination was blitted (invalid)");
     CHECK(t2t_path(0, UINT, UINT, 0, 0, 1) == T2T_NONE, "a scaled integer copy was blitted");
+    CHECK(t2t_path(0, DS, DEPTH, 0, 0, 1) == T2T_DEPTH_DRAW, "a depth-stencil copy into a depth format was not drawn (EA SPORTS FC 27's D32S8 into D32 was not done)");
     CHECK(t2t_path(0, COLOR, DEPTH, 0, 0, 1) == T2T_NONE, "a copy between a colour and a depth format was blitted");
     CHECK(t2t_path(0, COLOR, COLOR, 1, 0, 1) == T2T_NONE, "a scaled compressed copy was blitted");
     CHECK(t2t_path(0, DEPTH, DEPTH, 0, 1, 0) == T2T_NONE, "a scaled multisampled depth copy was drawn");

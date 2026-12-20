@@ -1,4 +1,4 @@
-"""The Android launcher's emulator-frontend entry (FrontendLaunch, android/FRONTENDS.md): what Frontend.java reads from a frontend's intent (file:// URIs, provider
+"""The Android launcher's emulator-frontend entry (FrontendLaunch, peanuts-docs/development/android/FRONTENDS.md): what Frontend.java reads from a frontend's intent (file:// URIs, provider
 URIs that carry a /storage path, the shared storage's aliases, the card a path names, title IDs), on the JVM with android/app/src/jvmtest's FrontendJvmTest.
 Also checks that the manifest exports only the alias, and the alias by the application ID. Skipped without a JDK."""
 import re

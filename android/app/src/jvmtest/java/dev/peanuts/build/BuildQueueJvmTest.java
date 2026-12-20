@@ -131,6 +131,7 @@ public final class BuildQueueJvmTest {
         odd.deleteOldFirst = true;
         BuildQueue.Item one = q.add(odd, true, 42);
         BuildRequest plain = req(B, "Animal Crossing", root);
+        plain.plainNsp = true;
         plain.dlcs = new ArrayList<>(Arrays.asList(new File(root, "dlc 1.nsp"), new File(root, "dlc 2.nsp")));
         plain.take = new FileChoice(65536, Arrays.asList("0100152000023001", "0100152000023002"));   // PEANUTS: what goes in (issue #867)
         BuildQueue.Item two = q.add(plain, false, 43);
@@ -141,6 +142,7 @@ public final class BuildQueueJvmTest {
         check(x != null && y != null, "both items read back");
         same(odd.name, x.request.name, "a name with a tab, a line break and backslashes");
         same(odd.base, x.request.base, "a base path with them");
+        check(x.request.needsImport() && !y.request.needsImport(), "only the accepted plaintext NSP passes through after reload");
         same(null, x.request.update, "no update stays none");
         same(0, x.request.dlcs.size(), "no DLC stays none");
         same(null, x.request.gameDir, "no game folder stays none");
@@ -156,11 +158,12 @@ public final class BuildQueueJvmTest {
         same(plain.gameDir, y.request.gameDir, "the game folder");
         same(null, y.request.companionPackage, "no companion stays none");
         check(!y.buildAnyway && !y.request.deleteOldFirst, "no consent asked for is none");
+        check(y.request.plainNsp && !x.request.plainNsp, "the plaintext NSP flag survives");
         check(x.request.take.all(), "nothing chosen: everything goes in");   // PEANUTS
         same(plain.take.toString(), y.request.take.toString(), "the update and the DLC left out");
         // PEANUTS: an app from before the choice reads the flag's own column: the two stay apart
         String[] row = Files.readAllLines(f.toPath()).get(2).split("\t", -1);
-        check(row[8].equals("0 65536:0100152000023001,0100152000023002") && Files.readAllLines(f.toPath()).get(1).split("\t", -1)[8].equals("1"), "the choice stands behind the flag, only when there is one: " + row[8]);
+        check(row[8].equals("2 65536:0100152000023001,0100152000023002") && Files.readAllLines(f.toPath()).get(1).split("\t", -1)[8].equals("1"), "the choice stands behind the flag, only when there is one: " + row[8]);
         BuildQueue.Item n = r.add(req(C, "Kirby", root), false, 44);
         check(n.id > two.id, "ids go on after the file's: " + n.id);
         check(!new File(f.getPath() + ".part").exists(), "no half-written file left");

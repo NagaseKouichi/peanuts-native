@@ -38,3 +38,5 @@ With a user picture and the 376 shaders (from the bundle rewritten into the layo
 
 - #2046; then the runs on a build of this branch.
 - The runs the profile rules ask for: 10 minutes or more on each driver, Qualcomm's driver, Turnip 27.0.0-R2.
+
+On the release list from 0.2.0 (`peanuts/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->

@@ -1,4 +1,4 @@
-// The depth-image rule of the profile key mesh_prepass_cut (vka_draw.c mesh_cut; docs/reference/rendering.md "Depth-only mesh prepass drawn as spikes on Qualcomm's
+// The depth-image rule of the profile key mesh_prepass_cut (vka_draw.c mesh_cut; peanuts-docs/reference/rendering.md "Depth-only mesh prepass drawn as spikes on Qualcomm's
 // driver"): a depth-only draw of a listed prepass mesh shader is cut only into a depth image of the kind its pair's colour draws tested EQUAL against in the last frames,
 // so a shadow draw of the same program is drawn as asked. Pure C, no Vulkan: the unit test dm/host/tests/t_android_prepass.c checks it.
 //

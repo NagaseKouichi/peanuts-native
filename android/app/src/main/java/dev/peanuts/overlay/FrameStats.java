@@ -108,4 +108,24 @@ public final class FrameStats {
     public static int bucketOf(char c) { return Math.max(0, c - 'A') % BUCKETS; }
 
     public static int levelOf(char c) { return Math.min(2, Math.max(0, c - 'A') / BUCKETS); }
+
+    /** Power draw text (" 5.4W") when unplugged and watts is valid, else "" */
+    public static String powerText(float watts, boolean charging) {
+        return !charging && !Float.isNaN(watts) && watts > 0f ? String.format(java.util.Locale.ROOT, " %.1fW", watts) : "";
+    }
+
+    /** GPU row value: load % and clock (MHz) when available, plus frame time in ms when fresh; empty when nothing is readable */
+    public static String gpuText(float ms, boolean fresh, int busy, int mhz) {
+        StringBuilder b = new StringBuilder();
+        if (busy >= 0) b.append(busy).append('%');
+        if (mhz > 0) {
+            if (b.length() > 0) b.append(' ');
+            b.append(mhz).append('M');
+        }
+        if (fresh && ms >= 0f) {
+            if (b.length() > 0) b.append(' ').append(String.format(java.util.Locale.ROOT, "%.1fms", ms));
+            else b.append(String.format(java.util.Locale.ROOT, "%.1f ms", ms));
+        }
+        return b.toString();
+    }
 }

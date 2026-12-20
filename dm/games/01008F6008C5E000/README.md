@@ -111,10 +111,10 @@ No `patches.py`.
   disk.
 - <!-- PEANUTS --> On-device timing, cold shader preparation and gameplay on 4.0.0 still need verification.
 - Outdoor exploration and battles have not been validated, as on Scarlet.
-- <!-- PEANUTS --> [The freeze in Trinity's rendezvous](../../../docs/reference/threads.md#trinitys-rendezvous-loses-its-release-on-apple-cores)
+- <!-- PEANUTS --> [The freeze in Trinity's rendezvous](../../../peanuts-docs/reference/threads.md#trinitys-rendezvous-loses-its-release-on-apple-cores)
   was reported here too, based on return addresses. The match between Violet's
   completer and the rewriter's barrier rule remains unchecked on affected builds.
-- [Conservative rasterization](../../../docs/reference/rendering.md#conservative-rasterization-remains-unimplemented)
+- [Conservative rasterization](../../../peanuts-docs/reference/rendering.md#conservative-rasterization-remains-unimplemented)
   is unimplemented, as on Scarlet.
 
 ## Found on this game

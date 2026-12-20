@@ -1,3 +1,5 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	68f852776b9264cc3a5c7d9864b0a2eb506f126c0c926c6259eef54229aa2669
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-12-01	0.1.10	530a0ae527f5995a5056522af5f4933f30abca6ad632c3af53630aa19f9fd3a3
 new	Builds the base game 1.0.0.	ydorb-design	1155

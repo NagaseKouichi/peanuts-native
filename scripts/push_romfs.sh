@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copy a game's files to its iPhone app's Documents/romfs.img; resources.env also replaces Documents/aoc with the build's DLC set (see docs/development.md, Quick reinstalls).
+# Copy a game's files to its iPhone app's Documents/romfs.img; resources.env also replaces Documents/aoc with the build's DLC set (see peanuts-docs/development/development.md, Quick reinstalls).
 # The files go as one RomFS image (dm/tools/romfs_image.py), packed next to the RomFS folder on first use: one file copies at full speed, where a folder of a few hundred
 # thousand files ran the phone's file service out of open files (Tears of the Kingdom: 304,000). main.m only takes a complete image, so a copy cut off halfway is never used.
 # Usage: push_romfs.sh <device UDID> <bundle ID> <game>_build/xcode/Gen/resources.env [--repack]

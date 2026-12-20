@@ -3,6 +3,8 @@
 //   pn_host_perf_totals  running frame totals, for "@perf.fps" / "@perf.frametime_ms"
 //   pn_host_aoc_open     an add-on content index of DM_AOC_DIR that is a .nup or a dump, as the runtime's RomFS callbacks, for "aoc:"
 //   Bridge.opMode        the console mode the game sees now, for the launcher's stats page (dev.peanuts.ui.StatsView)
+//   Bridge.onlineState   how the game's connections to Nextendo stand, for the quick menu's Online card (dm/peanuts/net's counters)
+//   Bridge.onlinePlayers the in-game names of the players the game met online, one a line, for the same card
 // Nothing here runs on the game's frame path: the runtime's tick thread asks about once a second (power), twice a second (totals) or once (add-on content).
 #if defined(__ANDROID__)
 #include <jni.h>
@@ -43,6 +45,23 @@ JNIEXPORT jint JNICALL Java_dev_peanuts_Bridge_opMode(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
     float last;
     return pn_ft_read(&last, 1) > 0 ? dm_opmode() : -1;
+}
+
+// ---- online play --------------------------------------------------------------------------------------------------------------------------------------------
+// dm/peanuts/net's counters (pn_online_state: "tls_ok N tls_failed N connect_failed N"), "" in a host built without it
+#pragma weak pn_online_state
+size_t pn_online_state(char *out, size_t cap);
+JNIEXPORT jstring JNICALL Java_dev_peanuts_Bridge_onlineState(JNIEnv *env, jclass cls) {
+    (void)cls; char b[96] = "";
+    if (pn_online_state) pn_online_state(b, sizeof b);
+    return (*env)->NewStringUTF(env, b);
+}
+#pragma weak pn_online_players
+size_t pn_online_players(char *out, size_t cap);
+JNIEXPORT jstring JNICALL Java_dev_peanuts_Bridge_onlinePlayers(JNIEnv *env, jclass cls) {
+    (void)cls; char b[1024] = "";   // 12 names of at most 63 bytes, a line each
+    if (pn_online_players) pn_online_players(b, sizeof b);
+    return (*env)->NewStringUTF(env, b);
 }
 
 static int read_line(const char *path, char *out, size_t n) {

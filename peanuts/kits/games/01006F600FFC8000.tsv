@@ -1,5 +1,7 @@
 # kit notes	format 1
 known	The sand pile in a street of Sand Central sometimes draws purple and green instead of sand. The rest of the picture is right.
+version	1.0.3	2026-12-10	0.2.0	f82231d22d247cd596abbd286c73de77fc78a1106e88e98ee7509cd464b31321
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.2	2026-11-27	0.1.9	0b110e7a837a5620cde73a06f1654bafb727608884b381f3f29d8ec4d8ac6229
 fixed	The streets no longer draw as noise.	intermission88	729
 version	1.0.1	2026-11-25	0.1.8

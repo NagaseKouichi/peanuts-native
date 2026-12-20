@@ -14,10 +14,10 @@ TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/ProfileOptionsJ
 GRADLE = REPO / 'android/app/build.gradle'
 # PEANUTS: Ocarina of Time (0400486024DEC000, four option rows with implies= / needs=) is a Switch 2 profile Peanuts Native does not carry: its rows are a
 # fixture below, and the Switch 1 profiles' option rows (Persona 5 Royal, Luigi's Mansion 3) are checked as they are
-OOT_ROWS = ('option\tDM_OOT_MAX_RESOLUTION\tMax resolution\tKeeps the 3D scene at full size: sharper, more GPU work. Best with Resolution › Quality\trestart\t'
-            'implies=DM_OOT_TEXTURE_POOL_X2\tneeds=OOT_PATCHES\n'
-            'option\tDM_OOT_TEXTURE_POOL_X2\tTexture pool ×2\tTwice the game\'s starting graphics memory. Max resolution needs it\trestart\tneeds=OOT_PATCHES\n'
-            'option\tDM_OOT_FPS_UNLOCK\tUnlocked frame rate\tGame logic follows real time, so speed holds when fps changes. Does not raise fps\trestart\tneeds=OOT_PATCHES\n'
+OOT_ROWS = ('option\tDM_TEST_MAX_RES\tMax resolution\tKeeps the 3D scene at full size: sharper, more GPU work. Best with Resolution › Quality\trestart\t'
+            'implies=DM_TEST_POOL_X2\tneeds=TEST_MARKER\n'
+            'option\tDM_TEST_POOL_X2\tTexture pool ×2\tTwice the game\'s starting graphics memory. Max resolution needs it\trestart\tneeds=TEST_MARKER\n'
+            'option\tDM_TEST_FPS_STEP\tUnlocked frame rate\tGame logic follows real time, so speed holds when fps changes. Does not raise fps\trestart\tneeds=TEST_MARKER\n'
             'option\tDM_VK_OQ_SPLIT_PASS\tKeep cave walls (Qualcomm)\tFixes walls and rocks that vanish on Death Mountain Trail with Qualcomm\'s driver.\trestart\n')
 
 STUB = '''package dev.nxnative.android;
@@ -43,22 +43,22 @@ class OptionTsv(unittest.TestCase):
         rows = [line.split('\t') for line in OOT_ROWS.splitlines() if line.startswith('option\t')]   # PEANUTS: the fixture
         self.assertEqual(len(rows), 4, f'OoT must declare 4 options: {rows}')
         envs = [r[1].strip() for r in rows]
-        self.assertEqual(envs, ['DM_OOT_MAX_RESOLUTION', 'DM_OOT_TEXTURE_POOL_X2', 'DM_OOT_FPS_UNLOCK', 'DM_VK_OQ_SPLIT_PASS'])
+        self.assertEqual(envs, ['DM_TEST_MAX_RES', 'DM_TEST_POOL_X2', 'DM_TEST_FPS_STEP', 'DM_VK_OQ_SPLIT_PASS'])
         labels = [r[2].strip() for r in rows]
         self.assertEqual(labels, ['Max resolution', 'Texture pool ×2', 'Unlocked frame rate', 'Keep cave walls (Qualcomm)'])
         # Check attributes
         max_res_attrs = [tok for col in rows[0][4:] for tok in col.split()]
         self.assertIn('restart', max_res_attrs)
-        self.assertIn('implies=DM_OOT_TEXTURE_POOL_X2', max_res_attrs)
-        self.assertIn('needs=OOT_PATCHES', max_res_attrs)
+        self.assertIn('implies=DM_TEST_POOL_X2', max_res_attrs)
+        self.assertIn('needs=TEST_MARKER', max_res_attrs)
 
         pool_attrs = [tok for col in rows[1][4:] for tok in col.split()]
         self.assertIn('restart', pool_attrs)
-        self.assertIn('needs=OOT_PATCHES', pool_attrs)
+        self.assertIn('needs=TEST_MARKER', pool_attrs)
 
         fps_attrs = [tok for col in rows[2][4:] for tok in col.split()]
         self.assertIn('restart', fps_attrs)
-        self.assertIn('needs=OOT_PATCHES', fps_attrs)
+        self.assertIn('needs=TEST_MARKER', fps_attrs)
 
     def test_gradle_options_of_parser(self):
         gradle = GRADLE.read_text(encoding='utf-8')

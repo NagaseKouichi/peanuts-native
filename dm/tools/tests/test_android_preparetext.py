@@ -83,6 +83,30 @@ class Wiring(unittest.TestCase):
         self.assertIn(f"sys.exit('\\n'.join('[RED] {m.group(1)}' + b for b in _bad))", tool, 'check_translator refuses with the text PrepareText matches')
         self.assertIn('if (red.startsWith(XLATE_MISMATCH))', java)
 
+    def test_guest_vulkan_version_is_the_tools_text(self):   # PEANUTS: Hades' base game built anyway ran the whole rewrite, then asked for Retry nine times (#2184)
+        java = (SRC / 'PrepareText.java').read_text(encoding='utf-8')
+        m = re.search(r'static final String GUEST_VULKAN_ONLY = "([^"]+)";', java)
+        assert m is not None, 'PrepareText.GUEST_VULKAN_ONLY'
+        tool = (REPO / 'scripts/pack_android.py').read_text(encoding='utf-8')
+        self.assertIn(f"GUEST_VULKAN_ONLY = '{m.group(1)}'", tool, 'pack_android.py refuses with the text PrepareText matches')
+        self.assertIn('{GUEST_VULKAN_ONLY} version {', tool, 'the version follows the text, up to a \';\'')
+
+    def test_guest_vulkan_version_ends_without_retry(self):   # PEANUTS: review of #2294: Home and the Builds page still offered Retry, which stops the same way
+        java = (SRC / 'PrepareText.java').read_text(encoding='utf-8')
+        self.assertRegex(java, r'int only = red\.indexOf\(GUEST_VULKAN_ONLY\);[^}]*new Failure\([^;]*FIX_NONE, CAUSE_GUEST_VULKAN, 0, 0\)\);', 'the card: no Retry, its cause')
+        ui = REPO / 'android/app/src/main/java/dev/peanuts'
+        prep = (ui / 'build/Prepare.java').read_text(encoding='utf-8')
+        ends = 'if (dev.nxnative.android.PrepareText.CAUSE_GUEST_VULKAN.equals(cause)) throw new BuildListener.Failure(err, BuildListener.VERSION_UNPLAYABLE);'
+        self.assertIn(ends, prep, 'the build ends with a code of its own')
+        failed = prep[prep.index('if (state.equals("failed")) {'):]
+        self.assertLess(failed.index(ends), failed.index('BuildListener.TOOL_STOPPED'), 'before the code whose cards offer Retry')
+        lib = (ui / 'ui/Library.java').read_text(encoding='utf-8')
+        self.assertRegex(lib, r'case BuildListener\.VERSION_UNPLAYABLE:[^\n]*\n\s*left = PUi\.button\(a, "Open the game page"[^\n]*\n\s*right = null;', 'Home: the game page, no Retry')
+        self.assertIn('BuildListener.VERSION_UNPLAYABLE.equals(b.code) ? ""', lib, "Home: no \"Tap Retry\" after the card's own words")
+        self.assertRegex((ui / 'ui/BuildsPage.java').read_text(encoding='utf-8'),
+                         r'case BuildListener\.VERSION_UNPLAYABLE:[^\n]*\n\s*if \(!inArea\) main\.add\(PUi\.button\(a, "Open the game page"[^\n]*\n\s*break;', 'Builds: the game page, no Retry')
+        self.assertRegex((ui / 'ui/BuildSteps.java').read_text(encoding='utf-8'), r'case BuildListener\.VERSION_UNPLAYABLE: return "Stopped: ', 'its short cause')
+
     def test_broken_app_card(self):   # FIX_UPDATE: no Retry while the install it failed under is there; Check for updates where the app has an updater
         card = (ONDEVICE / 'Ondevice.java').read_text(encoding='utf-8')
         self.assertIn('boolean broken = failed && !alive && job.brokenApk(Job.installed(a));', card)

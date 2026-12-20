@@ -298,6 +298,7 @@ static void fx_patch(const FxBuf *virt, const FxSeg *seg, int nseg, FxSec *S) {
 
 // ---- a title in a container: its content NCA (program or data), the meta NCA with its CNMT, a ticket when the content has a title key
 enum { FX_TIK_COMMON = 1, FX_TIK_PERSONAL = 2 };
+static int fx_upd_program1;   // set: an update's CNMT lists its Program record once more, under program index 1, which its base has none of (#2632)
 // kind: 0 base, 1 update, 2 add-on. ticket: 0, or FX_TIK_*: the content NCA is then encrypted with a title key. ncz: an entry named *.ncz is added (an NSZ).
 // xci: the container is an XCI (a root HFS0 whose "secure" partition holds the files). ctl (fx_title_ctl): the title's control data, NULL for none.
 // A title's control data: the files of its control NCA's RomFS (content type 2; type 3 in the CNMT), control.nacp and the icons. A NULL data leaves the file out
@@ -323,12 +324,14 @@ static void fx_title_ctl(const FxKeys *k, const char *path, uint64_t tid, uint64
         { uint8_t sha[32]; nx_sha256(ctlb.p, ctlb.n, sha); memcpy(cn.id, sha, 16); memcpy(crec, sha, 32); }   // named by its SHA-256 too, which the CNMT records
         memcpy(crec + 0x20, cn.id, 16); crec[0x36] = 3;
     }
-    fx_w64(h, tid); fx_w32(h + 8, ver); h[0xC] = (uint8_t)(0x80 + kind); fx_w16(h + 0xE, sizeof ext); fx_w16(h + 0x10, ctl ? 2 : 1);
+    int p1 = kind == 1 && fx_upd_program1;
+    fx_w64(h, tid); fx_w32(h + 8, ver); h[0xC] = (uint8_t)(0x80 + kind); fx_w16(h + 0xE, sizeof ext); fx_w16(h + 0x10, (uint16_t)((ctl ? 2 : 1) + p1));
     fx_w64(ext, kind ? app : 0);
     memcpy(rec + 0x20, content->id, 16); rec[0x36] = kind == 2 ? 2 : 1;   // the content's type in the title: program, or data
     for (int q = 0; q < 6; q++) rec[0x30 + q] = (uint8_t)((uint64_t)cb.n >> (8 * q));   // its size (6 bytes)
     fx_put(&cnmt, h, sizeof h); fx_put(&cnmt, ext, sizeof ext); fx_put(&cnmt, rec, sizeof rec);
     if (ctl) fx_put(&cnmt, crec, sizeof crec);
+    if (p1) { uint8_t r1[0x38]; memcpy(r1, rec, sizeof r1); r1[0x37] = 1; fx_put(&cnmt, r1, sizeof r1); }   // the same program NCA, as program 1's
     memset(&meta, 0, sizeof meta); meta.content_type = 1; meta.title_id = tid; fx_fill(meta.id, 16); fx_fill(meta.key, 16);
     meta.sec[0].present = 1; meta.sec[0].fs_type = NX_FS_PFS0; meta.sec[0].crypt = 3; meta.sec[0].data_off = 0x200;
     { uint8_t *hash = fx_bytes(0x200); fx_put(&meta.sec[0].body, hash, 0x200); free(hash);

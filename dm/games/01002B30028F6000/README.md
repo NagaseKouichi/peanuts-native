@@ -37,10 +37,29 @@ No `pad_layout`: the virtual gamepad starts in the 2D layout (the default).
 
 General host changes first needed here; each applies to every game:
 
-- **MonoGame effects** (MGFX) in XNB files and in `main` (`mgfx_effect` in `shader_split.py`): [MGFX effects in MonoGame XNB files](../../../docs/reference/shaders.md#mgfx-effects-in-monogame-xnb-files).
-- **Capstone 5 pinned:** packing with Capstone 6 installed stopped in `patch_nso.py` with `CS_ARCH_ARM64` undefined: [Capstone API version](../../../docs/reference/rewriter.md#capstone-api-version).
-- **Resolved:** iOS-only shader cache hits must also restore Mac analysis files: [Target selection keeps the shader analysis files in the cache](../../../docs/reference/shaders.md#target-selection-keeps-the-shader-analysis-files-in-the-cache).
+- **MonoGame effects** (MGFX) in XNB files and in `main` (`mgfx_effect` in `shader_split.py`): [MGFX effects in MonoGame XNB files](../../../peanuts-docs/reference/shaders.md#mgfx-effects-in-monogame-xnb-files).
+- **Capstone 5 pinned:** packing with Capstone 6 installed stopped in `patch_nso.py` with `CS_ARCH_ARM64` undefined: [Capstone API version](../../../peanuts-docs/reference/rewriter.md#capstone-api-version).
+- **Resolved:** iOS-only shader cache hits must also restore Mac analysis files: [Target selection keeps the shader analysis files in the cache](../../../peanuts-docs/reference/shaders.md#target-selection-keeps-the-shader-analysis-files-in-the-cache).
+
+## Tested on
+
+- 1.4.1.1: the Mac and the iPhone, in the sections above.
+- 1.3.0.0: AYN Thor (Snapdragon 8 Gen 2, Adreno 740, 16 GB, Android 13) with Turnip T30 (26.3.0), [Update 1.3.0.0](#update-1300).
+
+## Builds
+
+| Version | SDK | `main` | `sdk` |
+|---|---|---|---|
+| 1.4.1.1 (`v589824`), the package | 15.3.2 | `9382989af9636a1e02aeb3693094e87d` | `8618895246b420329b77746b960a66ab` |
+| 1.3.0.0 (`v327680`) | 7.3.2 | `5eae657929360479457d110287a4bda5` | `fcf93a41b08c5193a1410d262602dc62` |
 
 ## Open
 
 - Only the merged 1.4.1.1 copy is extracted; the base game v0 is not.
+- 1.3.0.0 on the Thor: the chapters past Forsaken City and the Qualcomm system driver were not run.
+
+## Update 1.3.0.0
+
+Update 1.3.0.0 (`v327680`) has its own `main` (`5eae657929360479457d110287a4bda5`) and its own `sdk` (`fcf93a41b08c5193a1410d262602dc62`), SDK 7.3.2, the same `sdk` build as Super Mario Odyssey's ([0100000000010000](../0100000000010000/README.md)). The profile registers it with 1.4.1.1's settings. No row is keyed by `main`'s build; the `sdk_patches.py` cuts for 1.4.1.1's `sdk` are not needed, since Celeste makes no address region. Its shader set is not 1.4.1.1's, so 1.3.0.0 stays outside `shader_versions` and its build takes the full scan.
+
+**On the AYN Thor.** Snapdragon 8 Gen 2 (Adreno 740), 16 GB, Android 13, Turnip T30 (26.3.0): built on the phone, a 1.3.0.0 save loaded (Forsaken City, three strawberries) and played at 59.5 fps, no frame over 17 ms.

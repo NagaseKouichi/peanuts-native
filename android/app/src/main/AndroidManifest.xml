@@ -39,8 +39,17 @@
         android:dataExtractionRules="@xml/data_extraction_rules">
         <service android:name="dev.peanuts.build.KitsAhead" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />   <!-- PEANUTS: build kits ready ahead (Settings › App › Build kits) -->
         <service android:name="dev.peanuts.GameHold" android:exported="false" android:process=":game" android:foregroundServiceType="mediaPlayback" />   <!-- PEANUTS: keeps the game's process in the foreground group while the Thor's lid is closed -->
+        <provider android:name="dev.peanuts.online.NextendoProvider" android:authorities="${applicationId}.nextendo" android:exported="false" />   <!-- PEANUTS: an online game's beats to Nextendo, made in the launcher's process where the account lives (dev.peanuts.online.OnlineBeat) -->
         <activity android:name="dev.peanuts.CompanionScreen" android:exported="false" android:process=":game" android:taskAffinity="dev.peanuts.companion" android:launchMode="singleInstance" android:excludeFromRecents="true" android:noHistory="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />   <!-- PEANUTS: the companion on the built-in display while Swap screens moved the game (dev.peanuts.Screens, #131) -->
         <activity android:name="dev.peanuts.mii.MiiActivity" android:label="Peanuts Miis" android:exported="false" android:theme="@style/Theme.Banana" />   <!-- PEANUTS: the player's own Miis (Settings › Miis) -->
+        <activity android:name="dev.peanuts.online.SignInBack" android:exported="true" android:theme="@android:style/Theme.NoDisplay" android:excludeFromRecents="true" android:noHistory="true">   <!-- PEANUTS: the Nextendo sign-in page's Back to Peanuts: brings Peanuts up, nothing else (dev.peanuts.online.SignInBack) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${applicationId}" android:host="back" />
+            </intent-filter>
+        </activity>
         <activity android:name="dev.peanuts.users.PictureActivity" android:label="Picture" android:exported="false" android:theme="@style/Theme.Banana" />   <!-- PEANUTS: a user's profile picture -->
         <activity android:name="dev.peanuts.users.WhoPlaysActivity" android:label="Who's playing?" android:exported="false" android:theme="@style/Theme.Banana" android:taskAffinity="" android:excludeFromRecents="true" />   <!-- PEANUTS: Who's playing? when the app opens, and before a game a shortcut or a frontend starts (a task of its own then, so Home never shows in between) -->
         <activity android:name="dev.peanuts.mii.MiiEditor" android:label="Mii editor" android:exported="false" android:theme="@style/Theme.Banana" />   <!-- PEANUTS: the Mii editor, opened for a result -->
@@ -49,8 +58,11 @@
         <activity android:name="dev.peanuts.ui.UpdatePage" android:label="Update" android:exported="false" android:launchMode="singleTop" android:theme="@style/Theme.Banana" />   <!-- PEANUTS: the app's update (dev.peanuts.ui.UpdatePage) -->
         <activity android:name="dev.peanuts.ui.GameCatalogPage" android:label="Game" android:exported="false" android:theme="@style/Theme.Banana" />   <!-- a game of Settings › About › Games (dev.peanuts.ui.GameCatalogPage) -->
         <activity android:name="dev.peanuts.ui.DriverActivity" android:label="GPU driver" android:exported="false" android:theme="@style/Theme.Banana" />   <!-- PEANUTS: Settings › GPU driver (dev.peanuts.ui.DriverActivity) -->
+        <!-- Settings › Controls › Controllers and the game menu's Controllers. A controller that connects, a turn or a fold keep the activity: the set-up goes on -->
+        <activity android:name="dev.peanuts.controllers.ControllersActivity" android:label="Controllers" android:exported="false" android:theme="@style/Theme.Banana"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
         <activity android:name="dev.peanuts.ui.ClearDataPage" android:label="Peanuts Native storage" android:exported="false" android:theme="@style/Theme.Banana" android:excludeFromRecents="true" />   <!-- Settings › Apps › Peanuts Native › Storage › Manage space -->
-        <!-- PEANUTS: the adb control interface's one door (peanuts/docs/CONTROL.md). Exported, and guarded by android.permission.DUMP: Android checks it against
+        <!-- PEANUTS: the adb control interface's one door (peanuts-docs/development/CONTROL.md). Exported, and guarded by android.permission.DUMP: Android checks it against
              whoever starts the activity; adb's shell holds it, an ordinary app cannot. A real activity, not an alias, so the guard is this component's own.
              It draws nothing and finishes at once -->
         <activity
@@ -72,7 +84,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- Emulator frontends (FRONTENDS.md): reached only by the exported alias <application ID>.Launch (dev.bananative.android/.Launch); draws nothing of its own -->
+        <!-- Emulator frontends (FRONTENDS.md): reached only by the exported alias <application ID>.Launch (dev.nxnative.android.peanuts/.Launch); draws nothing of its own -->
         <activity
             android:name=".FrontendLaunch"
             android:exported="false"
@@ -86,7 +98,7 @@
             android:name="${applicationId}.Launch"
             android:targetActivity=".FrontendLaunch"
             android:exported="true" />
-        <!-- PEANUTS: a second alias for emulator frontends (peanuts/docs/LAUNCHERS.md), same contract and no intent filters (FRONTENDS.md's Android-15 note
+        <!-- PEANUTS: a second alias for emulator frontends (peanuts-docs/players/LAUNCHERS.md), same contract and no intent filters (FRONTENDS.md's Android-15 note
              applies here too), but under a fixed name that does not embed the applicationId: a frontend's player template names it once and only ever
              has to substitute the package before the "/", never the alias itself across the test app, -PnxApp builds and the release app -->
         <activity-alias
@@ -143,6 +155,8 @@
                 <data android:mimeType="application/x-7z-compressed" />
             </intent-filter>
         </activity-alias>
+        <!-- oe::ExecuteProgram's relay (GameActivity.executeProgram): in the launcher's process, it waits for the game's process to end, then starts the next program -->
+        <activity android:name=".ProgramSwitchActivity" android:exported="false" android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
         <!-- The game runs in a process of its own: the host starts once per process and ends it when it stops, the launcher stays. sensorLandscape is for a phone: GameActivity.fitOrientation drops the request on a large screen (GameOrientation), where it would letterbox the window -->
         <activity
             android:name=".GameActivity"
@@ -152,6 +166,16 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+        <!-- Settings › Controls › On-screen controller, its Colors page, and its layout editor without a game (full screen and turned as a game's window: TouchEditor) -->
+        <activity android:name=".TouchPage" android:label="On-screen controller" android:exported="false" android:theme="@style/Theme.Banana" />
+        <activity android:name=".TouchColors" android:label="Colors" android:exported="false" android:theme="@style/Theme.Banana" />
+        <activity android:name=".TouchSkins" android:label="Skin" android:exported="false" android:theme="@style/Theme.Banana" />
+        <activity
+            android:name=".TouchEditor"
+            android:label="Edit layout"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
         <!-- The graphics selftest (nxhost_vk_selftest), in a process of its own so it never meets a running game's Vulkan device -->
         <activity
             android:name=".SelftestActivity"

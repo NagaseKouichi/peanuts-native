@@ -74,6 +74,13 @@ is replaced by the replay's (`dm/gfx/vk_android/vka_readback.inc`, `shim/shim_re
   slot (three presents later); colour targets are known from a companion's first request on; a
   rescaled image (`DM_RES_SCALE`) is refused; while the game does not present, requests fail after
   the timeout.
+  Peanuts extension: the request flag `EDEN_DSMOD_TEXTURE_DECODE_BLOCKS` (bit 4; with format RGBA8) also accepts a
+  block-compressed texture, BC1 to BC5 unsigned, and returns it decoded to R, G, B, A bytes (stored values, BC4 as grey,
+  BC5 as R and G), rows as the image holds them. The replay copies the image's blocks (`vkCmdCopyImageToBuffer` on the
+  compressed image) and the callback decodes them on the hand-over thread (`shim/pn_bc_decode.h`). Eden's runtime refuses
+  the unknown bit with INVALID, so a module that asks for it keeps its fallback there. Used once a session by FINAL
+  FANTASY VI's world map (an 800x800 BC3 sprite;
+  [the entry](../../../peanuts-docs/reference/rendering.md#a-block-compressed-texture-is-read-back-decoded-on-request)).
 - `gpu_composite` is ignored: the CPU raster draws the page.
 - `aoc:` is the lowest index of `DM_AOC_DIR` (a folder, a `.nup` or a dump; a RomFS image is not
   read, and then nothing is served). `sysfont:` serves the firmware fonts the app imported
@@ -100,6 +107,7 @@ One line per hunk. "Hunk" is a hunk of `diff -U0` against the v1.4.0 file.
 | `mods/mod_module_services.cpp` | 3 | (1, 2) `ResolveTitleSaveDirectory` returns the save folder the host hands over (`System::SaveRoot`); the save-data service path stays under `#else`. (3) installing a module's map areas clears the map composite memo with the other geometry caches |
 | `mods/mod_romfs_sources.cpp` | 2 | (1, 2) `base:` is the host's RomFS without the mods' folders, `aoc:` is `PnShim::AocRoot` (the lowest index of `DM_AOC_DIR`, `shim/shim_services.cpp`); Eden Duo's bodies stay under `#else` |
 | `mods/mod_module_host.cpp` | 3 | (1) five headers for the log hunks. (2) integers a module publishes whose name ends in `_failures`, `_hidden`, `_supported`, `_request` or `_version` go to the log when they change (`DM_RT_VALUES=1`: all of them): nothing else shows them on this host. (3) the same for texts ending in `.diag`. `LockMapStateUnlessRaster` is Eden Duo's again (see "The tick rate and the map lock") |
+| `mods/mod_texture_readback.cpp` | 1 | a `static_assert` that `EDEN_DSMOD_TEXTURE_DECODE_BLOCKS` (added to `dsmod_module_extensions.h`, one flag with its comment) is the shim header's `ReadbackDecodeBlocks` |
 | `mods/mod_redraw.cpp` | 2 | (1, 2) a publish that `LockMapStateUnlessRaster` refused for a busy map is counted for the snapshot log line, at `PublishUi`'s two lock sites. The fade step and the publish gate are Eden Duo's |
 | `mods/mod_runtime.cpp` | 4 | (1, 2, 3) the manifest's `gpu_composite` flag does not turn the composite path on (this host has no compositor; the page would show no map) and the log says which path runs. (4) the snapshot log line gains the module's gates and the map counters (`ui_frames`, `map_base_rasters`, `base_ms`, `map_composites`, `incremental`, `composite_ms`, `publish_skipped`, `fade_steps`, `pulse_memo_hits`) |
 | `mods/mod_runtime.h` | 4 | (1) `friend struct PnRtAccess` for the C API. (2, 3) `MaskUnvisited` takes an optional pixel rectangle. (4) the per-area memo of the last map composite (`MapCompositeMemo`) and the map counters |
@@ -345,8 +353,10 @@ marker" stopped being true on 2026-11-14 (made true again in R8).*
 | common/alignment.h, video_core/textures/workers.h | (R1b) `DivideUp`; `ThreadWorker` that runs astc row jobs inline (the Nx asset worker is already a thread) |
 | **R5 shims** | |
 | video_core/dsmod/aux_routing.h | (R8: v1.4.0's header, same hunks) now **Eden's v1.3.5.1 header verbatim** (wheel/pinch mailboxes, CompanionRect/FitCompanion/PanelToCanvas, SecondScreenOptions, companion_context_active, the GPU composite slots) plus PNRT-marked hunks only: a `UiSink` struct + `SetUiSink`, and a forward to it at the end of `PublishUi` / `PublishUiWith` / `PublishUiPartialRects` / `ClearUi` (34 added lines, `diff` shows them) |
-| video_core/dsmod/texture_readback.h, common/dsmod_dev_tools.h, common/device_power_state.h, hid_core/resources/npad/dsmod_pad_gate.h | verbatim Eden copies (pure headers) |
-| video_core/surface.h | the `PixelFormat` names texture_readback.h compares |
+| common/dsmod_dev_tools.h, common/device_power_state.h, hid_core/resources/npad/dsmod_pad_gate.h | verbatim Eden copies (pure headers) |
+| video_core/dsmod/texture_readback.h | Eden's header plus PNRT-marked hunks: the `ReadbackDecodeBlocks` flag (known, valid only with RGBA8) and `ReadbackFormatMatches(guest, want, decode_blocks)` accepting the BC formats for it |
+| video_core/surface.h | the `PixelFormat` names texture_readback.h compares (plus the five BC kinds a decoding request may name) |
+| shim/pn_bc_decode.h | (PNRT's own) BC1 to BC5 block decoder for the readback; checked in `test/svc_test.cpp` |
 | video_core/gpu.h | + `DSModTextureReadbackAvailable()` / `DSModRequestTextureReadback` = `PnShim::ReadbackAvailable` / `ReadbackSubmit` (`shim/shim_readback.cpp`: the Vulkan replay's readback, `dm/gfx/vk_android/vka_readback.h`) |
 | core/core.h | + `Kernel()` (KernelCore), `GetPerfStats()` (zeros), `IsPoweredOn()`/`IsMulticore()` = true, `RunWithGuestThreadsSuspended(fn)` = run fn, `GetDualScreenGuestMailboxEpoch()` = 0, `SaveRoot()`, `SysfontRoot()`; **`process` is now always non-null** (a `KProcess` whose `GetMemory()` is the PnRtMemory accessor) because the runtime's every guest access goes through `OwnerMemory()` = `OwnerProcess()->GetMemory()` |
 | core/hle/kernel/kernel.h, k_auto_object.h, k_thread.h, k_process.h | `KernelCore::RetainApplicationProcess(&epoch)` -> the one process (epoch 1), `IsApplicationProcess` = same pointer; `KScopedAutoObject<T>` = a plain pointer holder (GetPointerUnsafe/SetObject/IsNull); `KThread::GetContext()` non-const (RefuseChangedProcess assigns it); `KProcess::GetMemory()` |
@@ -481,7 +491,7 @@ Host side (dm/peanuts/peanuts_nup.{h,c}, C, over dm/host/nup_image.h): `pn_nup_o
 the package DM_ROMFS names (`<game>.nup:update/<v>/romfs`) as layer 0 and, when the selector is
 not `base` (and not empty), `<game>.nup:base` as layer 1. A lookup (`open`, `list`) tries the
 update first, then the base; `list` merges the two directories, the base's children only where the
-update does not name them. An update package already holds a full RomFS (android/NUP.md), so the
+update does not name them. An update package already holds a full RomFS (peanuts-docs/development/android/NUP.md), so the
 base is a safety net; a base without a RomFS (Pokopia) is simply absent ("+ base (none: ...)").
 Raw entries: pread at the extent; zstd entries: `nup_z_get` on open, held until `close`
 (`nup_z_put`), memcpy from the decompressed buffer. peanuts.c: a DM_ROMFS that `pn_nup_is_spec`

@@ -30,6 +30,13 @@ class Wiring(unittest.TestCase):
         self.assertIn('Look.focusListener(this, this::focusMoved)', t)   # PEANUTS
         self.assertIn('OnGlobalFocusChangeListener', (JAVA.parents[1] / 'peanuts/ingame/Look.java').read_text())   # PEANUTS
 
+    def test_text_input_follows_the_mapping(self):   # PEANUTS(upstream-candidate): the input box over the game takes the game's A and B, not Android's BUTTON_B as Back
+        t = (JAVA / 'TextInput.java').read_text()
+        self.assertIn('InGamePanel.keys(a, e.getDeviceId())', t)   # the pressing controller's own A and B over the game's
+        self.assertIn('PadPanel.role(', t)
+        self.assertIn('new PadPanel.Release()', t)   # the release of the press that opened the box does nothing
+        self.assertIn('static int role(int[] cb, int keyCode)', (JAVA / 'PadPanel.java').read_text())
+
     def test_settings(self):
         self.assertIn('PadPanel.OPEN_NAMES', (JAVA / 'MainActivity.java').read_text())
         self.assertIn('panel_pad', (JAVA / 'Prefs.java').read_text())

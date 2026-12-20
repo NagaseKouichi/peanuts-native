@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	c192a0fb2addcbaf5e4b39fcbf58b4d2f9553b9adfde7b6586d2e5aa7abb4c70
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-27	0.1.9	8f6cda2cd7e49aee188567d6a1e05162013edf292082b6827b0f7f14f0b4b472
 about	The profile comes from Banana Native.
 new	Builds update 1.2.0, and knows the base game 1.0.0 and update 1.1.0. Not tried on a phone yet.	tapionallanaire	575

@@ -37,7 +37,7 @@ import java.util.function.LongSupplier;
  *     crash (two within a minute and Android starts the app's service no more until the app is opened).</li>
  * </ul>
  */
-final class BuildWatch {
+public final class BuildWatch {
     /** No change of a running job (or of an import) and no CPU time used for this long: it hangs */
     static final long HANG_MS = 30 * 60 * 1000L;
     /** No change of a running job for this long is a hang even while the packer uses CPU time (a tool that spins): no step is quiet for anywhere near it */
@@ -420,6 +420,40 @@ final class BuildWatch {
                 } else p.skip(type);
             }
             return tid < 0 ? null : names.get(tid);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The abort_message (field 14) of a native crash's tombstone (ApplicationExitInfo.getTraceInputStream for REASON_CRASH_NATIVE:
+     * debuggerd's tombstone.proto), e.g. Scudo's "Scudo ERROR: internal map failure (error desc=Out of memory)". null when absent or unreadable.
+     */
+    public static String abortMessage(InputStream in, int max) {
+        if (in == null) return null;
+        try (InputStream s = in) {
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            byte[] buf = new byte[64 * 1024];
+            for (int n; (n = s.read(buf)) > 0; ) {
+                if (b.size() + n > max) return null;
+                b.write(buf, 0, n);
+            }
+            return abortMessage(b.toByteArray());
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    static String abortMessage(byte[] tombstone) {
+        try {
+            Proto p = new Proto(tombstone, 0, tombstone.length);
+            while (p.more()) {
+                long key = p.varint();
+                int field = (int) (key >>> 3), type = (int) (key & 7);
+                if (field == 14 && type == 2) return p.string();
+                p.skip(type);
+            }
+            return null;
         } catch (RuntimeException e) {
             return null;
         }

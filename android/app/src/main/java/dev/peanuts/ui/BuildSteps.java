@@ -126,6 +126,7 @@ final class BuildSteps {
             case BuildListener.FILE_DAMAGED: return "Stopped: a game file is damaged";
             case BuildListener.WRONG_VERSION: return "Stopped: untested game version";
             case BuildListener.INVALID_DUMP: return "Stopped: the game files cannot be used";
+            case BuildListener.VERSION_UNPLAYABLE: return "Stopped: it needs another game version";   // PEANUTS: a guest Vulkan game's other version (#2184)
             case BuildListener.STALLED: return "Stopped: it made no progress";
             default: return "Stopped";
         }

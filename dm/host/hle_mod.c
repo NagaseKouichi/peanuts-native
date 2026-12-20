@@ -20,9 +20,13 @@ enum { MOD_MAX = 4 };
 int dm_aoc_usable(int index);   // hle_fs.c
 uint64_t dm_guest_x18(void);    // hle.c, as the next ones (dm.h)
 uint8_t *dm_module_base(const char *name, uint64_t *size);
+const char *dm_main_build_id(void);
+uint64_t vka_frame(void);   // dm/gfx/vk_android: the frame (vka_exec.c), the vertex hook and this thread's viewport request (vka_draw.c)
+extern dm_mod_vertex_hook_t vka_vertex_hook;
+dm_mod_vp_adjust_t *vka_vp_adjust_get(void);
 int gate_obs_present(int id), gate_obs_attached(int id), gate_obs_max(void);
 void gate_obs_set(int id, void (*fn)(uint64_t *regs, int param));
-#define LOG(...) do { flockfile(stderr); fprintf(stderr, "[dm] " __VA_ARGS__); fputc('\n', stderr); funlockfile(stderr); } while (0)   // as dm.h's
+#define LOG(fmt, ...) ((void)fprintf(stderr, "[dm] " fmt "\n", ##__VA_ARGS__))   // as dm.h's: one fprintf call, its arguments evaluated before stderr's lock is taken (#2314)
 enum { GATES = 256 };   // more than any gate number (OBS_MAX, a gate's low 8 bits)
 
 static const dm_mod_hooks_t *g_hooks[MOD_MAX];
@@ -60,9 +64,15 @@ static int host_hooks(const dm_mod_hooks_t *h) {
     g_hooks[g_nhooks] = h; g_nhooks++;
     return 0;
 }
+static int host_vertex_hook(dm_mod_vertex_hook_t fn) {   // one library's: a second is refused (the draw path calls one hook)
+    if (!fn || (vka_vertex_hook && vka_vertex_hook != fn)) { LOG("[RED] mod %s: vertex hook refused (%s)", *g_loading ? g_loading : "library", fn ? "another library's is set" : "none given"); return -1; }
+    vka_vertex_hook = fn;
+    return 0;
+}
 static const dm_mod_host_t g_host = {
     .abi = DM_MOD_ABI, .size = sizeof(dm_mod_host_t), .log = host_log, .module_base = dm_module_base, .guest_x18 = dm_guest_x18, .pad_raw = dm_pad_raw,
     .aoc_usable = dm_aoc_usable, .gate = host_gate, .hooks = host_hooks,
+    .main_build = dm_main_build_id, .frame = vka_frame, .vertex_hook = host_vertex_hook, .vp_adjust = vka_vp_adjust_get,
 };
 
 // The gates the loaded modules name that nothing serves: 1 for each in need[]

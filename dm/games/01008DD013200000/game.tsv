@@ -51,3 +51,9 @@ fps_limit	60
 fps_limit_max	120
 # PEANUTS: at a 20 fps cap Ori walked about half the distance and boot-to-title took ~7x as long (AYN Thor, Turnip 27.0.0-R2, 2026-11-30); 30-120 kept game speed: caps from 30
 fps_limit_min	30
+
+# ---- Qualcomm's driver ----
+# Unity's TiledLightsCulling CullLights (compute 336c494e5c50933f: 8x4 groups, two ballots and a shuffle, subgroup size pinned to 64) crashes Qualcomm's own shader compiler
+# (SIGSEGV at libllvm-qgl.so+0x463e84 at its pipeline's creation, build de2cf4e254 on an Adreno 750, every run). Its subgroup operations as one-invocation subgroups compile;
+# on Turnip the title scene with and without them differs only as two runs of the animated scene do. The key applies on Qualcomm's driver only
+subgroup_one_lane	336c494e5c50933f

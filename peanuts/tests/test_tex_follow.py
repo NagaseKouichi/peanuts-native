@@ -3,8 +3,8 @@ tex_dirty_upload took (a flush over a registered texture, a first use as a sampl
 GPU-written image lies over. It is the default (mode 1) after A/B runs on the AYN Thor; a profile that still sets a key keeps that key's old path, and
 DM_VK_TEX_FOLLOW=0 is the old path with the keys alone, for measurement. The rule's own logic is unit-tested in dm/host/tests/t_android_texfollow.c.
 
-Checked here: the replay's default and its docs row, that no release profile sets either key, and that game.py still builds both keys (profiles that set them
-keep working)."""
+Checked here: the replay's default and its docs row, that no release profile sets either key except those listed in KEPT (a profile that needs a key's old path),
+and that game.py still builds both keys (profiles that set them keep working)."""
 from pathlib import Path
 import os
 import re
@@ -32,24 +32,36 @@ def header(rows):
 
 
 class Default(unittest.TestCase):
-    def test_replay_default_is_on(self):   # one reader, default 1 (no default gate: a proven core fix, docs/development.md "Default gates")
+    def test_replay_default_is_on(self):   # one reader, default 1 (no default gate: a proven core fix, peanuts-docs/development/development.md "Default gates")
         src = (ROOT / 'dm/gfx/vk_android/vka_tex.c').read_text(encoding='utf-8')
         self.assertEqual(re.findall(r'VKA_ENV\("DM_VK_TEX_FOLLOW", (\d+)\)', src), ['1'])
 
     def test_docs_row(self):
-        rows = [ln for ln in (ROOT / 'docs/env_switches.tsv').read_text(encoding='utf-8').splitlines() if ln.startswith('DM_VK_TEX_FOLLOW\t')]
+        rows = [ln for ln in (ROOT / 'peanuts-docs/reference/env_switches.tsv').read_text(encoding='utf-8').splitlines() if ln.startswith('DM_VK_TEX_FOLLOW\t')]
         self.assertEqual(len(rows), 1)
         self.assertIn('default 1', rows[0])
         self.assertEqual(len(rows[0].split('\t')), 3, 'no default gate columns: the new default reaches every game at once')
 
 
-class Profiles(unittest.TestCase):   # the release profiles' rows went with the default, the other profiles' after; a new profile off the release list may still set a key
+# Release profiles that keep both keys, and why: the rule takes their textures too, but an image it alone tracks gets no block-linear write-back of its rendered mips
+# (vka_texfollow.h vka_tf_wb_tracked), and these games read that back with the CPU
+KEPT = {
+    '0100F2C0115B6000': "Tears of the Kingdom: the terrain tiles' rendered mips, moved by the game's memcpy (0.2.0 without the rows: dark ground, black tiles, #2595 #2556)",
+}
+
+
+class Profiles(unittest.TestCase):   # the release profiles' rows went with the default, the other profiles' after, except KEPT; a new profile off the release list may still set a key
+    def test_kept_profiles_set_both_keys(self):
+        for t in KEPT:
+            rows = {tuple(ln.split('\t')[:2]) for ln in (ROOT / 'dm/games' / t / 'game.tsv').read_text(encoding='utf-8').splitlines() if ln and not ln.startswith('#')}
+            self.assertTrue({('tex_flush_upload', 'on'), ('tex_dirty_upload', 'on')} <= rows, t)
+
     def test_no_release_profile_sets_a_key(self):
         release = {ln.strip() for ln in (ROOT / 'peanuts/release-titles.txt').read_text(encoding='utf-8').splitlines() if len(ln.strip()) == 16 and not ln.startswith('#')}
         self.assertGreater(len(release), 100)
         for t in sorted(release):
             tsv = ROOT / 'dm/games' / t / 'game.tsv'
-            if not tsv.is_file(): continue
+            if not tsv.is_file() or t in KEPT: continue
             keys = {ln.split('\t')[0] for ln in tsv.read_text(encoding='utf-8', errors='replace').splitlines() if ln and not ln.startswith('#')}
             self.assertFalse(keys & {'tex_flush_upload', 'tex_dirty_upload'}, t)
 

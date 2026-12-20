@@ -1,3 +1,5 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	9b2901f283edb1c1c034b8474c54ed6e2ddc1b9080356d91209e46a2bd787bde
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-27	0.1.9	afd481be45af7c7e4452c4f5aa5594fd8fc74166a0406b73c7836b3bbac9ade5
 new	Builds update 1.2.1, at its own 30 fps or at 60 fps. Play it with a Turnip driver.	buinghia98	752

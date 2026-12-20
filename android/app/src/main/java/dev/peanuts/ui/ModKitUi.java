@@ -20,7 +20,7 @@ import dev.peanuts.mods.ModStore;
 import dev.peanuts.mods.PortInstall;
 
 /**
- * A converted mod's mod kit on Mods &amp; Cheats (peanuts/docs/BUILD-KITS.md, "Mod kits"): the row under the mod (dev.peanuts.settings.ModsSection) with the version
+ * A converted mod's mod kit on Mods &amp; Cheats (peanuts-docs/development/BUILD-KITS.md, "Mod kits"): the row under the mod (dev.peanuts.settings.ModsSection) with the version
  * it has and whether a newer one is ready, and What's new behind it with Update and Go back. Nothing changes without one of the two.
  */
 public final class ModKitUi {
@@ -117,17 +117,16 @@ public final class ModKitUi {
 
     /** What's new: every version's notes, newest first, the one in use marked, and the way to another version */
     private static void whatsNew(Activity a, String titleId, String name, State s, Consumer<ModKits.Kit> change) {
-        LinearLayout wrap = new LinearLayout(a);
-        wrap.setOrientation(LinearLayout.VERTICAL);
+        Sheet.Body wrap = new Sheet.Body(a);
         List<KitNotes.Note> notes = ModKits.notes(a, titleId, s.port);
         for (int from = 0, to; from < notes.size(); from = to) {
             String v = notes.get(from).version;
             for (to = from; to < notes.size() && notes.get(to).version.equals(v); ) to++;
             ModKits.Kit k = ModKits.find(a, titleId, s.port, v);
-            PUi.add(wrap, KitsUi.version(a, v + (v.equals(s.version) ? ", in use" : k != null && !k.runs() ? ", needs a newer Peanuts Native" : ""), k == null ? null : KitsUi.day(k.date),
-                    notes.subList(from, to), true), 10);
+            wrap.group(KitsUi.version(a, v + (v.equals(s.version) ? ", in use" : k != null && !k.runs() ? ", needs a newer Peanuts Native" : ""), k == null ? null : KitsUi.day(k.date),
+                    notes.subList(from, to), true));
         }
-        if (notes.isEmpty()) PUi.add(wrap, PUi.body(a, "No notes for this mod kit yet."), 10);
+        if (notes.isEmpty()) wrap.text("No notes for this mod kit yet.");
         android.app.AlertDialog.Builder d = PUi.sheet(a, "What's new in " + name, wrap).setNegativeButton(s.update != null ? "Later" : "Close", null);
         if (s.update != null) d.setPositiveButton("Update to " + s.update.version, Feel.confirm((x, w) -> change.accept(s.update)));
         if (s.back != null) d.setNeutralButton("Go back to " + s.back.version, Feel.confirm((x, w) -> change.accept(s.back)));

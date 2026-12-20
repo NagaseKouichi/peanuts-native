@@ -5,7 +5,7 @@ writes; the launcher still offers the limits. This compiles every profile's rows
 
 Kirby and the Forgotten Land's limits keep the game's own frame timer (mode 2, the least wait at [main+0xA76728]+0x2c set to 1). The FPSLocker
 Warehouse row that sets the mode to 0 ([main+0xA76728]+0x50) selects a fixed 1/60 s step that catches a late frame up with up to 10 updates and no drawing, which
-collapsed the overworld to 4-9 fps (GitHub issue #153; dm/games/01004D300C5AE000/README.md, docs/reference/frame-rate.md). These checks keep it from coming back."""
+collapsed the overworld to 4-9 fps (GitHub issue #153; dm/games/01004D300C5AE000/README.md, peanuts-docs/reference/frame-rate.md). These checks keep it from coming back."""
 import pathlib
 import subprocess
 import tempfile

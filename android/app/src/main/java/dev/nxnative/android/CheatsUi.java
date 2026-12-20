@@ -66,11 +66,11 @@ final class CheatsUi {
         items.add(a.getString(R.string.cheats_import_file));
         items.add(a.getString(R.string.cheats_export));
         items.add(a.getString(R.string.cheats_import_zip));
-        new PadFocus.Builder(a).setTitle(a.getString(R.string.cheats_files_title) + " · " + g.name).setItems(items.toArray(new String[0]), (d, w) -> {
+        new dev.peanuts.ui.Sheet(a).setTitle(a.getString(R.string.cheats_files_title) + " \u00b7 " + g.name).setItems(items.toArray(new String[0]), (d, w) -> {
             if (w == 0) return;   // the game's own file: nothing to do
             if (w <= imported.size()) {
                 File f = imported.get(w - 1);
-                new PadFocus.Builder(a).setTitle(a.getString(R.string.cheats_remove) + " " + f.getName() + "?")
+                new dev.peanuts.ui.Sheet(a).setTitle(a.getString(R.string.cheats_remove) + " " + f.getName() + "?")
                         .setMessage("Its cheats leave the in-game panel from the next start. The game's own file stays.")
                         .setPositiveButton(a.getString(R.string.cheats_remove), (x, y) -> { Cheats.remove(folder, f.getName()); again.run(); })
                         .setNegativeButton("Cancel", null).show();

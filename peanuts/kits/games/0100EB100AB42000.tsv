@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.0.3	2026-12-07	0.1.11
+version	1.0.3	2026-12-07	0.2.0	a72dfebff707f3f677ee63d0f4f98c7105ac8bd432a0b74f42602c41e2bbdeea
 changed	The game's GPU timing is now what the app does for every game, so this kit no longer sets it. Nothing changes in play.	igawa6
 version	1.0.2	2026-11-29	0.1.10	60e7b11a915db261ba1f011cad7e7b29867190536d6d5486c2602ee0e758964b
 fixed	Dark scenes and missing health bars are right.	shamonj03	950

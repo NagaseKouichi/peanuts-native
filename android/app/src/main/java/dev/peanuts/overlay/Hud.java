@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.os.BatteryManager;
+import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
@@ -12,8 +13,10 @@ import android.text.style.RelativeSizeSpan;
 import android.text.style.TypefaceSpan;
 
 import dev.peanuts.Bridge;
+import dev.peanuts.ui.DeviceStats;
 import dev.peanuts.ui.GameStats;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -71,6 +74,9 @@ public final class Hud {
 
     /** The style: "table" until the player picked one */
     static String style(SharedPreferences p) { return p.getString(STYLE, "table"); }   // PEANUTS: Table stays the default; the pill is a choice (#538)
+
+    /** Whether the overlay style is "classic" */
+    public static boolean classic(Context c) { return "classic".equals(style(prefs(c))); }
 
     /** The place: the player's, else the top centre for the pill and the top right for the taller table and classic blocks */
     static String corner(SharedPreferences p) { return p.getString(CORNER, "pill".equals(style(p)) ? "tc" : "tr"); }
@@ -141,7 +147,10 @@ public final class Hud {
         float low = n >= 10 ? FrameStats.onePercentLowFps(frames, n) : Float.NaN;
         if (low1 && !Float.isNaN(low)) rows.add(row(0, "1% low", fmt("%.0f", low), -1, FrameStats.lowLevel(low, target)));
         if (ft) rows.add(row(0, "Frame", fmt("%.1f ms", rate[2]), -1, pace));
-        if (has.test("gpu") && fresh && rate[5] >= 0) rows.add(row(0, "GPU", fmt("%.1f ms", rate[5]), -1, 0));
+        if (has.test("gpu")) {
+            String gpuVal = gpuText(rate[5], fresh);
+            if (!gpuVal.isEmpty()) rows.add(row(0, "GPU", gpuVal, -1, 0));
+        }
         // the main cluster's clock cap (Overlay.mainCap), not its load: never coloured, as a cap is not a fault (the fps, frame and graph show when it slows the game)
         if (has.test("cpu") && !Float.isNaN(cap)) rows.add(row(0, "CPU clock", fmt("%.0f%%", cap * 100f), -1, 0));
         if (has.test("soc")) {
@@ -171,16 +180,36 @@ public final class Hud {
         return scaled(build(rows), Math.max(25, Math.round(scale * PILL_BASE * tableFit)));
     }
 
+    private static final DeviceStats deviceStats = new DeviceStats(new File("/"));
+    private static int gpuBusy = -1, gpuMhz = -1;
+    private static long gpuAt;
+    private static boolean gpuRead;
+
+    /** GPU load % and clock (MHz) via DeviceStats (sampled at most once per second; -1 when kgsl is unreadable) plus frame time in ms */
+    public static String gpuText(float ms, boolean fresh) {
+        long now = SystemClock.elapsedRealtime();
+        if (!gpuRead || now - gpuAt >= 900L) {
+            gpuAt = now;
+            gpuRead = true;
+            gpuBusy = deviceStats.gpuBusy();
+            gpuMhz = deviceStats.gpuMhz();
+        }
+        return FrameStats.gpuText(ms, fresh, gpuBusy, gpuMhz);
+    }
+
     private static float watts = Float.NaN;
-    private static int powerTicks;
-    private static boolean wasCharging;
+    private static long powerAt;
+    private static boolean powerRead, wasCharging;
 
     /**
      * The power in watts, read as the bottom screen stats page reads it (StatsView.battery: the battery's current and voltage, GameStats), every second and averaged
-     * over about 6 s; while charging, what goes into the battery. NaN where the current does not read
+     * with a time constant of about 3 s (0.3 of each new reading); while charging, what goes into the battery. NaN where the current does not read
      */
-    private static float power(Context c, boolean charging) {
-        if (powerTicks++ % 2 != 0 && !Float.isNaN(watts) && charging == wasCharging) return watts;
+    public static float power(Context c, boolean charging) {
+        long now = SystemClock.elapsedRealtime();
+        if (powerRead && now - powerAt < 900L && charging == wasCharging) return watts;
+        powerAt = now;
+        powerRead = true;
         if (charging != wasCharging) watts = Float.NaN;   // charging and draining are two different currents
         wasCharging = charging;
         BatteryManager bm = c.getSystemService(BatteryManager.class);
@@ -412,7 +441,8 @@ public final class Hud {
             int lv = FrameStats.batteryLevel(batTemp);
             if (has.test("battery") || lv > 0) {
                 icon(d, IconSpan.BATTERY, lv);
-                put(d, (lv > 0 && !Float.isNaN(batTemp) ? String.format(Locale.ROOT, "%.0f° ", batTemp) : "") + batLevel + "%", secondary(lv), SECONDARY_SIZE, false);
+                float w = has.test("power") ? power(c, charging) : Float.NaN;
+                put(d, (lv > 0 && !Float.isNaN(batTemp) ? String.format(Locale.ROOT, "%.0f° ", batTemp) : "") + batLevel + "%" + FrameStats.powerText(w, charging), secondary(lv), SECONDARY_SIZE, false);
             }
         }
         if (memTotal > 0) {

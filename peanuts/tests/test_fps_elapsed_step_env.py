@@ -1,4 +1,4 @@
-"""The elapsed-time frame step is a profile fact, not a build ID in the host (peanuts/docs/ARCHITECTURE.md P5): game.tsv fps_step_elapsed 1 (Profile.elapsedFrameStep)
+"""The elapsed-time frame step is a profile fact, not a build ID in the host (peanuts-docs/project/ARCHITECTURE.md P5): game.tsv fps_step_elapsed 1 (Profile.elapsedFrameStep)
 makes the launcher pass DM_FPS_ELAPSED_STEP=1, which loader.c reads under the same condition it had (Android, a frame-rate target). The state page it writes exists only
 for the main build a profile's frame step names (patches.py FRAME_STEP or patches.tsv step_* rows), so the step stays gated by that build: every profile with the key names a FRAME_STEP build that is one of
 its build rows."""

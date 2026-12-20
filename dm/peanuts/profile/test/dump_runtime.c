@@ -48,12 +48,9 @@ int main(int argc, char **argv) {
     printf("shader_key_skip_len=%llu\n", (unsigned long long)p->shader_key_skip_len);
     printf("render_cond=%d\n", (int)p->render_cond);
     printf("tex_dirty_upload=%d\n", (int)p->tex_dirty_upload);
-    printf("tex_dyn_slots=%d\n", (int)p->tex_dyn_slots);
     printf("tex_soft=%d\n", (int)p->tex_soft);
     printf("gpu_ts_segment=%d\n", (int)p->gpu_ts_segment);
-    printf("draw_barriers_game=%d\n", (int)p->draw_barriers_game);
     printf("vconv_range=%d\n", (int)p->vconv_range);
-    printf("av1_dav1d=%d\n", (int)p->av1_dav1d);
     printf("romfs_subst=%s\n", p->romfs_subst);
     printf("nwindow_fn=%d\n", (int)p->nwindow_fn);
     printf("nsubgroup_one_lane=%d\n", (int)p->nsubgroup_one_lane);
@@ -61,30 +58,24 @@ int main(int argc, char **argv) {
     printf("nmesh_prepass_cut=%d\n", (int)p->nmesh_prepass_cut);
     printf("nfps_steps=%d\n", (int)p->nfps_steps);
     printf("ndrs_ctl=%d\n", (int)p->ndrs_ctl);
-    printf("nres_levels=%d\n", (int)p->nres_levels);
-    printf("low_ram_place_part_mb=%d\n", (int)p->low_ram_place_part_mb);
-    printf("low_ram_img_cache_max_mb=%d\n", (int)p->low_ram_img_cache_max_mb);
-    printf("low_ram_app_pool_mb=%d\n", (int)p->low_ram_app_pool_mb);
-    printf("place_join_mb=%d\n", (int)p->place_join_mb);
     printf("push_desc_qcom_old_off=%d\n", (int)p->push_desc_qcom_old_off);
-    printf("render_default_out=%s\n", p->render_default_out);
-    printf("nrender_cfg=%d\n", (int)p->nrender_cfg);
-    printf("nrt_pool=%d\n", (int)p->nrt_pool);
-    printf("tex_pool_range=%d\n", (int)p->tex_pool_range);
     printf("avc_low_latency=%d\n", (int)p->avc_low_latency);
     printf("movie_nv12_colorspace=%d\n", (int)p->movie_nv12_colorspace);
     printf("sb_gw=%d\n", (int)p->sb_gw);
     printf("image_raw32=%d\n", (int)p->image_raw32);
     printf("tbuf_copy_off=%d\n", (int)p->tbuf_copy_off);
     printf("sparse_plain_all=%d\n", (int)p->sparse_plain_all);
-    printf("avc_reorder=%d\n", (int)p->avc_reorder);
     printf("baseline=%d\n", (int)p->baseline);
     printf("address_space=%d\n", (int)p->address_space);
+    printf("ikb_appear_delay=%d\n", (int)p->ikb_appear_delay);
+    printf("ikb_word_guard=%d\n", (int)p->ikb_word_guard);
+    printf("audio_clock_own=%d\n", (int)p->audio_clock_own);
+    printf("depth_mode=%d\n", (int)p->depth_mode);
+    printf("mem_fileback=%d\n", (int)p->mem_fileback);
+    printf("pool_giveback_async=%d\n", (int)p->pool_giveback_async);
 // END GENERATED: scalar-dump
     for (int i = 0; i < (int)p->nmod; i++) printf("modules[%d]=%s\n", i, p->modules[i]);
     for (int i = 0; i < (int)p->ndisplay_versions; i++) printf("display_versions[%d]=%s,%s\n", i, p->display_versions[i].build, p->display_versions[i].ver);
-    printf("has_shared_font_ttf=%d\n", (int)p->has_shared_font_ttf);
-    printf("shared_font_ttf=%d\n", (int)p->shared_font_ttf);
     for (int i = 0; i < (int)p->nwindow_fn; i++) printf("window_fn[%d]=%s,%llu,%llu,%u,%u\n", i, p->window_fn[i].build, (unsigned long long)p->window_fn[i].wfn, (unsigned long long)p->window_fn[i].hfn, p->window_fn[i].w, p->window_fn[i].h);
     for (int i = 0; i < (int)p->nsubgroup_one_lane; i++) printf("subgroup_one_lane[%d]=%llu\n", i, (unsigned long long)p->subgroup_one_lane[i]);
     for (int i = 0; i < (int)p->nmesh_vegetation_cut; i++) printf("mesh_vegetation_cut[%d]=%llu\n", i, (unsigned long long)p->mesh_vegetation_cut[i]);
@@ -95,26 +86,5 @@ int main(int argc, char **argv) {
         printf("\n");
     }
     for (int i = 0; i < (int)p->ndrs_ctl; i++) printf("drs_ctl[%d]=%s,%llu,%llu,%llu,%llu\n", i, p->drs_ctl[i].build, (unsigned long long)p->drs_ctl[i].params, (unsigned long long)p->drs_ctl[i].pick, (unsigned long long)p->drs_ctl[i].budget, (unsigned long long)p->drs_ctl[i].preset);
-    for (int i = 0; i < (int)p->nres_levels; i++) {
-        printf("res_levels[%d]=%s,%llu,%u,%u", i, p->res_levels[i].build, (unsigned long long)p->res_levels[i].table, p->res_levels[i].n, p->res_levels[i].nl);
-        for (unsigned k = 0; k < p->res_levels[i].nl && k < 12; k++) printf(",%llu:%u", (unsigned long long)p->res_levels[i].l[k].off, p->res_levels[i].l[k].len);
-        printf("\n");
-    }
-    printf("render_quality=%d,%d,%d,%d\n", (int)p->render_quality[0], (int)p->render_quality[1], (int)p->render_quality[2], (int)p->render_quality[3]);
-    for (int i = 0; i < (int)p->nrender_cfg; i++) {
-        const dm_pf_render_cfg_t *r = &p->render_cfg[i];
-        printf("render_cfg[%d]=%s,%llu,%u,%u,%u,%u,%u,%u,%u,%u,%u", i, r->build, (unsigned long long)r->table, r->n, r->stride, r->out_off, r->ren_off, r->orig_w, r->orig_h, r->max_w, r->max_h, r->min_h);
-        for (unsigned k = 0; k < r->n && k < 8; k++) printf(",%ux%u/%ux%u", r->sz[k][0], r->sz[k][1], r->sz[k][2], r->sz[k][3]);
-        printf("\n");
-    }
-    for (int i = 0; i < (int)p->nrt_pool; i++) {
-        const dm_pf_rt_pool_t *t = &p->rt_pool[i];
-        printf("rt_pool[%d]=%s,%s,%llu,%u,%u,%u,%u", i, t->build, t->module, (unsigned long long)t->off, t->word, t->base_mb, t->nt, t->out_h);
-        for (unsigned k = 0; k < t->nt && k < 4; k++) printf(",%u=%ux%u", t->mb[k], t->max_w[k], t->max_h[k]);
-        printf("\n");
-    }
-    printf("has_nvn_api=%d\n", (int)p->has_nvn_api);
-    printf("nvn_api_major=%d\n", (int)p->nvn_api_major);
-    printf("nvn_api_minor=%d\n", (int)p->nvn_api_minor);
     return 0;
 }

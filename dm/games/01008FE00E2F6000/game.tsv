@@ -37,5 +37,4 @@ shader_note	23250 shaders shared by v0 and v1179648
 # PEANUTS: Android presentation caps.
 fps_limit_present	1
 fps_limit_min	30
-fps_limit_max	60
 fps_modes	30,60

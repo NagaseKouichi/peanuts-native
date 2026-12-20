@@ -46,7 +46,7 @@ LÖVE's graphics module is its own OpenGL backend, so its choices follow what th
 
 ## Rewriter
 
-- The spin-wait search through stores found 12 loops in `main` instead of 9; one is a parser state that leaves on the next pass (`main+0x1f4600`) ([development.md, Power](../../../docs/development.md#power)).
+- The spin-wait search through stores found 12 loops in `main` instead of 9; one is a parser state that leaves on the next pass (`main+0x1f4600`) ([development.md, Power](../../../peanuts-docs/development/development.md#power)).
 
 ## Mac routes
 
@@ -56,13 +56,13 @@ LÖVE's graphics module is its own OpenGL backend, so its choices follow what th
 
 General host changes first needed here; each applies to every game:
 
-- **Resolved: Homebrew .NET runtime discovery** for the shader tools: [Homebrew .NET is on PATH but apphosts cannot find the runtime](../../../docs/reference/packing.md#homebrew-net-is-on-path-but-apphosts-cannot-find-the-runtime).
-- **The GL layer's core-profile paths** (`GL_CONTEXT_PROFILE_MASK`, persistently mapped buffers and fences, attribute bindings and current values, uniform queries, texture storage, 3D and array textures, swizzles, mipmaps, base-vertex and instanced draws, blits) in `hle_gl.m`, and **`DM_GL_STUBS=1`**: [The GL core profile and persistently mapped buffers](../../../docs/reference/rendering.md#the-gl-core-profile-and-persistently-mapped-buffers), [GL uniforms, pipelines and attributes](../../../docs/reference/rendering.md#gl-uniforms-pipelines-and-attributes), [GL textures, swizzles and uploads](../../../docs/reference/rendering.md#gl-textures-swizzles-and-uploads), [GL draws and framebuffers](../../../docs/reference/rendering.md#gl-draws-and-framebuffers), [Which GL functions a game calls](../../../docs/reference/rendering.md#which-gl-functions-a-game-calls).
+- **Resolved: Homebrew .NET runtime discovery** for the shader tools: [Homebrew .NET is on PATH but apphosts cannot find the runtime](../../../peanuts-docs/reference/packing.md#homebrew-net-is-on-path-but-apphosts-cannot-find-the-runtime).
+- **The GL layer's core-profile paths** (`GL_CONTEXT_PROFILE_MASK`, persistently mapped buffers and fences, attribute bindings and current values, uniform queries, texture storage, 3D and array textures, swizzles, mipmaps, base-vertex and instanced draws, blits) in `hle_gl.m`, and **`DM_GL_STUBS=1`**: [The GL core profile and persistently mapped buffers](../../../peanuts-docs/reference/rendering.md#the-gl-core-profile-and-persistently-mapped-buffers), [GL uniforms, pipelines and attributes](../../../peanuts-docs/reference/rendering.md#gl-uniforms-pipelines-and-attributes), [GL textures, swizzles and uploads](../../../peanuts-docs/reference/rendering.md#gl-textures-swizzles-and-uploads), [GL draws and framebuffers](../../../peanuts-docs/reference/rendering.md#gl-draws-and-framebuffers), [Which GL functions a game calls](../../../peanuts-docs/reference/rendering.md#which-gl-functions-a-game-calls).
 - **`loader_census.py` following registers** (LÖVE's glad), and `vkGetInstanceProcAddr` left out of `profile_guess.py`'s Vulkan count: same section.
-- **GL shaders captured at run time** (`DM_GL_CAPTURE`, `gl_capture.tsv`, the NSP script's `capture_shaders`): [development.md, The packing script in detail](../../../docs/development.md#the-packing-script-in-detail).
-- **A renderer opened without an event** starts the render thread (`ar_open`): [A renderer opened without an event](../../../docs/reference/audio.md#a-renderer-opened-without-an-event).
+- **GL shaders captured at run time** (`DM_GL_CAPTURE`, `gl_capture.tsv`, the NSP script's `capture_shaders`): [development.md, The packing script in detail](../../../peanuts-docs/development/development.md#the-packing-script-in-detail).
+- **A renderer opened without an event** starts the render thread (`ar_open`): [A renderer opened without an event](../../../peanuts-docs/reference/audio.md#a-renderer-opened-without-an-event).
 - **The Tap pad layout** (`pad_layout touch`, `DmGamepad.m`): [dm/games/README.md](../README.md).
 
 ## Open
 
-- The player-facing [README](../../../docs/nxnative.md) says the games outside its 2D list start in the 3D layout; Balatro starts in Tap (its gallery entry says "played by touch").
+- The player-facing [README](../../../peanuts-docs/reference/nxnative.md) says the games outside its 2D list start in the 3D layout; Balatro starts in Tap (its gallery entry says "played by touch").

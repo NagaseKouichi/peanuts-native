@@ -58,7 +58,7 @@ int main(int argc, char **argv) {
     (void)argv;
     signal(SIGALRM,timeout);alarm(10);
     unsetenv("DM_OE_SCRIPT");
-    setenv("DM_PREEMPT", argc > 1 ? "1" : "0", 1);
+    setenv("DM_CORE_PREEMPT", argc > 1 ? "1" : "0", 1);
     svc_thread_main_init();
     thr_t *self=cur();self->mask=1;self->core=0;self->prio=44;
     uint64_t r[32] = {0, (uint64_t)notify, 0, 0, 28, 0};

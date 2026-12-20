@@ -1,0 +1,44 @@
+# Professor Layton and the New World of Steam: update 1.0.1 (v65536), Unreal Engine 5.8.1 (IoStore, pak version 12), NVN, SDK 21. Written by the survey (dm/games/profile_guess.py)
+# and shader_split.py; the memory keys are the survey's Unreal layout, as FANTASY LIFE i's (LEVEL5, Unreal), with the NPDM's 39-bit address space
+
+# ---- Identity ----
+title_id	01007E301AA90000
+program_id	01007E301AA90000
+
+# ---- App ----
+name	Professor Layton and the New World of Steam
+ipa	ProfessorLaytonNewWorldOfSteam.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v65536	1.0.1	main=cfeb7d84b13a6ab5c49ad4eb4ab2ce3a	subsdk0=070207ee2e345e1d67a6dcb30aacd4d9	sdk=a54aeb48bc09ad696a3eca7e7da37105
+package	v65536
+shader_versions	v65536
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 sdk
+romfs_marker	L5LT_UE/Content/Paks/L5LT_UE-Switch.ucas
+zip_store	.nro:.pak:.txt:.ucas:.utoc
+
+# ---- Memory ----
+# Unreal: nninitStartup reserves a 62 GB address region (AYN Thor: "address region 62.00 GB at alias +1.00 GB"); the allocator runs on the host zone (FMallocBinned3 cut), footprint peak 2.9 GB in play
+mem_reserve	0x1028000000
+# the alias region the 39-bit address space gives (checked on the AYN Thor, Turnip 27.0.0-R2)
+mem_alias	0x1000000000
+# the NPDM declares 20 MB of system resource
+sys_resource	0x1400000
+# the NPDM declares a 39-bit address space: the Switch's 64 GB alias region, reserved without commit
+address_space	39
+
+# ---- Frame rate ----
+# Time-based (DefaultEngine.ini bUseFixedFrameRate=False): on an AYN Thor a cutscene's cut came 29.8 s after its fade-in at a 60 cap and 29.5 s at 30. The Switch build caps
+# itself at 30 (SwitchDeviceProfiles.ini t.MaxFPS=30); 60 is offered, not the default: on the Thor it was not held in heavier scenes (GPU busy p90 19.6 ms, 6.5 % of frames dropped)
+present_interval	display
+fps_limit	30
+fps_limit_max	120
+
+# ---- Shader split ----
+# the decoded shader code archives: the engine's global shaders and the game's material shaders
+shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
+shader_note	Professor Layton and the New World of Steam shaders

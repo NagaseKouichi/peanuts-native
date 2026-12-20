@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.1.3	2026-12-10	0.2.0	a42917e8c41aa0e1fbc8241b9a44e5db499ef6f2656d86865e280dc622723fb2
+changed	The 60 fps speed fix comes with this kit now as data, and conditional rendering is on for every game, so this kit no longer sets it. The game's code is rewritten once at its next build; the shaders are kept. Nothing changes in play.	igawa6	1933,1937
 version	1.1.2	2026-11-29	0.1.10	b392bf9f5caf0b9d4c9161daaeebfba2565ec3c45c6da54179aaad1d6065db90
 fixed	Mods that change the same files as the 60 fps speed fix work with it.	catmona	685
 version	1.1.1	2026-11-28	0.1.10

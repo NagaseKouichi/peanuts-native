@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** FixFinder on the JVM, driven by dm/tools/tests/test_android_fixfinder.py: args are docs/advanced_settings.tsv and dm/tools/advanced_fix.tsv; prints "ok" or the failures, one a line */
+/** FixFinder on the JVM, driven by dm/tools/tests/test_android_fixfinder.py: args are peanuts-docs/reference/advanced_settings.tsv and dm/tools/advanced_fix.tsv; prints "ok" or the failures, one a line */
 public final class FixFinderJvmTest {
     static int bad;
     static void check(boolean c, String what) { if (!c) { bad++; System.out.println("FAIL " + what); } }

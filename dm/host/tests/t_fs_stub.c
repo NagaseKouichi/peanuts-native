@@ -17,6 +17,7 @@ int g_test_users = 1;
 int dm_account_users(void) { return g_test_users; }
 // the guest scheduler (hle_thread.c): no guest threads, so no handoff to leave
 void dm_thread_service_request(void) {}
+void dm_thread_save_request(void) {}   // PEANUTS
 // no mod library (hle_mod.c): each hook gives the host's own answer
 const char *dm_mod_rom_redirect(const char *rest) { (void)rest; return NULL; }
 void dm_mod_save_commit_extra(const char *name, const char *work_dir) { (void)name; (void)work_dir; }

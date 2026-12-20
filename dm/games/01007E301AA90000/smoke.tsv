@@ -1,0 +1,9 @@
+# Boot smoke route for peanuts/scripts/device_smoke.py (a phone's route only; the Mac harness skips it): key <TAB> value
+# An empty save through the boot to the Select Language screen, no presses. AYN Thor, Turnip 27.0.0-R2, 1.0.1: with the shader library prepared, frame 300 about 9 s
+# and frame 600 about 14 s after Play, 59-60 fps on that screen; a first start prepares 1,792 programs for about 44 s before the game starts (README.md, Tested on)
+android_save	new
+android_secs	120
+android_reach	1200@90
+android_window	60	20
+android_shots	70,100
+android_hang	20

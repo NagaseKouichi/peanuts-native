@@ -232,7 +232,7 @@ int main(void) {
     signal(SIGALRM, on_alarm);
     alarm(10);
     unsetenv("DM_OE_SCRIPT");
-    setenv("DM_PREEMPT", "0", 1);
+    setenv("DM_CORE_PREEMPT", "0", 1);
     svc_thread_main_init();
     oe_reset();
 

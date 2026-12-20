@@ -1,0 +1,33 @@
+# BioShock Infinite: The Complete Edition (0100D560102C8000), update 1.0.1 (v65536), SDK 9.3.1, Unreal Engine 3 on NVN.
+# Format: see dm/games/README.md
+# ---- Identity ----
+title_id	0100D560102C8000
+program_id	0100D560102C8000
+
+# ---- App ----
+name	BioShock Infinite: The Complete Edition
+ipa	BioShockInfiniteTheCompleteEdition.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v65536	1.0.1	main=48681f1d90704f6c802cb5a0afc25a34	sdk=ad3fdfbd62a5f4b082d385ffe420d440
+package	v65536
+shader_versions	v65536
+
+# ---- Files ----
+modules	main sdk
+romfs_marker	XGame/CookedNX_FR/GlobalShaderCache-NX.bin
+zip_store	.bik:.bnk:.pck:.tfc:.xxx
+
+# ---- Memory ----
+# main.npdm declares 0 MB system resource (IsVirtualAddressMemoryEnabled = false); 4 GB block with 128 MB mem_used for rewritten modules
+mem_reserve	0x100000000
+mem_alias	0x10000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+sys_resource	0x0
+mem_used	0x8000000
+
+# ---- Shader split ----
+shader_groups	/XGame/CookedNX_FR/GlobalShaderCache=global /XGame/CookedNX_FR/=xgame /DLC/DLCA/=dlca /DLC/DLCB/=dlcb /DLC/DLCC/=dlcc
+shader_note	Unreal Engine 3 DNBC shader caches (GlobalShaderCache-NX.bin and CookedNX_FR .xxx packages)

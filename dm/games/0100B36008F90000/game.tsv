@@ -1,0 +1,50 @@
+# Game profile of INAZUMA ELEVEN: Victory Road (Switch, update 7.0.0 = v1048576). Provisional: memory keys from the survey (the NPDM), mem_used from the module sizes
+# Format: see dm/games/README.md
+# LEVEL5's engine on SDK 20.5.15, NVN; CRIWARE audio and movies (NintendoSDK_movie in subsdk0). Files in CRI CPK archives under data/packs/; shaders are Level-5
+# NNDXDHSC single-stage objects (shader_split.py nndx_shader). The base game alone stops at START GAME ("Please apply the latest update")
+
+# ---- Identity ----
+title_id	0100B36008F90000
+program_id	0100B36008F90000
+
+# ---- App ----
+name	INAZUMA ELEVEN: Victory Road
+ipa	InazumaElevenVictoryRoad.ipa
+app_category	public.app-category.sports
+
+# ---- Versions ----
+build	v1048576	7.0.0	main=61af58dcea549efa587698d737695f59	subsdk0=3904a8dee6801472d56bd4921378df27	sdk=190030518b5d64e5d87b84bc54661af9
+package	v1048576
+shader_versions	v1048576
+
+# ---- Files ----
+modules	main subsdk0 sdk
+romfs_marker	data/packs/4c5e1ac99f3aac0ad0701ec49cda3ae3.cpk
+zip_store	.bin:.cpk:.nro:.usm
+
+# ---- Memory ----
+# the NPDM declares 16 MB of system resource and a 39-bit address space; main sets no heap and maps its memory itself (5 GB block, 4.375 GB alias region)
+mem_reserve	0x140000000
+mem_alias	0x118000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+address_space	39
+sys_resource	0x1000000
+# the modules are 96.8 MB before the rewrite, past the default 64 MB of used memory the game subtracts from the total it maps
+mem_used	0x7000000
+baseline	1
+
+# ---- Frame rate (FPSLocker Warehouse 7.0.0, build 61AF58DCEA549EFA: its FPS lock flag, the byte at main+0x3bc8917, cleared; main+0xcba388 reads it) ----
+# the game holds 30 fps (present interval 2) on the Switch; with the lock off the frame limit decides the rate (to be measured: README.md, "Frame rate")
+present_interval	display
+fps_limit	60
+fps_limit_max	120
+fpslocker	61af58dcea549efa587698d737695f59	zero_u8	@0x3bc8917	1	0
+
+# ---- Options ----
+# the luminance chain's compute shaders bind 4-byte storage buffers and average 64 floats there (the Switch does not bounds-check): bound unbounded, the eye adaptation
+# reads the real average; bound at 4 bytes every 3D scene washed out to white (README.md, "Rendering")
+
+# ---- Shader split (shader_split.py: NNDXDHSC objects in the data CPKs and in the NRO modules) ----
+shader_groups	/data/=data /.nrr/=nrr /nro/=nro
+shader_note	INAZUMA ELEVEN: Victory Road shaders

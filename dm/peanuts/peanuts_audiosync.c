@@ -71,6 +71,11 @@ void pn_as_frame(uint64_t now_ns, int fps) {
     atomic_store_explicit(&g_last_frame_ns, now_ns, memory_order_relaxed);
 }
 
+void pn_as_frame_ns(uint64_t now_ns, uint64_t dt_ns) {
+    atomic_fetch_add_explicit(&g_game_ns, dt_ns, memory_order_relaxed);
+    atomic_store_explicit(&g_last_frame_ns, now_ns, memory_order_relaxed);
+}
+
 static double bessel_i0(double x) { double s = 1, t = 1; for (int k = 1; k < 30; k++) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; } return s; }
 static void taps_init(void) {
     const double beta = 7.0, pi = 3.14159265358979323846;

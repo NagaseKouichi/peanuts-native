@@ -1,17 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- What Android's backup and device transfer leave out (the manifest's dataExtractionRules): the keys, the firmware and the Lossless Scaling DLL the
-     player brought (never copied to an account or another device), and the remembered build job (ondevice.xml), whose files a new install does not have -->
+     player brought (never copied to an account or another device), the Nextendo sign-ins (sealed with a key only this device holds), and the remembered build job (ondevice.xml), whose files a new install does not have -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="keys" />
         <exclude domain="file" path="firmware" />
         <exclude domain="file" path="lsfg" />
+        <exclude domain="file" path="nextendo" />
         <exclude domain="sharedpref" path="ondevice.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="keys" />
         <exclude domain="file" path="firmware" />
         <exclude domain="file" path="lsfg" />
+        <exclude domain="file" path="nextendo" />
         <exclude domain="sharedpref" path="ondevice.xml" />
     </device-transfer>
 </data-extraction-rules>

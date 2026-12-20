@@ -68,4 +68,13 @@ static inline const char *uem_check(const struct uem_row *r, unsigned nslot, uin
     if (r->obj < data_off || r->obj > size - 8) return "its object is not in main's data";
     return NULL;
 }
+
+// The rewriter's cut of Unreal Engine 3's GMalloc setup (patch_nso.py ue3_gmalloc_sites; fixups UE3_GMALLOC_OBJ, UE3_GMALLOC_VT, UE3_GMALLOC_CUT) as a row of layout UE3 (out), checked
+// as a profile's row is: aligned and inside main (uem_check). The host then reads main's word at the cut, which must be a b (uem_cut_is_b): the rule's, not the setup's own code
+static inline const char *uem_rule_row(uint64_t obj, uint64_t vt, uint64_t cut, struct uem_row *out, unsigned nslot, uint64_t text_end, uint64_t ro_off, uint64_t data_off, uint64_t size) {
+    *out = (struct uem_row){ UE3, obj, vt, cut, 0 };
+    if (!obj || !vt || !cut || obj % 8 || vt % 8 || cut % 4) return "the rewriter's cut is not aligned";
+    return uem_check(out, nslot, text_end, ro_off, data_off, size);
+}
+static inline int uem_cut_is_b(uint32_t w) { return w >> 26 == 0x05; }
 #endif

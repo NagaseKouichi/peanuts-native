@@ -11,8 +11,9 @@ app_category	public.app-category.games
 
 # ---- Versions ----
 build	v65536	1.1.14	main=30daeef64b06974ca04d63e78e587766	subsdk0=c781dd63daf0ddcdb9975da50a198f93	sdk=2aef2cffb104ee7c9e212fd2f4c731e9
-package	v65536
-shader_versions	v65536
+build	v327680	1.1.15.1027	main=cd9af768102ed946bf265100f3ccdeed	subsdk0=c781dd63daf0ddcdb9975da50a198f93	sdk=2aef2cffb104ee7c9e212fd2f4c731e9
+package	v327680
+shader_versions	v65536 v327680
 
 # ---- Files ----
 modules	main subsdk0 sdk
@@ -36,7 +37,7 @@ shader_note	Outer Wilds shaders (Unity assets and main)
 # ---- Frame rate ----
 # The game runs at 30 on the Switch: its one quality level ("Switch") has vSyncCount 2, and it sets Time.fixedDeltaTime to 1/30 at run time (the TimeManager in
 # globalgamemanagers has 1/60), so physics, the player and the camera step 30 times a second. Read live with DM_CTL memdump (2026-12-06): targetFrameRate -1,
-# vSyncCount 2, fixedDeltaTime 0.0333. The fps_lock rows keep both at the cap: Unity's managers are a table at main+0x4c83608 (GetManagerFromContext, main+0x5c6fb0),
+# vSyncCount 2, fixedDeltaTime 0.0333. The fps_lock rows follow the engine target (60 Hz at the 40 fps cap). On v65536 Unity's managers are a table at main+0x4c83608 (GetManagerFromContext, main+0x5c6fb0),
 # QualitySettings index 11 (levels at +0x30, 0xa8 bytes each, vSyncCount at +0x68; set_vSyncCount main+0xe48d70), TimeManager index 7 (SetFixedDeltaTime
 # main+0x643ce4 writes the step at +0x48 and +0x50 and its rate at +0x58). Display pacing presents each frame at the cap. Caps offered 30 (the default), 40, 60
 present_interval	display
@@ -46,6 +47,11 @@ fps_lock	30daeef64b06974ca04d63e78e587766	vsyncs_i32	0x4c83660/0x30/0x68	1	0	Uni
 fps_lock	30daeef64b06974ca04d63e78e587766	secs_f32	0x4c83640/0x48	1	0	Unity fixedDeltaTime
 fps_lock	30daeef64b06974ca04d63e78e587766	secs_f32	0x4c83640/0x50	1	0	Unity fixedDeltaTime (second copy)
 fps_lock	30daeef64b06974ca04d63e78e587766	fps_f32	0x4c83640/0x58	1	0	Unity fixed rate
+# v327680: the Unity getters and setters resolve slots 11 and 7 at the new addresses below (README.md, Frame rate).
+fps_lock	cd9af768102ed946bf265100f3ccdeed	vsyncs_i32	0x4cdf720/0x30/0x68	1	0	Unity vSyncCount (quality level 0)
+fps_lock	cd9af768102ed946bf265100f3ccdeed	secs_f32	0x4cdf700/0x48	1	0	Unity fixedDeltaTime
+fps_lock	cd9af768102ed946bf265100f3ccdeed	secs_f32	0x4cdf700/0x50	1	0	Unity fixedDeltaTime (second copy)
+fps_lock	cd9af768102ed946bf265100f3ccdeed	fps_f32	0x4cdf700/0x58	1	0	Unity fixed rate
 
 # ---- Depth ----
 # The game calls nvnDeviceSetDepthMode with near = 0 (log: [nvn] depth mode near=0)

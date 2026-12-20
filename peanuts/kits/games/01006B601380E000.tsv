@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.1.2	2026-12-10	0.2.0	06373d1cb098ab51fc3479c768dc79ef8bb39f6cd275e56641d15f3b07677742
+changed	The app learns from this kit now that the game needs the console's fonts. Nothing changes in play.	igawa6	1919,1943
 version	1.1.1	2026-11-25	0.1.8	e8ffef5cf92ad3f6ba556acd0fcdfeace52e1fb499485924eed2a17b039e7504
 shaders	The first start stutters less, shaders of this game are prepared before you play.	igawa6
 version	1.1.0	2026-11-21	0.1.6

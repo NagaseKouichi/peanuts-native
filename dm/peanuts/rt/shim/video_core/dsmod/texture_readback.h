@@ -47,8 +47,12 @@ inline constexpr u32 ReadbackRequireRenderTarget = 1u << 0; ///< drawn into as a
 inline constexpr u32 ReadbackRequireSrgb = 1u << 1;         ///< an sRGB format (RGBA8 only)
 inline constexpr u32 ReadbackRequireUnorm = 1u << 2;        ///< a UNORM (linear) format
 inline constexpr u32 ReadbackRequireRedrawn = 1u << 3; ///< drawn into as a colour target in 2+ frames
+// PNRT: not in Eden's header (an Eden host refuses the unknown bit with INVALID). Also accept a block-compressed texture (BC1 to BC5) for an RGBA8 request: the host decodes it to
+// R, G, B, A bytes. Needs the replay's copy of the blocks (dm/gfx/vk_android/vka_readback.h) and the decoder (shim/pn_bc_decode.h).
+inline constexpr u32 ReadbackDecodeBlocks = 1u << 4;
 inline constexpr u32 ReadbackKnownFlags = ReadbackRequireRenderTarget | ReadbackRequireSrgb |
-                                          ReadbackRequireUnorm | ReadbackRequireRedrawn;
+                                          ReadbackRequireUnorm | ReadbackRequireRedrawn |
+                                          ReadbackDecodeBlocks;
 
 struct ReadbackRequest {
     /// The texture's base address in the title's GPU address space; 0 = the single newest
@@ -102,6 +106,9 @@ using ReadbackCallback = std::function<void(ReadbackResult&&)>;
         ((flags & ReadbackRequireUnorm) != 0 || format == ReadbackFormat::R8)) {
         return false;
     }
+    if ((flags & ReadbackDecodeBlocks) != 0 && format != ReadbackFormat::RGBA8) {
+        return false; // PNRT: blocks are decoded to four bytes a pixel only
+    }
     return true;
 }
 
@@ -113,8 +120,14 @@ using ReadbackCallback = std::function<void(ReadbackResult&&)>;
 /// Whether a guest surface format belongs to the requested family. Only plain 8-bit unorm/srgb
 /// colour formats qualify: compressed, depth, float or packed formats are never converted.
 [[nodiscard]] constexpr bool ReadbackFormatMatches(Surface::PixelFormat guest,
-                                                   ReadbackFormat want) {
+                                                   ReadbackFormat want, bool decode_blocks = false) {
     using Surface::PixelFormat;
+    if (decode_blocks && want == ReadbackFormat::RGBA8 &&
+        (guest == PixelFormat::BC1_RGBA_UNORM || guest == PixelFormat::BC2_UNORM ||
+         guest == PixelFormat::BC3_UNORM || guest == PixelFormat::BC4_UNORM ||
+         guest == PixelFormat::BC5_UNORM)) {
+        return true; // PNRT
+    }
     switch (want) {
     case ReadbackFormat::R8:
         return guest == PixelFormat::R8_UNORM;
@@ -176,7 +189,8 @@ template <typename Range>
         const size_t index = i++;
         const bool fits = image.plain_2d && image.current && image.width == request.width &&
                           image.height == request.height &&
-                          ReadbackFormatMatches(image.format, request.format) &&
+                          ReadbackFormatMatches(image.format, request.format,
+                                                (request.flags & ReadbackDecodeBlocks) != 0) &&
                           ReadbackFlagsMatch(image, request.flags);
         if (request.gpu_addr != 0) {
             if (image.gpu_addr != request.gpu_addr) {

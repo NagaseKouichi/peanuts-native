@@ -423,6 +423,14 @@ public final class GameListJvmTest {
         check(GameList.collapse(none, keyOf, e -> e.ready).equals(List.of(none.get(0))), "used kept");
         List<E> tie = List.of(new E("0400C3F00006E000", "/storage/emulated/0/Switch2/MKW.nup", 0, false), new E("0400C3F00006E000", "/sdcard/Switch2/MKW.nup", 0, false));
         check(GameList.collapse(tie, keyOf, e -> e.ready).equals(List.of(tie.get(1))), "latest kept");
+        // a collection's .nup (Pack.nupMembers): its games, programs 1 and 3 of one application, are a card each on the same file; one program added again
+        // replaces its own card only, and another application's title on that file is still the same file's card
+        String kh = "/storage/emulated/0/Switch2/KH.nup";
+        List<E> games = List.of(new E("010090C022978001", kh, 0, true), new E("010090C022978003", "/sdcard/Switch2/KH.nup", 0, true));
+        check(GameList.collapse(games, keyOf, e -> e.ready).size() == 2, "a collection's games: two cards");
+        check(GameList.matches(games, "010090C022978003", kh, null, keyOf).equals(List.of(1)), "a collection's game: its own card");
+        check(GameList.matches(games, "0100000000AB0000", kh, null, keyOf).equals(List.of(0, 1)), "another application on the file: the file's cards");
+        check(!GameList.otherProgram("010090C022978001", "010090C022978003", "/storage/emulated/0/Switch2/KH"), "a folder is not a collection's .nup");
         // another build of one title, and entries whose build cannot be told, stay
         List<E> keep = List.of(four.get(0), new E("040074A01BF12000", "/storage/emulated/0/Switch2/old/DKB", 0, false), new E("040074A01BF12000", "/gone/a", 0, false),
                 new E("040074A01BF12000", "/gone/b", 0, false));

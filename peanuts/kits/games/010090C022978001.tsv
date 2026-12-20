@@ -1,0 +1,5 @@
+# kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	a725b95fb47db267bbede290e9b7bab86e065ca239563c92d3b24766b3c27eae
+fixed	The build no longer looks for NVN shaders the game does not have.	igawa6	2487
+version	1.0.0	2026-12-10	0.2.0
+new	Builds version 1.0.0.	tapionallanaire	226

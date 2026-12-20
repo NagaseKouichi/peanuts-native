@@ -92,6 +92,15 @@ static inline uint64_t vkpanel_up(uint64_t anchor, uint64_t r, uint64_t t) {
     if (t >= anchor) return anchor + (t - anchor + r - 1) / r * r;
     return anchor - (anchor - t) / r * r;
 }
+// The frame rate period to vote for a game held at an fps cap of lim (period: what the game asks, at least 1 / lim), on a panel refreshing every refresh_ns (0: not known).
+// A cap that is not a whole number of refreshes (45 on a 240 Hz base, modes 240/n) gets no mode of its own: voting it, SurfaceFlinger ran the window at 60 Hz and frames
+// alternated 16/16/33 ms. While the game runs at the cap, 120 Hz is voted instead: frames alternate 25/25/16.7 ms. A cap the panel can show (40, 48, 60, 30 at 240 Hz) is
+// voted as it is, and so is any period while the game runs slower than the cap. The check settles once the mode changes (45 is not a whole number of 120 Hz refreshes either)
+static inline double vkpanel_cap_vote(double period, int lim, uint64_t refresh_ns) {
+    if (lim <= 0 || !refresh_ns || period * lim >= 1.05) return period;
+    double r = 1e9 / lim / (double)refresh_ns, d = r - (double)(int64_t)(r + 0.5);   // the cap's period in refreshes, and how far from a whole number
+    return d > 0.02 || d < -0.02 ? 1.0 / 120 : period;
+}
 // The refreshes a frame period holds an image for: the whole number within 0.15 refresh of it (the rule frame generation's hold has, vka_framegen.c), 0 when it is
 // none (45 fps on a 60 Hz panel, a period under one refresh): such a frame is presented as before
 static inline uint32_t vkpanel_hold(uint64_t period_ns, uint64_t r) {

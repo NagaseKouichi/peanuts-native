@@ -1,3 +1,5 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	e09b237be1ea7d47f440fad1ca34131a669e86cd7f153cf39dc0251f3bcfa816
+changed	Its game code fixes come with this kit now, so a later fix can reach you without an app update. The game's code is rewritten once at its next build; the shaders are kept. Nothing changes in play.	igawa6	1921
 version	1.0.0	2026-11-25	0.1.8	94db8f7992a054b9d1d1b86a4432390cf33e7356162f4bf9629bcdeef6bf555e
 new	Builds the base game 1.0.0, at 60 fps.	dnyan007	379

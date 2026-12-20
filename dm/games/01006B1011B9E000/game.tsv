@@ -1,0 +1,39 @@
+# Game profile of 80's OVERDRIVE (Insane Code; Switch, update v65536; base game v0 not packed: the update's RomFS is the whole tree)
+# Format: see dm/games/README.md
+# MonoGame for the Switch (Microsoft.Xna.Framework over NVN), SDK 9.4.1, sound through nn::audio (XNB sound effects, Opus music).
+# The shaders are MonoGame effects (MGFX): GreyscaleEffect in Content/Shaders.Switch, and SpriteBatch's built-in effects in main (shader_split.py mgfx_effect).
+# Content/Shaders.Switch/SpriteEffect.xnb as shipped is a text hex dump, not an XNB: the game draws with main's built-in sprite effect.
+
+# ---- Identity ----
+title_id	01006B1011B9E000
+program_id	01006B1011B9E000
+
+# ---- App ----
+name	80's OVERDRIVE
+ipa	80sOverdrive.ipa
+app_category	public.app-category.racing-games
+
+# ---- Versions ----
+build	v65536	1.1.0	main=f1abf814bd6c2ef0df4abf688e3f8520	sdk=290c9a04234847a176aa1c375c16af99
+package	v65536
+shader_versions	v65536
+
+# ---- Files ----
+modules	main sdk
+romfs_marker	Content/snd/vocoderion_biomechanical_structure.opus
+zip_store	.opus:.png
+
+# ---- Memory ----
+# The NPDM declares no system resource, so the game has no virtual address memory: it sets a heap of the application pool − used memory and allocates from it (survey's guess, as Celeste).
+mem_reserve	0x100000000
+mem_alias	0x10000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon
+sys_resource	0x0
+# main (53 MB + bss) and sdk (18 MB + bss) are larger than the default 64 MB of used memory, as Celeste's
+mem_used	0x6400000
+
+# ---- Shader split (shader_split.py; MonoGame effects) ----
+shader_groups	/Content/=content
+shader_note	80's OVERDRIVE shaders

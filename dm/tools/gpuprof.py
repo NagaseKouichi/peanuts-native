@@ -12,7 +12,7 @@ line per phase. This tool reads both:
   gpuprof.py log.txt --ab                  the [ab] phases: medians per configuration and the difference from the base
 
 Times are GPU timestamps taken where each encoder begins and ends (relaxed: encoders may overlap), so the sum over encoders is not the frame's GPU time; the frame line's
-span (first start to last end) is closer to it. See docs/agents/05-debugging.md, "GPU time on the device".
+span (first start to last end) is closer to it. See peanuts-docs/agents/05-debugging.md, "GPU time on the device".
 """
 import argparse, collections, re, statistics, sys
 

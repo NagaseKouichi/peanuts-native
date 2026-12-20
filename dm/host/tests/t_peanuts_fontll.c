@@ -172,7 +172,7 @@ static const char FONT_A[] = "A", FONT_B[] = "B";
 
 int main(void) {
     signal(SIGALRM, on_alarm); alarm(60);
-    setenv("DM_PREEMPT", "0", 1);
+    setenv("DM_CORE_PREEMPT", "0", 1);
     svc_thread_main_init();
     // The test's own thread on core 1: on core 0 its StartThread of a higher-priority thread of core 0 would wait until that one blocks (a same-core handoff),
     //   and the owners below work without blocking until this thread tells them to stop

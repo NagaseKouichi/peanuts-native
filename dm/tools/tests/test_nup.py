@@ -1,4 +1,4 @@
-"""dm/tools/nup.py, the NUP reader (android/NUP.md), against files written by the clean-room writer dm/tools/nup_pack.py: raw, zstd, empty and shared (dedup) files,
+"""dm/tools/nup.py, the NUP reader (peanuts-docs/development/android/NUP.md), against files written by the clean-room writer dm/tools/nup_pack.py: raw, zstd, empty and shared (dedup) files,
 the package selectors and paths after them, romfs.py's views of a package (read, seek, mmap), damaged files refused (SPEC §6.1), and the tools that take a game folder
 (pack_dump.py, pack_android.py, romfs_image.py) giving the same result from the folder and from the .nup of it. No game files needed."""
 import hashlib
@@ -271,6 +271,19 @@ class Tools(Fixture):
                          (TID, {VER: str(Path(f'{self.nup}:update/{VER}'))}, {DLC: str(Path(f'{self.nup}:addon/{DLC:016x}/romfs'))}))
         self.assertEqual(str(pack_dump.version_dir(self.nup, vers, 0)), f'{self.nup}:base')
         self.assertEqual(pack_dump.scan(self.dump)[0], app)
+
+    def test_pack_dump_scan_program_n(self):
+        # a NUP file of one program of a multi-program application (nximport_cli nup --program 1): its main.npdm carries the program ID, the application's
+        # with 1 in its low byte, which is the game's ID; its add-ons keep the application's range, as a dump folder's do
+        src = self.root / 'Program1'; shutil.copytree(self.dump, src)
+        for npd in src.glob('**/exefs/main.npdm'): npd.write_bytes(npdm(TID + 1))
+        nup = write_nup(src, self.root / 'Program1.nup')
+        app, vers, dlc = pack_dump.scan(nup)
+        self.assertEqual((app, sorted(vers), sorted(dlc)), (TID + 1, [VER], [DLC]))
+        folder_app, _, folder_dlc = pack_dump.scan(src)
+        self.assertEqual((folder_app, sorted(folder_dlc)), (app, sorted(dlc)))   # the folder it was made from reads the same
+        for npd in src.glob('**/exefs/main.npdm'): npd.write_bytes(npdm(TID + 0x100))   # not a program index: still refused
+        with self.assertRaisesRegex(pack_dump.Error, 'is not a base title ID'): pack_dump.scan(write_nup(src, self.root / 'Bad.nup'))
 
     def test_pack_version_and_dlc_images_match_the_folder(self):
         out = self.root / 'packed'; self.addCleanup(shutil.rmtree, out, True)

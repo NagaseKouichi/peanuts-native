@@ -3,7 +3,7 @@
 // On Adreno 7xx (the sample-count events of CP_EVENT_WRITE7) Turnip's autotuner counts each render pass's samples with its own pair of ZPASS_DONE events around the
 // pass, and an occlusion query begun inside the pass puts its pair inside that one. Mesa's current tu_autotune.cc and tu_query_pool.cc add a closing event to each pair
 // for that case, "preventing firmware from misbehaving due to nested events"; a Turnip build without that change may read such queries wrong (Batman: Arkham Knight
-// read 0 samples for about 9.5 of 10.7 reports a frame, docs/reference/rendering.md). Turnip skips the autotuner, and renders in system memory, for a pass in which
+// read 0 samples for about 9.5 of 10.7 reports a frame, peanuts-docs/reference/rendering.md). Turnip skips the autotuner, and renders in system memory, for a pass in which
 // the attachment feedback loop is announced (rp.disable_gmem), so the pass where a query begins announces it once, on the draw that begins the query.
 // Whether this is the cause of the zero counts is not established: the switch is off unless set, for an A/B (the counted reports that read 0, DM_VK_STATS).
 #ifndef VKA_OQSYS_H

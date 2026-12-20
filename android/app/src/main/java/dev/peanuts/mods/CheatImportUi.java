@@ -21,6 +21,7 @@ import dev.nxnative.android.R;
 import dev.peanuts.ui.Feel;
 import dev.peanuts.ui.Icons;
 import dev.peanuts.ui.PUi;
+import dev.peanuts.ui.Sheet;
 
 /**
  * Mods &amp; Cheats › Add (SPEC-mod-menu.md, Package B 2): a file (.zip or .txt) or a folder from this device, read off the UI thread
@@ -38,16 +39,15 @@ public final class CheatImportUi {
 
     /** Add: a file or a folder */
     public static void add(Activity a, String titleId) {
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
+        Sheet.Body box = new Sheet.Body(a);
         AlertDialog[] d = new AlertDialog[1];
-        PUi.add(box, PUi.body(a, "Cheats or a mod for this game, from this device. Peanuts never downloads any."), 0);
+        box.text("Cheats or a mod for this game, from this device. Peanuts never downloads any.");
         PUi.Setting file = new PUi.Setting(a, "", "A file", Feel.row(v -> { d[0].dismiss(); pick(a, false); })).value("A .zip or a .txt").chevron(a);
         Icons.tile((TextView) file.view.getChildAt(0), "list");
-        PUi.add(box, file.view, 12);
+        box.row(file.view);
         PUi.Setting folder = new PUi.Setting(a, "", "A folder", Feel.row(v -> { d[0].dismiss(); pick(a, true); })).value("With Atmosphère, Eden or Ryujinx folders, or a mod's").chevron(a);
         Icons.tile((TextView) folder.view.getChildAt(0), "folder");
-        PUi.add(box, folder.view, 4);
+        box.row(folder.view);
         d[0] = PUi.sheet(a, "Add cheats or mods", box).setNegativeButton("Cancel", null).create();
         Feel.dialog(d[0]);
         d[0].show();
@@ -196,18 +196,15 @@ public final class CheatImportUi {
     // ---- The dialogs, in the app's AlertDialog look ----
 
     private static void message(Activity a, String title, String text) {
-        AlertDialog d = new AlertDialog.Builder(a).setTitle(title).setMessage(text).setPositiveButton("OK", null).create();
+        AlertDialog d = new dev.peanuts.ui.Sheet(a).setTitle(title).setMessage(text).setPositiveButton("OK", null).create();
         Feel.dialog(d);
         d.show();
     }
 
     /** A dialog with a lead and lines of an icon, a heading and a line under it (icon: check, info, warning) */
     private static void dialog(Activity a, String title, String lead, List<String[]> lines, String negative, Runnable onNegative, String positive, Runnable onPositive) {
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        TextView l = PUi.body(a, lead);
-        l.setLineSpacing(0, 1.15f);
-        box.addView(l);
+        Sheet.Body box = new Sheet.Body(a);
+        box.text(lead).setLineSpacing(0, 1.15f);
         for (String[] line : lines) {
             LinearLayout r = PUi.row(a);
             r.setGravity(android.view.Gravity.TOP);
@@ -223,7 +220,7 @@ public final class CheatImportUi {
             sub.setLineSpacing(0, 1.1f);
             col.addView(sub);
             r.addView(col, PUi.weight());
-            PUi.add(box, r, 14);
+            box.group(r);   // a line, not a pressable row: no inner room of its own to stand on
         }
         AlertDialog.Builder b = PUi.sheet(a, title, box);
         if (positive != null) b.setPositiveButton(positive, onPositive == null ? null : Feel.confirm((x, w) -> onPositive.run()));

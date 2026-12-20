@@ -3,7 +3,5 @@
 t_*
 !t_*.*
 *.dSYM/
-# Tools built here that are not tests
-nvn_replay
 .precommit.err
 .precommit_snap/

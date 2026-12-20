@@ -44,12 +44,9 @@ int main(void) {
     printf("shader_key_skip_len=%llu\n", (unsigned long long)DM_GAME_SHADER_KEY_SKIP_LEN);
     printf("render_cond=%d\n", (int)DM_GAME_RENDER_COND);
     printf("tex_dirty_upload=%d\n", (int)DM_GAME_TEX_DIRTY_UPLOAD);
-    printf("tex_dyn_slots=%d\n", (int)DM_GAME_TEX_DYN_SLOTS);
     printf("tex_soft=%d\n", (int)DM_GAME_TEX_SOFT);
     printf("gpu_ts_segment=%d\n", (int)DM_GAME_GPU_TS_SEGMENT);
-    printf("draw_barriers_game=%d\n", (int)DM_GAME_DRAW_BARRIERS_GAME);
     printf("vconv_range=%d\n", (int)DM_GAME_VCONV_RANGE);
-    printf("av1_dav1d=%d\n", (int)DM_GAME_AV1_DAV1D);
     printf("romfs_subst=%s\n", DM_GAME_ROMFS_SUBST);
     printf("nwindow_fn=%d\n", (int)DM_GAME_NWINDOW_FN);
     printf("nsubgroup_one_lane=%d\n", (int)DM_GAME_NSUBGROUP_ONE_LANE);
@@ -57,35 +54,26 @@ int main(void) {
     printf("nmesh_prepass_cut=%d\n", (int)DM_GAME_NMESH_PREPASS_CUT);
     printf("nfps_steps=%d\n", (int)DM_GAME_NFPS_STEPS);
     printf("ndrs_ctl=%d\n", (int)DM_GAME_NDRS_CTL);
-    printf("nres_levels=%d\n", (int)DM_GAME_NRES_LEVELS);
-    printf("low_ram_place_part_mb=%d\n", (int)DM_GAME_LOW_RAM_PLACE_PART_MB);
-    printf("low_ram_img_cache_max_mb=%d\n", (int)DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB);
-    printf("low_ram_app_pool_mb=%d\n", (int)DM_GAME_LOW_RAM_APP_POOL_MB);
-    printf("place_join_mb=%d\n", (int)DM_GAME_PLACE_JOIN_MB);
     printf("push_desc_qcom_old_off=%d\n", (int)DM_GAME_PUSH_DESC_QCOM_OLD_OFF);
-    printf("render_default_out=%s\n", DM_GAME_RENDER_DEFAULT_OUT);
-    printf("nrender_cfg=%d\n", (int)DM_GAME_NRENDER_CFG);
-    printf("nrt_pool=%d\n", (int)DM_GAME_NRT_POOL);
-    printf("tex_pool_range=%d\n", (int)DM_GAME_TEX_POOL_RANGE);
     printf("avc_low_latency=%d\n", (int)DM_GAME_AVC_LOW_LATENCY);
     printf("movie_nv12_colorspace=%d\n", (int)DM_GAME_MOVIE_NV12_COLORSPACE);
     printf("sb_gw=%d\n", (int)DM_GAME_SB_GW);
     printf("image_raw32=%d\n", (int)DM_GAME_IMAGE_RAW32);
     printf("tbuf_copy_off=%d\n", (int)DM_GAME_TBUF_COPY_OFF);
     printf("sparse_plain_all=%d\n", (int)DM_GAME_SPARSE_PLAIN_ALL);
-    printf("avc_reorder=%d\n", (int)DM_GAME_AVC_REORDER);
     printf("baseline=%d\n", (int)DM_GAME_BASELINE);
     printf("address_space=%d\n", (int)DM_GAME_ADDRESS_SPACE);
+    printf("ikb_appear_delay=%d\n", (int)DM_GAME_IKB_APPEAR_DELAY);
+    printf("ikb_word_guard=%d\n", (int)DM_GAME_IKB_WORD_GUARD);
+    printf("audio_clock_own=%d\n", (int)DM_GAME_AUDIO_CLOCK_OWN);
+    printf("depth_mode=%d\n", (int)DM_GAME_DEPTH_MODE);
+    printf("mem_fileback=%d\n", (int)DM_GAME_MEM_FILEBACK);
+    printf("pool_giveback_async=%d\n", (int)DM_GAME_POOL_GIVEBACK_ASYNC);
 // END GENERATED: scalar-dump
     { static const char *mods[] = DM_GAME_MODULES; for (int i = 0; i < DM_GAME_NMOD; i++) printf("modules[%d]=%s\n", i, mods[i]); }
     { static const struct { const char *build, *ver; } dv[] = {DM_GAME_DISPLAY_VERSIONS};   // real call sites wrap it in braces (hle_sdk16.c:16, hle_cheats.c:1719); no NDISPLAY_VERSIONS counterpart, sizeof is the count
       int n = (int)(sizeof(dv) / sizeof(dv[0]));
       for (int i = 0; i < n; i++) printf("display_versions[%d]=%s,%s\n", i, dv[i].build, dv[i].ver); }
-#ifdef DM_GAME_SHARED_FONT_TTF
-    printf("has_shared_font_ttf=1\n"); printf("shared_font_ttf=%d\n", (int)DM_GAME_SHARED_FONT_TTF);
-#else
-    printf("has_shared_font_ttf=0\n"); printf("shared_font_ttf=0\n");
-#endif
     { static const struct { const char *build; unsigned long long wfn, hfn; unsigned w, h; } wf[] = DM_GAME_WINDOW_FN;
       for (int i = 0; i < DM_GAME_NWINDOW_FN; i++) printf("window_fn[%d]=%s,%llu,%llu,%u,%u\n", i, wf[i].build, wf[i].wfn, wf[i].hfn, wf[i].w, wf[i].h); }
     { static const unsigned long long sol[] = DM_GAME_SUBGROUP_ONE_LANE; for (int i = 0; i < DM_GAME_NSUBGROUP_ONE_LANE; i++) printf("subgroup_one_lane[%d]=%llu\n", i, sol[i]); }
@@ -100,29 +88,5 @@ int main(void) {
       } }
     { static const struct { const char *build; unsigned long long params, pick, budget, preset; } d[] = DM_GAME_DRS_CTL;
       for (int i = 0; i < DM_GAME_NDRS_CTL; i++) printf("drs_ctl[%d]=%s,%llu,%llu,%llu,%llu\n", i, d[i].build, d[i].params, d[i].pick, d[i].budget, d[i].preset); }
-    { static const struct { const char *build; unsigned long long table; unsigned n, nl; struct { unsigned long long off; unsigned len; } l[12]; } r[] = DM_GAME_RES_LEVELS;
-      for (int i = 0; i < DM_GAME_NRES_LEVELS; i++) {
-          printf("res_levels[%d]=%s,%llu,%u,%u", i, r[i].build, r[i].table, r[i].n, r[i].nl);
-          for (unsigned k = 0; k < r[i].nl && k < 12; k++) printf(",%llu:%u", r[i].l[k].off, r[i].l[k].len);
-          printf("\n");
-      } }
-    { static const int q[4] = DM_GAME_RENDER_QUALITY; printf("render_quality=%d,%d,%d,%d\n", q[0], q[1], q[2], q[3]); }
-    { static const struct { const char *build; unsigned long long table; unsigned n, stride, out_off, ren_off, sz[8][4], ow, oh, mw, mh, min; } r[] = DM_GAME_RENDER_CFG;
-      for (int i = 0; i < DM_GAME_NRENDER_CFG; i++) {
-          printf("render_cfg[%d]=%s,%llu,%u,%u,%u,%u,%u,%u,%u,%u,%u", i, r[i].build, r[i].table, r[i].n, r[i].stride, r[i].out_off, r[i].ren_off, r[i].ow, r[i].oh, r[i].mw, r[i].mh, r[i].min);
-          for (unsigned k = 0; k < r[i].n && k < 8; k++) printf(",%ux%u/%ux%u", r[i].sz[k][0], r[i].sz[k][1], r[i].sz[k][2], r[i].sz[k][3]);
-          printf("\n");
-      } }
-    { static const struct { const char *build, *module; unsigned long long off; unsigned word, base, nt, mb[4], w[4], h[4], out_h; } t[] = DM_GAME_RT_POOL;
-      for (int i = 0; i < DM_GAME_NRT_POOL; i++) {
-          printf("rt_pool[%d]=%s,%s,%llu,%u,%u,%u,%u", i, t[i].build, t[i].module, t[i].off, t[i].word, t[i].base, t[i].nt, t[i].out_h);
-          for (unsigned k = 0; k < t[i].nt && k < 4; k++) printf(",%u=%ux%u", t[i].mb[k], t[i].w[k], t[i].h[k]);
-          printf("\n");
-      } }
-#ifdef DM_GAME_NVN_API_MAJOR
-    printf("has_nvn_api=1\n"); printf("nvn_api_major=%d\n", (int)DM_GAME_NVN_API_MAJOR); printf("nvn_api_minor=%d\n", (int)DM_GAME_NVN_API_MINOR);
-#else
-    printf("has_nvn_api=0\n"); printf("nvn_api_major=0\n"); printf("nvn_api_minor=0\n");
-#endif
     return 0;
 }

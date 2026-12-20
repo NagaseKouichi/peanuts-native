@@ -27,6 +27,7 @@ final class Pack {
     final String packer;   // the commit of the tools that made it ("" when not recorded)
     final Contract contract;   // its optional contract rows (rewrite_key, chain, packer): empty for a pack from before them
     final String madeBy;   // its made_by row: "app <version>" when this app's pack step made it, "" for a pack from other tools (or from before the row)
+    final String uiShape;   // its ui_shape row: the RomFS overlay folder with the game's widgets re-anchored for another picture shape (pack_android.py ui_overlay), "-" when its pack step could not make it, "" when none
     final Map<String, String> scenes = new LinkedHashMap<>();   // its scene_res rows: Scene resolution preset → its RomFS overlay folder in the pack (SceneRes; none from older packs)
     // PEANUTS begin: its variant rows (pack_android.py variant_overlays): a variant whose code had its cuts for this main build and whose RomFS rows, if any, applied to the
     // player's own files → its RomFS overlay folder in the pack ("-" for none). A variant without a row (another game version, an older pack) is not started (GameActivity)
@@ -79,6 +80,8 @@ final class Pack {
         contract = Contract.of(rows);
         List<String> mb = rows.get("made_by");
         madeBy = mb == null || mb.isEmpty() ? "" : mb.get(0);
+        List<String> us = rows.get("ui_shape");
+        uiShape = us == null || us.isEmpty() ? "" : us.get(0).trim();
         for (String v : rows.getOrDefault("scene_res", List.of())) {
             String[] c = v.split("\t", 2);
             if (c.length == 2) scenes.put(c[0], c[1]);
@@ -96,16 +99,44 @@ final class Pack {
         }
     }
 
+    /** The pack's UI overlay folder for this start (its ui_shape row), when the env passes a picture shape other than 16:9 (DM_VK_PICTURE_ASPECT) and the folder is there; else null */
+    static String uiOverlay(Pack pack, File packDir, List<String> env) {
+        if (pack == null || pack.uiShape.isEmpty() || pack.uiShape.equals("-")) return null;
+        boolean other = false;
+        for (String kv : env) {
+            if (!kv.startsWith("DM_VK_PICTURE_ASPECT=")) continue;
+            String[] wh = kv.substring("DM_VK_PICTURE_ASPECT=".length()).split(":");
+            try { other = wh.length == 2 && Math.abs(Double.parseDouble(wh[0]) / Double.parseDouble(wh[1]) - 16.0 / 9.0) > 0.01; } catch (NumberFormatException e) { other = false; }
+        }
+        File d = new File(packDir, pack.uiShape);
+        return other && d.isDirectory() ? d.getPath() : null;
+    }
+
     /** A program pack's code: "program/&lt;n&gt;" (BuildCheck.module reads it from DumpLayout.programDir), null for the game's own (program 0) */
     String programSelector() { return program > 0 ? "program/" + program : null; }
 
     /**
      * A program pack's DM_ROMFS_PROGRAM_&lt;i&gt; values for a dump folder: each romfs_program row's folder (relative to the dump, as pack_android.py writes it) when
-     * it is there; empty for another pack or a .nup (which holds program 0 only)
+     * it is there; for a .nup (PEANUTS: NUP.md, Programs), each row's package of this .nup when it has it with a RomFS (&lt;the .nup&gt;:&lt;selector&gt;/romfs);
+     * empty for another pack
      */
     Map<Integer, String> romfsProgramPaths(File game) {
         Map<Integer, String> out = new LinkedHashMap<>();
-        if (program == 0 || Nup.isNup(game)) return out;
+        if (program == 0) return out;
+        if (Nup.isNup(game)) {
+            try {
+                Nup n = Nup.open(game);
+                for (Map.Entry<Integer, String> e : romfsProgram.entrySet()) {
+                    Nup.Ref r;
+                    try { r = Nup.parse(e.getValue()); } catch (IllegalArgumentException x) { continue; }
+                    Nup.Pkg p = r == null || r.selector == null ? null : n.find(r.selector);
+                    if (p != null && p.romfsDir != Nup.NONE) out.put(e.getKey(), Nup.spec(game, r.selector, "romfs"));
+                }
+            } catch (IOException x) {
+                // unreadable: the host goes without them, as for a missing folder
+            }
+            return out;
+        }
         for (Map.Entry<Integer, String> e : romfsProgram.entrySet()) {
             File d = new File(game, e.getValue());
             if (d.isDirectory()) out.put(e.getKey(), d.getPath());
@@ -276,7 +307,7 @@ final class Pack {
     }
 
     /**
-     * pack.tsv's optional rows of the pack contract (scripts/pack_android.py contract_rows; docs/reference/packing.md, The pack contract), read tolerantly: a pack made
+     * pack.tsv's optional rows of the pack contract (scripts/pack_android.py contract_rows; peanuts-docs/reference/packing.md, The pack contract), read tolerantly: a pack made
      * before a row has none of it, and the row is then empty here, never an error. The format stays 1 (FORMAT): a new fact is a new optional row (PackContractJvmTest).
      */
     static final class Contract {
@@ -387,12 +418,37 @@ final class Pack {
     static String playableIdOf(File game) throws IOException {
         String id = titleIdOf(game);
         if (Profile.of(id) != null) return id;
+        List<String> members = nupMembers(game);
+        if (!members.isEmpty()) return members.get(0);
         for (Profile p : Profile.otherPrograms(id)) {
             File d = DumpLayout.programDir(game, Profile.program(p.titleId));
             File npdm = d == null ? null : new File(d, "exefs/main.npdm");
             if (npdm != null && npdm.isFile() && programId(npdm).equals(p.titleId)) return p.titleId;
         }
         return id;
+    }
+
+    /**
+     * The games of a collection in a .nup: the programs n &gt; 0 this APK has a profile for, when it has none for program 0 (Kingdom Hearts HD 1.5+2.5 ReMIX is
+     * one application: its menu is program 0, its games are programs 1 and 3). Each is a card of its own (Add game, the library), played from the same .nup with
+     * its own pack (&lt;its ID&gt;-work/android-pack beside it, pack_android.py --program n), as oe::ExecuteProgram plays a program (Edition.program). Empty for a
+     * dump folder and for every other .nup
+     */
+    static List<String> nupMembers(File game) {
+        List<String> out = new ArrayList<>();
+        if (!Nup.isNup(game)) return out;
+        try {
+            Nup n = Nup.open(game);
+            String app = n.programId();
+            if (app == null || Profile.of(app) != null) return out;
+            for (int k = 1; k < 16; k++) {
+                Nup.Pkg p = n.newestOf(k);
+                if (p == null) continue;
+                String id = String.format(Locale.ROOT, "%016X", (p.titleId & ~0xFFFL) + k);   // the application's title ID + k, as Edition.nupProgramId
+                if (Profile.of(id) != null) out.add(id);
+            }
+        } catch (IOException e) { /* unreadable: titleIdOf says why */ }
+        return out;
     }
 
     private static long le32(byte[] b, int o) {
@@ -486,7 +542,7 @@ final class Pack {
      * identical code, so the pack plays it as it is; another build is not found here, and BuildCheck refuses it
      */
     String gameVersion(File game) {
-        if (program > 0) return programSelector();   // a program pack: its program/<n> folder (BuildCheck.module reads it), not one of program 0's versions
+        if (program > 0) return programSelector();   // a program pack: its program/<n> folder or .nup packages (BuildCheck.mod reads them), not one of program 0's versions
         long v = DumpLayout.versionWith(game, BuildCheck.builds(this));
         return v >= 0 ? String.valueOf(v) : version;
     }
@@ -521,7 +577,7 @@ final class Pack {
      * NUP.md), for each aoc row: the game's own .nup when it has that addon, else the .nup the row names (relative to the folder holding the game) when it is
      * there and has it, else no link: the game runs without that DLC, and skipped (when not null) gets a line naming it. The game's own .nup used to be linked
      * for a row it had no addon for (a pack made from a folder, or from another .nup with the DLC): the host reported the DLC as owned and stopped at its
-     * mount (Forgejo #30, docs/reference/packing.md)
+     * mount (Forgejo #30, peanuts-docs/reference/packing.md)
      */
     /** Makes a symbolic link (GameActivity: Os.symlink, its errno in the message; the JVM tests: Files.createSymbolicLink) */
     interface Linker { void link(String target, String path) throws IOException; }

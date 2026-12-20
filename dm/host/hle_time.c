@@ -58,7 +58,7 @@ static void user_clock_init(void) {
         struct tm tm; memset(&tm, 0, sizeof tm); tm.tm_sec = 0;
         if (sscanf(t, "%d-%d-%dT%d:%d:%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour, &tm.tm_min, &tm.tm_sec) >= 5) {
             tm.tm_year -= 1900; tm.tm_mon -= 1;
-            // local wall-clock time, as Eden's "set the time" means it: the fields are read in the host's zone (DM_TZ, else the
+            // local wall-clock time, as Eden's "set the time" means it: the fields are read in the host's zone (the
             // system's), not in UTC. timegm gives the fields as UTC; the zone's offset at that instant moves them back
             int64_t start = (int64_t)timegm(&tm);   // PEANUTS: the start as an offset from the host clock (issue #329)
             { struct tm lt; time_t e = (time_t)start; if (localtime_r(&e, &lt)) start -= (int64_t)lt.tm_gmtoff; }

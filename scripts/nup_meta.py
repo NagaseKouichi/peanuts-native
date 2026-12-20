@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'dm/tools'))
 import nup
 
 REC = struct.Struct('<HHI')   # type, 0, size
-ICON, VERSION, TITLE, PUBLISHER = 3, 4, 5, 6   # SPEC §5; a block that has a type 0 record uses numbers one lower (nup packer 1d904e10 on), android/NUP.md
+ICON, VERSION, TITLE, PUBLISHER = 3, 4, 5, 6   # SPEC §5; a block that has a type 0 record uses numbers one lower (nup packer 1d904e10 on), peanuts-docs/development/android/NUP.md
 NAMES = {1: 'console meta', 3: 'icon', 4: 'version', 5: 'title', 6: 'publisher', 7: 'id', 8: 'name'}
 
 

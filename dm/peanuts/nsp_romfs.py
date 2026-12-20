@@ -260,6 +260,8 @@ class _NspFile(io.RawIOBase):
     """Read-only seekable file over one entry in an encrypted NSP/XCI RomFS.
     Lazy-spills to an unlinked TemporaryFile only if a caller calls fileno() (for romfs.mmap)."""
 
+    copies_on_fileno = True   # PEANUTS (#1821): romfs.mmap.whole reads such a file with slices rather than copy all of it for a map
+
     def __init__(self, handle, k, fd_ranges):
         self._handle = handle
         self._k = k

@@ -203,7 +203,7 @@ public final class CheatsBridge {
         items.add(a.getString(R.string.cheats_export));
         items.add(a.getString(R.string.cheats_import_zip));
         int base = own ? 1 : 0;
-        new PadFocus.Builder(a).setTitle(a.getString(R.string.cheats_files_title)).setItems(items.toArray(new String[0]), (d, w) -> {
+        new dev.peanuts.ui.Sheet(a).setTitle(a.getString(R.string.cheats_files_title)).setItems(items.toArray(new String[0]), (d, w) -> {
             if (w < base) return;   // the game's own file: nothing to do
             if (w < base + sources.size()) { source(a, folder, sources.get(w - base), build, again); return; }
             pendingFor = g;
@@ -231,12 +231,12 @@ public final class CheatsBridge {
         int n = t == null ? 0 : CheatFile.parse(t, -1).switchable();
         String msg = (t == null ? "None of its cheats are for this game's build: they start to work when the game is that version." : n + " cheats for this game's build.")
                 + (s.enabled ? " They are listed in the in-game panel from the next start." : " It is off: its cheats are not in the in-game panel.");
-        new PadFocus.Builder(a).setTitle(s.name).setMessage(msg)
+        new dev.peanuts.ui.Sheet(a).setTitle(s.name).setMessage(msg)
                 .setPositiveButton(s.enabled ? "Turn off" : "Turn on", (x, y) -> {
                     try { CheatSources.enabled(folder, s.id, !s.enabled); } catch (IOException e) { a.error(a.getString(R.string.cheats_refused, "It could not be changed. Its files are as they were.")); }
                     again.run();
                 })
-                .setNeutralButton(a.getString(R.string.cheats_remove), (x, y) -> new PadFocus.Builder(a).setTitle(a.getString(R.string.cheats_remove) + " " + s.name + "?")
+                .setNeutralButton(a.getString(R.string.cheats_remove), (x, y) -> new dev.peanuts.ui.Sheet(a).setTitle(a.getString(R.string.cheats_remove) + " " + s.name + "?")
                         .setMessage("Its cheats leave the in-game panel from the next start, and its files are deleted from this device. The game and its saves are not changed.")
                         .setPositiveButton(a.getString(R.string.cheats_remove), (u, v) -> { CheatSources.remove(folder, s.id); again.run(); })
                         .setNegativeButton("Cancel", null).show())

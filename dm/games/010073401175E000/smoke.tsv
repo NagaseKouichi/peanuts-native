@@ -1,0 +1,8 @@
+# Android: from a save, Continue at the main menu, then A on the map's Hit the Road and on Play Level (pressed every 200 frames: the map ignores A while it flies in; in the level A jumps), into the level.
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
+android_save	continue
+android_keys	f750:A~.19,f1100:A~.19*4/200
+android_secs	170
+android_reach	4500@160
+android_window	140	25
+android_shots	150,165

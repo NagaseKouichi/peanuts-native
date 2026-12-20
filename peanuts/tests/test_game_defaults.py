@@ -1,4 +1,4 @@
-"""dm/games/game.py KEY_DEFAULTS: a profile may leave out mem_stack and app_pool when it uses the default (peanuts/docs/ARCHITECTURE.md P2); a row it has
+"""dm/games/game.py KEY_DEFAULTS: a profile may leave out mem_stack and app_pool when it uses the default (peanuts-docs/project/ARCHITECTURE.md P2); a row it has
 still wins, and any other missing key is still an error."""
 import sys
 import tempfile

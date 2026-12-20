@@ -89,6 +89,26 @@ int main(void) {
         errno = 0;
         CHECK(fcntl(fd, F_GETFD) == -1 && errno == EBADF, "CloseDirectory releases the successful handle's descriptor");
     }
+    h_fs_Unmount("test");
+    setenv("DM_TEMP", root, 1);
+    char ramdisks[1200], stale[1300];
+    snprintf(ramdisks, sizeof ramdisks, "%s_ramdisk", root);
+    snprintf(stale, sizeof stale, "%s/ramdisk.stale", ramdisks);
+    CHECK(!mkdir(ramdisks, 0755) && !mkdir(stale, 0755), "a killed run's scratch disk is left behind");
+    CHECK(h_fs_MountRamDisk("scratch", NULL, 0) == RES_OK, "mount scratch disk");
+    struct stat st;
+    CHECK(lstat(stale, &st) == -1 && errno == ENOENT, "the first mount of a run removes the stale scratch disk");
+    CHECK(h_fs_CreateFile("scratch:/marker", 8) == RES_OK, "create a scratch file");
+    CHECK(h_fs_MountRamDisk("scratch", NULL, 0) == RES_MOUNT_NAME_EXISTS, "reject a mount under an occupied name");
+    int kind;
+    CHECK(h_fs_GetEntryType(&kind, "scratch:/marker") == RES_OK, "duplicate mount keeps the original files");
+    h_fs_Unmount("scratch");
+    CHECK(!h_fs_IsMounted("scratch"), "Unmount releases the scratch disk name");
+    CHECK(h_fs_MountRamDisk("scratch", NULL, 0) == RES_OK, "remount the same scratch disk name");
+    CHECK(h_fs_GetEntryType(&kind, "scratch:/marker") != RES_OK, "the remounted disk is empty");
+    h_fs_Unmount("scratch");
+    CHECK(!rmdir(ramdisks), "Unmount removes the scratch disk and the game's temporary storage holds none");
+    unsetenv("DM_TEMP");
     CHECK(!unlink(file) && !rmdir(root), "remove the synthetic fixture");
     printf("== fs directory: %d checks, %d failed ==\n", checks, fails);
     return fails != 0;

@@ -78,7 +78,7 @@ The game holds itself to 30 fps. It asks for present interval 1, and its main lo
 - **The first-battle hitch** (above) until a prewarm seed is built.
 - **60 fps:** battle actions, later chapters and long play (above).
 - **System driver:** the 3D world is not drawn (above).
-- The NVN entry points and the SDK 18 NVN object sizes have not been checked against `docs/reference/nvn-objects.md`.
+- The NVN entry points and the SDK 18 NVN object sizes have not been checked against `peanuts-docs/reference/nvn-objects.md`.
 - The 222 `.glsl` entries are not checked.
 - One of the 179 NX?S containers in `main` is not among the split's 178 `main` shaders. It may be a duplicate key; this is not checked.
 - One device only.

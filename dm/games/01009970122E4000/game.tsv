@@ -1,0 +1,48 @@
+# Game profile of Borderlands 3 Ultimate Edition (Switch, update 1.0.3 = v196608)
+# Format: see dm/games/README.md
+# Gearbox Software / Saber / Fractured Byte, Unreal Engine 4.20, SDK 16.2.3, NVN, Havok, Wwise, Bink 2.
+
+# ---- Identity ----
+title_id	01009970122E4000
+program_id	01009970122E4000
+
+# ---- App ----
+name	Borderlands 3 Ultimate Edition
+ipa	Borderlands3UltimateEdition.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v196608	1.0.3	main=ae2768797e3337ee209d7eab9574d475	sdk=835c229763ce5c1816a70f875bd70ccd
+package	v196608
+shader_versions	v196608
+
+# ---- Files ----
+# every module main imports from
+modules	main sdk
+romfs_marker	OakGame/Content/Paks/pakchunk1-Switch.pak
+zip_store	.bk2:.pak
+
+# ---- Memory ----
+# Unreal Engine 4.20: nninitStartup reserves a 62 GB address region and FMallocBinned3 takes 37 GB of it.
+# The rewriter cuts the allocator (dm/tools/ue_malloc.py, UE 4.20 layout: slot 17) and scales the engine region to the alias region (dm/tools/ue_region.py).
+mem_reserve	0x1028000000
+mem_alias	0x1000000000
+# the NPDM declares 12 MB of system resource
+sys_resource	0xc00000
+# SwitchDeviceProfiles.ini caps r.Streaming.PoolSize at 200 MB (main+0xdd848e8), leaving bus, Character Select, and Covenant Pass textures stuck at low mips; 1000 MB keeps full detail (~4.1 GiB peak VmHWM on Odin 2).
+ue_texture_pool	1000
+
+# ---- Frame rate ----
+# SwitchDeviceProfiles.ini sets rhi.SyncInterval=1 and t.maxFPS=60 (bUseFixedFrameRate=False).
+# The rewriter locates t.MaxFPS and rhi.SyncInterval by name (dm/tools/ue_cvar.py), so hle_fpslock.c can hold 30 or 60 fps.
+# Default to 30 fps for steady frame pacing on Android handhelds (60 fps stays selectable in Game settings).
+fps_target	30
+
+# ---- Rendering ----
+# UE4 streams uncompressed BGRA8 landscape heightmaps and 2D_ARRAY materials into SPARSE plain-pool textures via RHIAsyncReallocateTexture2D.
+sparse_plain_all	on
+
+# ---- Shader split ----
+# Update v196608 stores global shaders in Engine/GlobalShaderCache-GLSL_SWITCH.bin and material shaders inline in cooked .uexp packages (Oodle-compressed LSLG inside PAK v6 archives).
+shader_groups	GlobalShaderCache=global #Engine/=engine #OakGame/=game
+shader_note	Borderlands 3 Ultimate Edition (v196608) shaders

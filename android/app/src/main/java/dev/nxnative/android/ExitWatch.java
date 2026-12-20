@@ -289,7 +289,7 @@ final class ExitWatch {
                 String likely = LogDigest.likely(v, end.why);
                 FixFinder.Fix fix = FixOffer.find(a, v, rec);   // "Try: <row>" for this end (FixFinder), on the notice and on What it means
                 String text = err != null ? ExitNotice.errorMessage(rec.get("name"), err.player, err.todo, err.id) : ExitNotice.message(rec.get("name"), end.why, likely);
-                AlertDialog.Builder b = new PadFocus.Builder(a).setTitle(ExitNotice.TITLE).setMessage(text)
+                AlertDialog.Builder b = new dev.peanuts.ui.Sheet(a).setTitle(ExitNotice.TITLE).setMessage(text)
                         .setPositiveButton("OK", null);
                 FixOffer.add(a, b, fix, rec);
                 if (log != null) b.setNeutralButton("Share log", (d, w) -> dev.peanuts.ui.BuildLogUi.shareLog(a, rec.get("title"), rec.get("name"), log, () -> a.shareLog(log, dg != null && dg.isFile() ? dg : null)));   // PEANUTS: asks between this run and the game's build when it has one (dev.peanuts.ui.BuildLogUi.shareLog)
@@ -306,7 +306,7 @@ final class ExitWatch {
                                 msg = ss;
                             }
                         }
-                        AlertDialog.Builder mb = new PadFocus.Builder(a).setTitle(ExitNotice.MEANING_TITLE).setMessage(msg)
+                        AlertDialog.Builder mb = new dev.peanuts.ui.Sheet(a).setTitle(ExitNotice.MEANING_TITLE).setMessage(msg)
                                 .setPositiveButton("OK", null);
                         FixOffer.add(a, mb, fix, rec);
                         if (url != null) mb.setNegativeButton("More details", (d2, w2) -> a.openLink(url));

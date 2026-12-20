@@ -802,24 +802,4 @@ class LayerShaders(Base):
                             go(); self.assertEqual(len(runs), before + int(own))
 
 
-class MacApp(Base):
-    def test_packer_reports_reuse_and_first_pack_steps(self):
-        t = self.tmp; out = t / 'Game.app'; packs = []
-        def pack(cmd, log, env=None, on_line=None):
-            if not on_line: return   # the launcher settings (dm/games/settings.py)
-            packs.append(cmd)
-            (out / 'Contents/MacOS').mkdir(parents=True, exist_ok=True)
-            (out / 'Contents/MacOS/dmhost').write_bytes(b'host')
-            if len(packs) == 1: on_line('step: launcher and host (clones of the game files)')
-            on_line(f'app: {out}' + (', reused (inputs unchanged)' if len(packs) > 1 else ''))
-        with mock.patch.object(nsp, 'run', side_effect=pack):
-            for i in range(2):
-                result = nsp.mac_app(sys.executable, REPO, out, TID, t, self.ex, t / 'patched', t / 'host', t / 'font', t / 'shader', None, 'vulkan', 'en-US',
-                                     game.Game(self.src), 'Game', '1.0.0', 'org.nxnative.test', None, '', {}, t)
-                self.assertIsNone(result)
-                if i: nsp.PROG.end.assert_called_with('Game.app, reused (inputs unchanged)')
-                else: nsp.PROG.set.assert_called_with(step='launcher and host (clones of the game files)')
-        self.assertEqual(len(packs), 2)   # pack_app owns the reuse decision and sidecar key
-
-
 if __name__ == '__main__': unittest.main()

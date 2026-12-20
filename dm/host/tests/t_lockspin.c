@@ -198,16 +198,17 @@ static void stress_case(char letter, const char *what, uint64_t spin) {
     verdict(letter, what, ok, d);
 }
 
-// Case g: the spin times out while the owner keeps running (50 us of spin, the owner runs 20 ms): one spin, ended by its time limit well before the owner's 20 ms; then the
-// waiter sleeps and the handoff gives it the lock, as in case b
+// Case g: the spin times out while the owner keeps running (50 us of spin, the owner runs 20 ms): one spin, ended by its time limit (the timeout count) before the owner's
+// 20 ms; then the waiter sleeps and the handoff gives it the lock, as in case b. The spin's time is held to the owner's 20 ms, not less: under ASan on a busy machine the
+// 50 us spin measured 16.4 ms (#2029), and a spin that ran to the owner's unlock would have no timeout
 static void spin_timeout_case_g(void) {
     new_lock();
     int64_t ret, lat; uint32_t word; char d[200];
     counts_mark();
     owner_case(50000, 20000000, &ret, &word, &lat);
     uint64_t to = counts_since(LS_TIMEOUTS), ns = counts_since(LS_NS);
-    int ok = ret == 0 && word == MAIN_TAG && to == 1 && ns < 10000000;
-    snprintf(d, sizeof d, "returned %lld, word %#x (expected MAIN_TAG %#x), %llu timeouts (expected 1) after %llu us of spin (expected well under 20 ms)", (long long)ret, word, MAIN_TAG,
+    int ok = ret == 0 && word == MAIN_TAG && to == 1 && ns < 20000000;
+    snprintf(d, sizeof d, "returned %lld, word %#x (expected MAIN_TAG %#x), %llu timeouts (expected 1) after %llu us of spin (expected under the owner's 20 ms)", (long long)ret, word, MAIN_TAG,
              (unsigned long long)to, (unsigned long long)(ns / 1000));
     verdict('g', "spin times out, owner still running, handoff", ok, d);
 }

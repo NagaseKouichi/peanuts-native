@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copies a pack made on this computer to the Android device over adb, beside the game folder, where the app finds it by itself (android/app PackFind:
 # <dir>/<titleID>-work/android-pack). With --game, also the game: a .nup file as it is, into <dest>/; a dump folder as what the phone needs of it
-# (android/TESTING.md section 3): base/exefs, the update's folder and dlc/, into <dest>/<its name>/; base/romfs stays here (it is large). Each folder goes to <name>.tmp first and replaces its name in one shell step, so the app never sees half a copy.
+# (peanuts-docs/development/android/TESTING.md section 3): base/exefs, the update's folder and dlc/, into <dest>/<its name>/; base/romfs stays here (it is large). Each folder goes to <name>.tmp first and replaces its name in one shell step, so the app never sees half a copy.
 #   push-pack.py <work>/android-pack
 #   push-pack.py <work>/android-pack --game "<dump>/DonkeyKongBananza" --version 458752 --dest /sdcard/SW2 --dry-run
 #   push-pack.py <work>/android-pack --game "<folder>/Game [<titleID>].nup" --dest "/sdcard/Peanut Roms/Game"

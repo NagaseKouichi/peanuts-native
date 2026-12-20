@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.1.0	2026-12-08	0.1.11
+version	1.1.0	2026-12-08	0.2.0	8c99432ea0d2d0ec1bba869a15019be437cc7120552520217648553c23116f65
 new	Frame rate caps for update 1.0.1: 20, 30, 40, 45 and 60 fps, starting at 60. The game's own rate stays a choice. A check on a phone is still pending.	igawa6	2241
 version	1.0.1	2026-12-01	0.1.10	ee1ab42e172943479236ccdc139e6a6964a866c61e01f0c29135b25e8b1dbe00
 changed	A Turnip driver is suggested on Qualcomm's own driver.	igawa6

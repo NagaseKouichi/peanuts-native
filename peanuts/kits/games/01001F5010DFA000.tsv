@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.2.2	2026-12-10	0.2.0	d854ce9508edf68b1b6a5cb0866fe162b7c24a8bb91fc55879a00fbb5807b1c2
+changed	Its settings use the app's newer names. Nothing changes in play.	igawa6	1943,2349
 version	1.2.1	2026-11-29	0.1.10	03fb3ea45263308cd8ab761882a1bc8f7d653b2a6af7157213bd10e7ad9a87f8
 changed	The frame rate cap is marked experimental.	igawa6
 version	1.2.0	2026-11-21	0.1.6

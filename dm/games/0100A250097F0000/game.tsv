@@ -1,33 +1,92 @@
-# DRAGON BALL FIGHTERZ: Arc System Works / Bandai Namco, Unreal Engine 4.18 (RED), SDK 4, NVN, NintendoSDK_movie (subsdk0); base 1.0.0 (v0).
+# DRAGON BALL FighterZ: Arc System Works / Bandai Namco, Unreal Engine 4 (legacy version 4 paks, game folder RED), SDK 4.5.0, NVN, movie module; update 1.33 (v1703936).
+# Started from the NSP script's provisional profile (dm/games/profile_guess.py), brought up on Android. Peanuts: 1.0.0 (v0) as profiled for Peanuts 0.1.10; the picture
+# shapes (patches.tsv gates) are made for 1.33's main
 
 # ---- Identity ----
 title_id	0100A250097F0000
 program_id	0100A250097F0000
 
 # ---- App ----
-name	DRAGON BALL FIGHTERZ
-short_name	DRAGON BALL FIGHTERZ
+name	DRAGON BALL FighterZ
 ipa	DragonBallFighterZ.ipa
-app_category	public.app-category.action-games
+app_category	public.app-category.games
 
 # ---- Versions ----
-version	1.0.0
 build	v0	1.0.0	main=af996c8a822d1e8b902d91ed4019852d	subsdk0=303578054faefc2198114b62e408c498	sdk=e01ad5381c948c4ec3b0bb210b08d5c8
-package	v0
-shader_versions	v0
+build	v1703936	1.33	main=39adb54619956c8e93d3a37777f32ece	subsdk0=303578054faefc2198114b62e408c498	sdk=e01ad5381c948c4ec3b0bb210b08d5c8
+package	v1703936
+shader_versions	v0 v1703936
 
 # ---- Files ----
+# every module main imports from
 modules	main subsdk0 sdk
 romfs_marker	RED/Content/Paks/pakchunk0-Switch.pak
+zip_store	.mp4:.pak
 
 # ---- Memory ----
+# main sets a heap of at most the pool − 64 MB: a 3328 MB heap region
 mem_reserve	0x100000000
 mem_alias	0x10000000
 mem_stack	0x10000000
 app_pool	0xCD500000
+# Peanuts: the ~78 MB rewritten module and .bss of 1.0.0 (its profile)
 mem_used	0x8000000
+# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon (Big Brain Academy: Brain vs. Brain sets a heap only then)
 sys_resource	0x0
+# Android: in battle the game makes and finalizes an 8 MiB shader-code pool every few seconds. File-backed (the default), each placement read it back from flash (2,065 major
+# faults, 10-34 ms) and each finalize gave it back on the render thread (8-19 ms): dropped frames at 60 fps. Retroid Pocket Nova, Turnip Gen8 V39, 2026-11-22
+mem_fileback	off
+pool_giveback	async
 
 # ---- Shader split ----
-shader_groups	/RED/=red
-shader_note	Unreal Engine 4.18 shaders inline in RED/Content/Paks/pakchunk0-Switch.pak.
+# Unreal Engine 4 with legacy version 4 paks keeps every shader inline in the cooked packages (shader_split.py ue_legacy_jobs), as OCTOPATH TRAVELER
+shader_groups	GlobalShaderCache=global #Engine/=engine #RED/=game
+shader_note	DRAGON BALL FighterZ shaders
+
+# ---- Aspect ratio ----
+# Game settings > Aspect ratio (dm/games/README.md "Aspect ratio without a variant"): the game renders at the picture's shape (dm/host/android/dbfz_aspect.c, patches.tsv OBS_DBFZ_RES):
+# Unreal's r.SetRes width becomes the shape times the height (1920x1440 docked at a taller shape, 2520x1080 at 21:9), so the render targets and the HUD's anchors follow
+# the screen. Taller: the cameras keep their horizontal reach and the UI follows the window's top and bottom (the ue_ui rows below). Wider: the cameras keep their
+# 16:9 height of view (more of the stage at the sides; the walls are the game's own), the battle HUD's own anchors reach the sides, menus keep their centred 16:9
+# layout, as the other wide games here. The character select's camera dollies so its backdrop covers any shape. Any row adds Screen shape (the window's own shape). 16:9 stays the default
+aspect	21:9
+aspect	4:3
+aspect	10:9
+aspect	1:1
+
+# ---- UI at the picture's shape ----
+# Every screen is laid out on a fixed 3840x2160 frame in the middle of the window, so a taller window showed it as a 16:9 band. The pack step re-anchors the game's own
+# widget packages (dm/tools/ue_ui_aspect.py) into a patch pak, a RomFS overlay the launcher passes at any shape but 16:9: frames over the window's height, pieces at
+# the edge they belong to. The rows below are the exceptions the rules cannot see
+ue_ui_layout	RED/Content/Paks/pakchunk0-Switch.pak	RED/Content/UI/	zzBNUiShape_P.pak
+# the character select places its cursors on the roster's icons from their positions in other widgets: its screens move only as whole frames, the cursors' frame with the icons'
+ue_ui_rigid	CharaSelect_S3/BP_CharaSelect_Main
+ue_ui_rigid	CharaSelect_S3/BP_CharaSelect_IconList
+ue_ui_rigid	CharaSelect_S3/BP_CharaSelect_StageSelect
+ue_ui_rigid	CharaSelect_S3/BP_SelectIcon
+ue_ui_rigid	Cmn_CharaSelect/Cmn_CharaSelect
+ue_ui_link	CharaSelect_S3/BP_CharaSelect_Main	CS_Cursor	CS_Icon
+# the battle HUD's script places only the off-screen player icons (in their own frame): its meters follow the rules
+ue_ui_script_ok	battle/BP_BattleHudBottom
+# the help bar the game draws (Please select your characters..., the buttons) sits at 0.855 of the window's height at any shape: pieces ending above 0.9 of the
+# frame at 16:9 (the character select's roster; Story › Character Info's roster, whose box ends at 0.884) are anchored on that line, not on the bottom edge
+ue_ui_bottom_line	0.855	0.9
+# the Arcade course select's script puts its cursor on the course list from top-left offsets: its frame keeps the 16:9 layout, set against the window's top
+ue_ui_top	arcade_mode/arcade_CourseSelect	TopCanvas
+# the results' score column runs down from the top: RESULTS, the bonus list, the total score, the rank. The total score is a zero-sized point whose content sits
+# in a frame-sized panel, so the rules saw only its point in the middle and left it there (at 4:3 the rank, anchored at the top, then lay over it)
+ue_ui_zone	Result_ALLSET_C	Result_TotalScoreZennyGroup	0
+# the loading icon (Now Loading, bottom right) is a widget outside the UI folder: laid out by the rules as well. The game draws a second one itself while some
+# screens load (its own 2D layer, kept at the same fraction of the height): the widget's centre is set at that fraction (1904 / 2160), so both show in one place
+ue_ui_also	RED/Content/Shared/StaticResource/DB_load
+ue_ui_zone	DB_load_C	SizeBox_0	0.8815
+# the title's logo: the game draws its Play online / offline menu (its own 2D layer) at the middle of the window, over the logo's lower half; set against the
+# top (its 16:9 distance from it), the logo and the ink splash behind it clear the menu at a taller shape
+ue_ui_zone	Products_Title_C	E3_Title_Rogo	0
+ue_ui_zone	Products_Title_C	E3_Title_Rogo_EFF01	0
+ue_ui_zone	Products_Title_C	E3_Title_Rogo_EFF02	0
+ue_ui_zone	Products_Title_C	CeneterFude_L	0
+# its copyright lines and the PRESS ANY BUTTON band above them: on the help line (the game draws the title menu's help bar there), so they keep their 16:9
+# place against it and each other
+ue_ui_zone	Products_Title_C	RightsExpression	0.855
+ue_ui_zone	Products_Title_C	TXT_01	0.855

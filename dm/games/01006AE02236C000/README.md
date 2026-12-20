@@ -23,4 +23,4 @@ The desktop Android pack for v65536 translated all 18,510 keys to 37,712 Vulkan 
 
 ## Found on this game
 
-Both executables select a 62 GiB region before calling a helper that also has a caller outside startup. [Unreal engine address-region detection](../../../docs/reference/memory.md#unreals-engine-address-region-and-its-options) gates the startup size store at `main+0xc940b8` / `main+0xe2bafc` without changing that shared helper. The existing FMallocBinned3 detector recognizes the constructor in both builds. These are static matches, not evidence of a successful Android allocation.
+Both executables select a 62 GiB region before calling a helper that also has a caller outside startup. [Unreal engine address-region detection](../../../peanuts-docs/reference/memory.md#unreals-engine-address-region-and-its-options) gates the startup size store at `main+0xc940b8` / `main+0xe2bafc` without changing that shared helper. The existing FMallocBinned3 detector recognizes the constructor in both builds. These are static matches, not evidence of a successful Android allocation.

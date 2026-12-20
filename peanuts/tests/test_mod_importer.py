@@ -165,6 +165,10 @@ public final class ModImporterTest {
             for (ModStore.Mod m : ModStore.list(new File(args[1]), args[2])) System.out.println(m.dir.getName() + " " + m.misplaced());
             return;
         }
+        if (args[0].equals("--contributing")) {   // the mods a start of the game's own pack takes anything from
+            for (ModStore.Mod m : ModStore.contributing(ModStore.list(new File(args[1]), args[2]), false)) System.out.println(m.dir.getName());
+            return;
+        }
         File staging = new File(args[0]);
         File modsRoot = new File(args[1]);
         String titleId = args[2];
@@ -274,6 +278,23 @@ public final class ModImporterTest {
         self.assertTrue((self.mod_dir('CTGPDX v1.1.1') / 'romfs' / 'Course' / 'CT_00' / 'course_model.szs').is_file())
         self.assertFalse((self.mod_dir('CTGPDX v1.1.1') / 'sdcard').exists())
 
+    def test_a_download_in_a_folder_beside_readme_and_macosx(self):
+        # a single real mod folder beside a README file or __MACOSX still unwraps instead of becoming SD card files
+        self.write('README.txt', b'install instructions')
+        self.write('__MACOSX/._Mod')
+        self.write(f'BetterRaid/atmosphere/contents/{self.title}/romfs/bin/a.bin')
+        self.assertEqual(self.run_import('BetterRaid'), 'ok: BetterRaid files')
+        self.assertTrue((self.mod_dir('BetterRaid') / 'romfs' / 'bin' / 'a.bin').is_file())
+        self.assertFalse((self.mod_dir('BetterRaid') / 'sdcard').exists())
+
+    def test_a_wrapped_title_id_folder_beside_readme_is_files_not_sd_card(self):
+        # <name>/<title ID>/romfs/... beside a top-level README.txt unwraps as files, not SD card files
+        self.write('README.txt', b'notes')
+        self.write(f'BetterRaid/{self.title}/romfs/bin/a.bin')
+        self.assertEqual(self.run_import('BetterRaid'), f'ok: {self.title} files')
+        self.assertTrue((self.mod_dir(self.title) / 'romfs' / 'bin' / 'a.bin').is_file())
+        self.assertFalse((self.mod_dir(self.title) / 'sdcard').exists())
+
     def test_a_mod_an_earlier_app_put_under_sd_card_files_says_so(self):
         # both ways CTGP Deluxe went in as SD card files before the fix above: its row names the way out; a real SD card mod (Cobalt's engage/) does not
         home = self.mods_root
@@ -362,9 +383,65 @@ public final class ModImporterTest {
         self.assertTrue((self.mod_dir('Plug') / 'sdcard' / 'engage' / 'mods' / 'Plug' / 'plug.nro').is_file())
 
     def test_sd_card_files_alone_without_code_are_files(self):
+        self.installed('Cobalt', 'exefs/subsdk9', kind='code')   # the mod whose code reads them
         self.write('engage/mods/Outfits/patches/xml/item.xml')
         self.assertEqual(self.run_import('Outfits'), 'ok: Outfits files')
         self.assertTrue((self.mod_dir('Outfits') / 'sdcard' / 'engage' / 'mods' / 'Outfits' / 'patches' / 'xml' / 'item.xml').is_file())
+
+    def test_sd_card_files_alone_without_a_reader_are_refused(self):
+        # #2602: a game mod in a layout the importer does not know went in as SD card files, which Pokémon Sword never reads, and stayed at "Next start"
+        self.write('bin/field/param/run.bin')
+        out = self.run_import('better_raid_partners_7d89e')
+        self.assertTrue(out.startswith('error: ') and '(bin)' in out and 'romfs' in out, out)
+        self.assertFalse(self.mod_dir('better_raid_partners_7d89e').exists())
+
+    def test_an_installed_sd_card_mod_without_a_reader_is_not_read(self):
+        self.installed('Raid', 'sdcard/bin/a.bin')
+        self.installed('Run', 'romfs/bin/b.bin')
+        self.assertEqual(self.listed('--misplaced'), ['Raid true', 'Run false'])
+        self.installed('Cobalt', 'exefs/subsdk9', kind='code')   # a mod whose code reads the SD card: its files are read
+        self.assertEqual(self.listed('--misplaced'), ['Cobalt false', 'Raid false', 'Run false'])
+
+    # ---- #2569: an add-on's folder picked on its own (atmosphere/contents/<add-on ID>/) ----
+    def test_a_picked_folder_named_after_an_add_on_is_that_add_ons_files(self):
+        self.title = '010055D009F78000'
+        self.staging = self.staging / '010055D009F79002'   # the folder picked, as it lies (a folder pick names the mod after it)
+        self.write('romfs/DATA1.bin')
+        self.assertEqual(self.run_import(''), 'ok: 010055D009F79002 files')
+        self.assertTrue((self.mod_dir('010055D009F79002') / 'aoc' / '2' / 'romfs' / 'DATA1.bin').is_file())
+        self.assertFalse((self.mod_dir('010055D009F79002') / 'romfs').exists())   # never over the game's own RomFS
+
+    def test_a_zip_named_after_an_add_on_is_that_add_ons_files(self):
+        self.title = '010055D009F78000'
+        self.write('romfs/DATA1.bin')
+        self.assertEqual(self.run_import('010055d009f79002'), 'ok: 010055d009f79002 files')
+        self.assertTrue((self.mod_dir('010055d009f79002') / 'aoc' / '2' / 'romfs' / 'DATA1.bin').is_file())
+
+    def test_the_games_own_id_as_a_name_stays_the_games_files(self):
+        self.title = '010055D009F78000'
+        self.write('romfs/DATA1.bin')
+        self.assertEqual(self.run_import('010055d009f78000'), 'ok: 010055d009f78000 files')
+        self.assertTrue((self.mod_dir('010055d009f78000') / 'romfs' / 'DATA1.bin').is_file())
+
+    def test_an_add_on_folder_an_earlier_app_put_over_the_game_is_not_read(self):
+        # the two mods of #2569's log: DM_ROMFS_OVERLAY=<mods>/010055D009F79002/romfs:<mods>/010055d009f78000/romfs
+        self.title = '010055D009F78000'
+        self.installed('010055D009F79002', 'romfs/DATA1.bin')
+        self.installed('010055d009f78000', 'romfs/patch4/a.bin')
+        self.assertEqual(self.listed('--misplaced'), ['010055D009F79002 true', '010055d009f78000 false'])
+        self.assertEqual(self.listed('--contributing'), ['010055d009f78000'])   # the start gets the game's mod only
+
+    def installed(self, name, rel, kind='files'):
+        """A mod as an earlier install left it: its file and its manifest"""
+        p = self.mods_root / name / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b'x')
+        (self.mods_root / name / 'mod.json').write_text('{"name": "%s", "enabled": true, "kind": "%s"}' % (name, kind))
+
+    def listed(self, mode):
+        r = subprocess.run(['java', '-cp', str(self.classes), 'dev.peanuts.mods.ModImporterTest', mode, str(self.mods_root), self.title],
+                           check=True, capture_output=True, text=True)
+        return sorted(r.stdout.split('\n')[:-1])
 
     # ---- nothing recognizable ----
     def test_nothing_recognizable_is_an_error_not_an_empty_mod(self):

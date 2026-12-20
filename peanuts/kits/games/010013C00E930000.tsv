@@ -1,5 +1,9 @@
 # kit notes	format 1
-version	1.0.1	2026-12-07	0.1.11
+version	1.2.0	2026-12-15	0.2.2	c68f23168abd57ec4392f9af710a015f8d442c76ceee29fbad2f751dd822fade
+game	Builds update 1.1.33182 as well as 1.0.30000b and 1.0.30000.	tapionallanaire	3218
+version	1.1.0	2026-12-13	0.2.2
+game	Builds update 1.0.30000b as well as 1.0.30000.	ZahakJ	3021
+version	1.0.1	2026-12-07	0.2.0	7558ccc8b946de306fe81536d81edb754f497ba8e0f4d4b974010bc3cb7973cc
 changed	The fix for brief lighting flickers on Qualcomm's own older drivers is part of the app for every game now, so this kit no longer sets it. Turnip drivers are not affected.	igawa6
 version	1.0.0	2026-11-30	0.1.10	1179d595e6ebfaf8b9936028244168887d435a1ef9372ecebe94b8012e2c3573
 about	The profile comes from Banana Native.

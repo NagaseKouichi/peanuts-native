@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.0.2	2026-12-08	0.1.11
+version	1.0.2	2026-12-08	0.2.0	ef8f0e8c37cd1c254b0e7dc926f87089e87c7cf6dc804adfcabba6c9dd58fe09
 changed	This kit no longer cuts the game's online service calls at its start: the app's offline stand-in now answers them the way a console with no network does, for every game that ships them. A check on a phone is still pending.	igawa6
 version	1.0.1	2026-11-27	0.1.9	484476f694b09b598b7f7584840f244d14503c40608beec4cd3a41bd884194e9
 fixed	The game no longer crashes at its start on some phones.	intermission88	551

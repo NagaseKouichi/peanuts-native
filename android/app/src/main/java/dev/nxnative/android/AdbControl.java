@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /**
- * The adb control commands of the launcher (android/TESTING.md): the extras of an intent that starts MainActivity and add a game, start Prepare, install or pick a
+ * The adb control commands of the launcher (peanuts-docs/development/android/TESTING.md): the extras of an intent that starts MainActivity and add a game, start Prepare, install or pick a
  * GPU driver, or export or import a pack. MainActivity is exported, as every launcher activity is, so any app on the phone may start it with them. A test build
  * takes them; a play or release build only while Settings › ADB control (debug) is on (Prefs.adbControl, off by default). Starting a game from a frontend
  * (the .Launch and .Open aliases, FrontendLaunch) is not a control command and is unchanged.

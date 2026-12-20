@@ -20,6 +20,34 @@ def src(name):
     return (LOCAL / name).read_text(encoding='utf-8')
 
 
+class Library(unittest.TestCase):
+    """The rooms' game names and built games come from the app's own list and from Home's scan of the game folder: a game Home shows from the folder
+    is in no other list, and a room for it read as "None in the library" / the bare title ID. Library hands each scan to dev.peanuts.local.ScannedGames,
+    so the rooms never reach into the UI (RoomBrowser compiles alone in test_local_ready.py)"""
+
+    def test_rooms_read_homes_scan(self):
+        r = src('RoomBrowser.java')
+        self.assertNotIn('dev.peanuts.ui', r)   # the local package stays below the UI
+        lib = r[r.index('static Map<String, String> library(Context c) {'):]
+        lib = lib[:lib.index('\n    }\n')]
+        self.assertIn('ScannedGames.names()', lib)
+        self.assertIn('putIfAbsent', lib)   # the app's own name wins where both know a game
+        built = r[r.index('static Set<String> built(Context c) {'):]
+        built = built[:built.index('\n    }\n')]
+        self.assertIn('ScannedGames.built()', built)
+
+    def test_library_hands_over_each_scan(self):
+        t = (APP / 'main/java/dev/peanuts/ui/Library.java').read_text(encoding='utf-8')
+        self.assertIn('lastTitles = t; everScanned = true;\n                handToRooms(t);', t)   # in the same post that makes the scan Home's
+        self.assertIn('dev.peanuts.local.ScannedGames.set(names, packs);', t)
+
+    def test_scan_is_one_snapshot_at_a_time(self):
+        s = src('ScannedGames.java')
+        self.assertIn('private static volatile Scan now', s)   # written on the main thread, read by the rooms' thread
+        self.assertIn('Collections.unmodifiableMap(new LinkedHashMap<>(names))', s)   # copies nobody changes after the swap
+        self.assertIn('Collections.unmodifiableMap(new LinkedHashMap<>(packs))', s)
+
+
 class Wiring(unittest.TestCase):
     """What the JVM cannot run (NsdManager): the version paths, the multicast lock, every exit unregistering"""
 

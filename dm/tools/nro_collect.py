@@ -5,7 +5,8 @@ Writes <out dir>/<name>.nro for each registered NRO found and <out dir>/nro.tsv 
 An online SDK (ONLINE_SDKS: Epic Online Services, by its export EOS_Platform_Create) is listed with the name 'refused' and not written: the host refuses to load it.
 <nrr name> picks one NRR (default: every NRR; Super Smash Bros. Ultimate 13.0.5 ships 14, one per release, cross2_130004.nrr the newest, with the 98 current hashes).
 The game passes nn::ro::LoadModule the NRO's bytes; the host finds the rewritten copy by that SHA-256 (hle_ro.c), so the names here are only labels: nro<index> in hash order.
-Where: a loose file whose bytes at +0x10 are NRO0 (Hades and Hades II ship their EOS SDK so); the .nro files among the current files of an archive with an index (Super Smash Bros. Ultimate's data.arc,
+Where: a loose file whose bytes at +0x10 are NRO0 (Hades and Hades II ship their EOS SDK so); a .nrolz file with a big-endian size followed by a raw LZ4 block;
+the .nro files among the current files of an archive with an index (Super Smash Bros. Ultimate's data.arc,
 read by dm/gfx/tools/smash_arc.py: 98 NROs, while the NRRs of every older release also register 666 superseded copies the archive still holds, which are left out); else a scan of the
 other RomFS files for stored NROs and zstd frames that inflate to one (on data.arc: all 764 registered hashes in 7 minutes). Also the NROs a boot stub in the ExeFS beside the
 RomFS packs into its own data segment (dm/tools/boot_nro.py: Mario Tennis Fever's main), kept like any other only when an NRR registers its SHA-256. --exefs names that
@@ -129,16 +130,29 @@ def main():
     for dp, _, fs in os.walk(romfs):
         for f in sorted(fs):
             p = os.path.join(dp, f); sz = os.path.getsize(p)
-            if f.endswith('.nrr') or sz < 0x40: continue
+            compressed = f.endswith('.nrolz')
+            if f.endswith('.nrr') or sz < (5 if compressed else 0x40): continue
             with open(p, 'rb') as fh: head = fh.read(0x40)
-            if nro_size(head) == sz:
+            if compressed:
+                size, = struct.unpack_from('>I', head)
+                # An LZ4 input byte can account for at most 255 output bytes.
+                if not 0x40 < size < 1 << 30 or size > 255 * (sz - 4): continue
+                import lz4.block
+                with open(p, 'rb') as fh:
+                    fh.seek(4)
+                    try: body = lz4.block.decompress(fh.read(), uncompressed_size=size)
+                    except lz4.block.LZ4BlockError: continue
+                if nro_size(body[:0x40]) != len(body) or len(body) != size: continue
+                h = hashlib.sha256(body).digest()
+                if h in want: found[h] = (os.path.relpath(p, romfs), 'lz4', body)
+            elif nro_size(head) == sz:
                 body = open(p, 'rb').read(); h = hashlib.sha256(body).digest()
                 if h in want: found[h] = (os.path.relpath(p, romfs), 'loose', body)
             elif head[:8] == smash_arc.MAGIC:
                 # an archive with an index (Super Smash Bros. Ultimate's data.arc): the .nro files among its current files. Its superseded copies, which every older release's NRR still
                 # registers (764 hashes in 14 NRRs, 98 current), are never loaded and are left out
                 indexed += 1; nro = smash_arc.hash40('nro')
-                with open(p, 'rb') as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as m:
+                with open(p, 'rb') as fh, mmap.whole(fh) as m:   # PEANUTS (#1821): slices only, read as asked from a direct NSP or XCI (romfs.mmap.whole)
                     for e in smash_arc.files(p):
                         if e[4] != nro: continue
                         body = smash_arc.read(m, e); h = hashlib.sha256(body).digest()

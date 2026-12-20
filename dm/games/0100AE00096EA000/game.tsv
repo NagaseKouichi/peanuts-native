@@ -36,8 +36,9 @@ app_pool	0xCD500000
 sys_resource	0x0
 
 # ---- Presentation ----
-# The game sets present interval 1 for its menus and battles and 2 for movies; its battles step by the time that passed (the mission clock and a 3 s stick hold match at 60 and 30 fps), so
-# the default pacing keeps the game's own 60 fps
+# Keep the game's present intervals. See Android combat timing by cap in README.md.
+fps_limit	60
+fps_modes	20,30,40,45,60
 
 # ---- Shader split ----
 shader_groups	/data/=data /movie/=movie /sound/=sound

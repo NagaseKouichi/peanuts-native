@@ -10,6 +10,10 @@ format	1
 # passes the wake on (in a one-worker pool the extra signal costs one empty loop)
 cut	3cfd457814dd647f4cd0f0ae9f9454d2	0x12554	000040f9	000400f9	job pool wake: ldr x0,[x0] → str x0,[x0,#8] (pending = nonzero: the woken worker signals once more)
 cut	3cfd457814dd647f4cd0f0ae9f9454d2	0x12558	36fc1814	fdffff17	job pool wake: b SignalEvent → b 0x1254c (ldr x0,[x0]; b SignalEvent)
+# 1.5.0 (v458752) main: the same wrapper at the same offsets (main+0x12500, the signal at main+0x12554); only SignalEvent moved (main+0x655b90, was main+0x651630),
+# so the relative b 0x1254c keeps its encoding
+cut	1516af3dbe60fd3f206e2e11cbed46a2	0x12554	000040f9	000400f9	job pool wake: ldr x0,[x0] → str x0,[x0,#8] (pending = nonzero: the woken worker signals once more)
+cut	1516af3dbe60fd3f206e2e11cbed46a2	0x12558	8e0d1914	fdffff17	job pool wake: b SignalEvent → b 0x1254c (ldr x0,[x0]; b SignalEvent)
 # How general each patch is and could be (dm/tools/docs_patches.py "Binding", listed in docs/agents/game-patches.md): what, its binding now, the loosest it could have (goal),
 # purpose, why; blocked or kept: why the gap stays open (cannot close yet, or left open on purpose); checked: what was checked on game files (else a judgement)
 binding	what=job pool wake-up	now=build	goal=game	purpose=race	why=a lost wake-up in the game's own job pool, not a host or SDK difference

@@ -25,6 +25,7 @@ import java.util.Map;
  *     whole-buffer Nup.read of the same file runs out of memory at that heap</li>
  * <li>{@code collapse <a.nup> <b.nup>}: under a small -Xmx, two list entries of one big game: BuildCheck.gameKey (what Game.key gives GameList.collapse) is told from the TOC and
  *     the first extent pieces, equal for both, the list collapses to one entry, and Nup.read(main, 0x60) fits where the whole extent (larger than the heap) does not</li>
+ * <li>{@code program <file.nup> <n>}: a .nup of program n alone: BuildCheck.mod finds a program pack's module ("program/n") in its own newest package, and no other program's</li>
  * <li>{@code frames <folder>}: every {@code <name>.zst} against {@code <name>.raw}: Zstd.decodeTo (frames with a window as small as 1 KiB slide many times) equals
  *     Zstd.decode; a window above the limit is refused before any output</li>
  * </ul>
@@ -51,6 +52,7 @@ public final class PackCheckJvmTest {
             case "damaged": damaged(new File(a[1]), a[2], a[3]); break;
             case "stream": stream(new File(a[1]), a[2], a[3], a[4]); break;
             case "collapse": collapse(new File(a[1]), new File(a[2])); break;
+            case "program": program(new File(a[1]), Integer.parseInt(a[2])); break;
             case "frames": frames(new File(a[1])); break;
             default: throw new IllegalArgumentException(a[0]);
         }
@@ -219,6 +221,16 @@ public final class PackCheckJvmTest {
         check(out.size() == 1, "two entries of one game collapse to one: " + out.size());
         // a key function that runs out of memory is the caller's to catch: BuildCheck.gameKey itself answers null (a card kept), never an Error
         check(BuildCheck.gameKey(new File(a.getParentFile(), "missing.nup"), "040074A01BF12000") == null, "an unreadable dump has no key");
+    }
+
+    static void program(File nup, int prog) throws Exception {
+        Nup x = Nup.open(nup);
+        check(x.newest() != null && x.newest().own == prog && x.newestOf(prog) == null, "a .nup of program " + prog + " alone: its packages read as the game's own");
+        BuildCheck.Mod m = BuildCheck.mod(nup, "program/" + prog, "main");
+        check(m.error == null && m.exists(), "program/" + prog + "'s main is found: " + m.error);
+        check(m.label.equals(x.newest().selector() + "/exefs/main"), "in the newest package: " + m.label);
+        BuildCheck.Mod o = BuildCheck.mod(nup, "program/" + (prog + 1), "main");
+        check(o.error != null && o.error.contains("has no program/" + (prog + 1) + " package"), "another program is still refused: " + o.error);
     }
 
     static void frames(File dir) throws Exception {

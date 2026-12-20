@@ -1,4 +1,4 @@
-# PEANUTS: the game lane (peanuts/docs/CONTRIBUTING.md, "The game lane"). Two jobs:
+# PEANUTS: the game lane (CONTRIBUTING.md, "The game lane"). Two jobs:
 # - Game rules (pull_request, a read-only token and no secrets): on every pull request that touches a game, the rules it is sent back for, by
 #   peanuts/scripts/pr_ready.py (the split rule, the profile rules and every other mechanical rule), then per game check-profiles.sh, kits.py
 #   equivalence and the docs test. It passes the pull request's labels and body from the event: a maintainer's migration (the label migration and an

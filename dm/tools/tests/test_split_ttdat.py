@@ -67,7 +67,7 @@ def zipx(data):
     return b'ZIPX' + struct.pack('<II', len(data), len(data)) + ttdat.rc4(struct.pack('<I', len(data)), data)
 
 
-def archive(files, top_bit=True):
+def archive(files, top_bit=True, version=-11):
     """A DAT: [(path 'folder/name', stored bytes, length, compressed)] → the file, with its data, then the big-endian index"""
     body, ft = bytearray(0x100), []
     for _, stored, size, packed in files:
@@ -89,10 +89,11 @@ def archive(files, top_bit=True):
         names.append([0, 0, name(path.split('/')[-1]), parent, fid])
         if parent: names[parent][0] = len(names) - 1
     names[0][0] = len(names) - 1
-    idx = bytearray(b'.CC40TAD' + struct.pack('>iIIII', -11, 2, len(files), len(names), len(st))) + st
+    idx = bytearray(b'.CC40TAD' + struct.pack('>iIIII', version, 2, len(files), len(names), len(st))) + st
     for e in names: idx += struct.pack('>HHIHH', *e)
-    idx += struct.pack('>iiI', 0, -11, len(files))
+    idx += struct.pack('>iiI', 0, version, len(files))
     for o, z, s in ft: idx += struct.pack('>QII', o, z, s)
+    if version == -12: idx += bytes(range(64))   # LEGO DC Super-Villains' index has more bytes after the file table, which the reader leaves alone
     idx = struct.pack('>I', len(idx)) + idx
     off = len(body)
     head = ((off - 0x100) >> 8) ^ 0xffffffff if top_bit else off
@@ -138,12 +139,12 @@ class Unref(unittest.TestCase):
 
 
 class Archive(unittest.TestCase):
-    def files(self, top_bit=True):
+    def files(self, top_bit=True, version=-11):
         sh = b'\0\0\0\x85.CC4HSER' + bytes(0x20) + fz.bnsh() + bytes(0x40)
         self.files_in = [('levels/city/city_nxg.nnx_shaders', rfpk(sh, chunk=0x400), len(sh), True),
                          ('levels/city/city_nxg.txt', zipx(b'some text'), 9, True),
                          ('stuff/loose.bin', b'stored bytes', 12, False)]
-        return archive(self.files_in, top_bit)
+        return archive(self.files_in, top_bit, version)
 
     def test_index(self):
         for top_bit in (True, False):
@@ -154,6 +155,18 @@ class Archive(unittest.TestCase):
                 self.assertEqual([e[0] for e in es], [f[0] for f in self.files_in])
                 self.assertEqual(ttdat.read(str(p), es[1]), b'some text')
                 self.assertEqual(ttdat.read(str(p), es[2]), b'stored bytes')
+
+    def test_index_version_12(self):   # LEGO DC Super-Villains: the same layout under version -12
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / 'GAME.DAT'; p.write_bytes(self.files(version=-12))
+            es = ttdat.files(str(p))
+            self.assertEqual([e[0] for e in es], [f[0] for f in self.files_in])
+            self.assertEqual(ttdat.read(str(p), es[1]), b'some text')
+
+    def test_unknown_index_version(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / 'GAME.DAT'; p.write_bytes(self.files(version=-13))
+            with self.assertRaisesRegex(ValueError, 'index version -13'): ttdat.files(str(p))
 
     def test_parent_out_of_range(self):   # a name whose parent index is past the name table: ValueError, which ttdat_jobs reports (an IndexError ended the whole split)
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()) as log:

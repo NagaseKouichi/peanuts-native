@@ -58,6 +58,14 @@ public final class FrameStatsJvmTest {
         check(FrameStats.ramLevel(86, 100, false) == 1, "ram: yellow above 85 %");
         check(FrameStats.ramLevel(10, 100, true) == 2 && FrameStats.ramLevel(10, 100, false) == 0, "ram: red when low memory");
         check(FrameStats.ramLevel(0, 0, false) == 0, "ram: no total");
+        check(FrameStats.powerText(5.43f, false).equals(" 5.4W"), "power: unplugged");
+        check(FrameStats.powerText(5.43f, true).isEmpty(), "power: hidden when charging");
+        check(FrameStats.powerText(Float.NaN, false).isEmpty() && FrameStats.powerText(0f, false).isEmpty(), "power: invalid");
+        check(FrameStats.gpuText(11.24f, true, 82, 587).equals("82% 587M 11.2ms"), "gpu: full");
+        check(FrameStats.gpuText(11.24f, true, -1, -1).equals("11.2 ms"), "gpu: ms only");
+        check(FrameStats.gpuText(11.24f, true, -1, 0).equals("11.2 ms"), "gpu: zero clock ignored");
+        check(FrameStats.gpuText(-1f, false, 82, 587).equals("82% 587M"), "gpu: load and clock only");
+        check(FrameStats.gpuText(-1f, false, -1, -1).isEmpty(), "gpu: nothing readable");
         System.out.println("ok");
     }
 }

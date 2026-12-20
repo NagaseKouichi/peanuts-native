@@ -13,7 +13,8 @@
 #define VKA_PSOGATE_H
 #include <stdint.h>
 
-enum { VKPG_CAP = 4,                // DM_VK_PSO_SLOTS default: compiles at once at most (vkpg_cap_default: 1 on Turnip)
+enum { VKPG_HEAVY_MS = 1000,         // a build this long makes its shader a long compile (the .heavy list, vka_pso.c)
+       VKPG_CAP = 4,                // DM_VK_PSO_SLOTS default: compiles at once at most (vkpg_cap_default: 1 on Turnip)
        VKPG_CAP_MAX = 8,            // ... and the most it may ask for
        VKPG_MEM_FREE_MB = 2048,     // MemAvailable under which only one compile runs (DM_VK_PREWARM_MEM_MB's default: the share the game and the system keep) ...
        VKPG_MEM_PER_MB = 512,       // ... and above it one more for each of these (a compile's share of the driver's memory, hundreds of MB)
@@ -40,7 +41,7 @@ static inline int vkpg_slots(uint64_t avail_mb, long maps, long maps_max, int ca
 
 // DM_VK_PSO_SLOTS's default by driver (driverID): one on Turnip (VK_DRIVER_ID_MESA_TURNIP), as g_pw_one ran them before 2026-11-11. With the gate at 4 slots Mario Kart
 // World lost the device on Turnip V39 twice in two runs (frames 484 and 416, `submission N: -4`), and ran on with DM_VK_PSO_SLOTS=1; the cause is not known (open in
-// docs/reference/rendering.md), so Turnip keeps one background compile at a time until it is
+// peanuts-docs/reference/rendering.md), so Turnip keeps one background compile at a time until it is
 static inline int vkpg_cap_default(int turnip) { return turnip ? 1 : VKPG_CAP; }
 
 // The asynchronous threads' queue (vka_pso.c as_main): which job a thread takes next. Turnip compiles a library part of most shaders in tens of milliseconds and of a
@@ -49,6 +50,8 @@ static inline int vkpg_cap_default(int turnip) { return turnip ? 1 : VKPG_CAP; }
 // one compile at a time). So a thread takes the job of least predicted cost (its shaders' SPIR-V bytes; a shader in .heavy last), except that the oldest job takes its
 // turn once it has waited fair_ns and the cheapest picks have had at least as much compile time as the oldest ones (credit: compile ns of cheapest picks minus those of
 // oldest picks). A burst of cheap pipelines is made at once, and the slow ones still get at least half of the compile time while they wait.
+enum { VKPG_FAIR_MS = 2000 };   // how long the oldest job waits before it takes turns with the cheapest
+#define VKPG_FAIR_NS ((uint64_t)VKPG_FAIR_MS * 1000000ull)
 static inline int vkpg_take_oldest(uint64_t oldest_wait_ns, uint64_t fair_ns, int64_t credit) { return oldest_wait_ns >= fair_ns && credit >= 0; }
 
 // The gate's state (the caller's lock): compiles running, how many of them are of a known long shader, and the threads waiting (not counting the one asking)

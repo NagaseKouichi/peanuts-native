@@ -144,6 +144,80 @@ static void rm_tree_best_effort(const char *path) {
     rmdir(path);
 }
 
+// PEANUTS begin: the staged folder goes into place file by file when it cannot be renamed there (GitHub issue #2524). On a Galaxy Tab S9+ (Android 16) the rename of
+// <out>/.staging/updates/<version> to <out>/updates/<version> answers "Operation not permitted", on the SD card and on internal storage, every time, while the files
+// in it were written and renamed in their own folder without trouble. So a folder that will not move is made at the destination and its entries moved one by one,
+// and a file that will not move either is copied (synced) and its source removed.
+// how: NX_MOVE_ANY the whole thing by one rename when the system allows it, as before; NX_MOVE_FILES no rename of a folder; NX_MOVE_COPY no rename at all. The last
+// two are what the fallback does, for the unit test to run it where every rename works
+static int copy_file_synced(const char *src, const char *dst) {
+    char tmp[1400];
+    if (snprintf(tmp, sizeof tmp, "%s.partial", dst) >= (int)sizeof tmp) { nx_err("output path too long"); return -1; }
+    int in = open(src, O_RDONLY | O_CLOEXEC);
+    if (in < 0) { nx_err("cannot read %s: %s", src, strerror(errno)); return -1; }
+    int out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (out < 0) { nx_err("cannot create %s: %s", tmp, strerror(errno)); close(in); return -1; }
+    uint8_t *buf = malloc(NX_CHUNK);
+    int rc = buf ? 0 : -1;
+    if (!buf) nx_err("out of memory");
+    while (!rc) {
+        ssize_t got = read(in, buf, NX_CHUNK);
+        if (got < 0) { if (errno == EINTR) continue; nx_err("read %s failed: %s", src, strerror(errno)); rc = -1; break; }
+        if (!got) break;
+        size_t put = 0;
+        while (put < (size_t)got) {
+            ssize_t w = write(out, buf + put, (size_t)got - put);
+            if (w < 0) { if (errno == EINTR) continue; nx_err("write %s failed: %s", tmp, strerror(errno)); rc = -1; break; }
+            put += (size_t)w;
+        }
+    }
+    free(buf);
+    if (!rc && fsync(out)) { nx_err("fsync %s failed: %s", tmp, strerror(errno)); rc = -1; }
+    close(out);
+    close(in);
+    if (rc) { unlink(tmp); return -1; }
+    unlink(dst);
+    if (rename(tmp, dst)) { nx_err("rename %s -> %s failed: %s", tmp, dst, strerror(errno)); unlink(tmp); return -1; }
+    return 0;
+}
+
+int nx_move_tree(const char *src, const char *dst, int how) {
+    struct stat st;
+    if (stat(src, &st) != 0) { nx_err("cannot move %s: %s", src, strerror(errno)); return -1; }
+    int is_dir = S_ISDIR(st.st_mode);
+    if (how == NX_MOVE_ANY || (how == NX_MOVE_FILES && !is_dir)) {
+        if (!is_dir) unlink(dst);   // a file replaces the one there (Windows does not rename over a file)
+        if (!rename(src, dst)) return 0;
+        // a folder in the way (one the earlier version left) is not a refused move: never mix files into it
+        if (is_dir && (errno == ENOTEMPTY || errno == EEXIST)) { nx_err("rename %s -> %s failed: %s", src, dst, strerror(errno)); return -1; }
+    }
+    int why = errno;   // what the rename said, for the message when the fallback fails too
+    if (!is_dir) {
+        if (copy_file_synced(src, dst)) return -1;
+        unlink(src);
+        return 0;
+    }
+    if (nx_mkdir(dst, 0755) && errno != EEXIST) {
+        if (how == NX_MOVE_ANY) nx_err("rename %s -> %s failed: %s, and the folder cannot be made there: %s", src, dst, strerror(why), strerror(errno));
+        else nx_err("cannot create directory %s: %s", dst, strerror(errno));
+        return -1;
+    }
+    DIR *d = opendir(src);
+    if (!d) { nx_err("cannot list %s: %s", src, strerror(errno)); return -1; }
+    struct dirent *e;
+    char a[1400], b[1400];
+    int rc = 0;
+    while (!rc && (e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        if (snprintf(a, sizeof a, "%s/%s", src, e->d_name) >= (int)sizeof a || snprintf(b, sizeof b, "%s/%s", dst, e->d_name) >= (int)sizeof b) { nx_err("output path too long"); rc = -1; break; }
+        rc = nx_move_tree(a, b, how);
+    }
+    closedir(d);
+    if (!rc) rmdir(src);
+    return rc;
+}
+// PEANUTS end
+
 static int write_node_file(const NxNode *f, const char *dst, long long *done, long long total,
                            void (*progress)(void *, const char *, long long, long long), void *user) {
     char tmp[1400];
@@ -449,7 +523,7 @@ int nximport_extract_exefs(const char *out_dir, const char **inputs, int n_input
         if (ver > 0) {
             if (snprintf(old, sizeof old, "%s/updates", out_dir) >= (int)sizeof old || mkdirs_p(old)) { unlink(mtmp); NX_FAIL("cannot create %s/updates", out_dir); }
         }
-        if (rename(ver_dir, final_dir)) { unlink(mtmp); NX_FAIL("rename %s -> %s failed: %s", ver_dir, final_dir, strerror(errno)); }
+        if (nx_move_tree(ver_dir, final_dir, NX_MOVE_ANY)) { unlink(mtmp); goto fail; }   // PEANUTS: file by file where the folder will not move (#2524)
         unlink(mdst);
         if (rename(mtmp, mdst)) { unlink(mtmp); NX_FAIL("rename %s -> %s failed: %s", mtmp, mdst, strerror(errno)); }
     }

@@ -29,8 +29,8 @@ public final class MncfMain {
     /** The largest image read (the arrays a JVM gives): a main larger than this has no patterns here */
     static final long MAX_IMAGE = Integer.MAX_VALUE - 64;
 
-    /** main.fixups.tsv's header: "# NAME \t 0x..." lines, the names upper case */
-    static Map<String, String> header(File fixups) throws IOException {
+    /** main.fixups.tsv's header: "# NAME \t 0x..." lines, the names upper case (also the launcher's caps before a first run, Prefs.startRates) */
+    public static Map<String, String> header(File fixups) throws IOException {
         Map<String, String> out = new LinkedHashMap<>();
         for (String line : new String(Files.readAllBytes(fixups.toPath()), StandardCharsets.UTF_8).split("\n")) {
             if (!line.startsWith("#")) continue;   // the table's rows after the header

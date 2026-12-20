@@ -1,5 +1,5 @@
 """The launcher's Console mode row (ScreenMode.java) and firmware-font check (dev.peanuts.ui.FontGate) read game facts from the profile, not title IDs written in the
-app (peanuts/docs/ARCHITECTURE.md P5): game.tsv screen_mode_free, screen_mode_handheld, screen_mode_note and needs_firmware_fonts (dm/games/README.md), carried by
+app (peanuts-docs/project/ARCHITECTURE.md P5): game.tsv screen_mode_free, screen_mode_handheld, screen_mode_note and needs_firmware_fonts (dm/games/README.md), carried by
 build.gradle into Profile columns 50-53. The JVM part runs build.gradle's own closures (Groovy) over every profile, parses the rows with Profile.parse and checks
 that the sets the keys give are exactly the lists the Java held before (FREE, PREFER_HANDHELD, PREFER_HANDHELD_LOW_RAM, NOTES, NEED_FONTS)."""
 import glob
@@ -26,6 +26,12 @@ OLD_NOTES = {'0100000000010000': "Handheld turns off this game's motion moves.",
 OLD_PREFER_HANDHELD = {'01006BB00C6F0000'}
 OLD_PREFER_HANDHELD_LOW_RAM = {'0100F7E00C70E000'}
 OLD_NEED_FONTS = {'01008CF01BAAC000', '01006B601380E000'}
+
+# Games whose profiles gained these keys after the move (the old lists plus these are what the profiles hold now)
+ADDED_FREE = {'0100D9F01D474000'}   # Rhythm Heaven Groove: docked is the player's choice (#1558)
+ADDED_NOTES = {'0100D9F01D474000': 'Docked: the game may ask for a TV latency check first (press A on every fourth beat).'}
+OLD_FREE = OLD_FREE | ADDED_FREE
+OLD_NOTES = {**OLD_NOTES, **ADDED_NOTES}
 
 STUB = '''package dev.nxnative.android;
 public final class BuildConfig {
@@ -54,6 +60,11 @@ def titles():
 def columns(t):
     """build.gradle's columns 50-53 in Python (screenModeFreeOf, screenModeHandheldOf, screenModeNoteOf, firmwareFontsOf)"""
     one = lambda k: rows(t, k)[0][1].strip() if rows(t, k) and len(rows(t, k)[0]) > 1 else ''
+    sm = rows(t, 'screen_mode')
+    if sm:   # screen_mode <free|always|low_ram|default> [note]: the one row for the three older keys
+        mode = sm[0][1].strip()
+        note = re.sub(r'[\t\n\\"]', ' ', ' '.join(x.strip() for x in sm[0][2:] if x.strip()))
+        return ['1' if mode == 'free' else '', mode if mode in ('always', 'low_ram') else '', note, '1' if one('needs_firmware_fonts') == '1' else '']
     note = rows(t, 'screen_mode_note')
     note = re.sub(r'[\t\n\\"]', ' ', ' '.join(x.strip() for x in note[0][1:] if x.strip())) if note else ''
     return ['1' if one('screen_mode_free') == '1' else '', one('screen_mode_handheld'), note, '1' if one('needs_firmware_fonts') == '1' else '']
@@ -69,7 +80,7 @@ def gradle_columns(ts):
     """{title: [columns 50-53]} from build.gradle's own closures, run by Groovy"""
     src = GRADLE.read_text(encoding='utf-8').splitlines()
     picked = []
-    for n in ('tsvRows', 'screenModeFreeOf', 'screenModeHandheldOf', 'screenModeNoteOf', 'firmwareFontsOf'):
+    for n in ('tsvRows', 'screenModeRowOf', 'screenModeFreeOf', 'screenModeHandheldOf', 'screenModeNoteOf', 'firmwareFontsOf'):
         i = next(k for k, l in enumerate(src) if l.startswith('def ' + n + ' '))
         if src[i].rstrip().endswith(('->', '{')):
             j = next(k for k in range(i + 1, len(src)) if src[k] == '}')
@@ -134,7 +145,7 @@ class Wiring(unittest.TestCase):
     def test_game_py_refuses_bad_rows(self):
         sys.path.insert(0, str(GAMES)); import game
         src = (GAMES / '010055D009F78000/game.tsv').read_text(encoding='utf-8')
-        for bad in (src.replace('op_mode\thandheld\n', 'op_mode\tconsole\n'), src.replace('screen_mode_free\t1', 'screen_mode_free\tyes'),
+        for bad in (src.replace('op_mode\thandheld\n', 'op_mode\tconsole\n'), src.replace('screen_mode\tfree\t', 'screen_mode\tyes\t'),
                     src + 'screen_mode_handheld\tlow_ram\n', src + 'screen_mode_note\tsecond\n', src + 'needs_firmware_fonts\t2\n'):
             with tempfile.TemporaryDirectory() as d:
                 (Path(d) / '010055D009F78000').mkdir()

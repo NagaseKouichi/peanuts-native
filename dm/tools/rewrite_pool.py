@@ -3,7 +3,7 @@
 # again as __mp_main__). Instead each worker builds the script's namespace here: its imports and its function and class definitions from the script's
 # syntax tree, then the module globals the job function reads (sent by the parent, pickled), and last the top-level statements that make the globals that
 # cannot be pickled (capstone handles: `md = Cs(...); md.detail = True`). The job functions only read that state, as the forked workers do (they see the
-# module as it is when the pool starts), so the results are the same as in one process. patch_nso.py in_parallel; docs/reference/rewriter.md
+# module as it is when the pool starts), so the results are the same as in one process. patch_nso.py in_parallel; peanuts-docs/reference/rewriter.md
 import ast, builtins, pickle, sys, types
 
 _NS = {}

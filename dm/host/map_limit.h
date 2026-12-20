@@ -33,8 +33,8 @@ static inline uint64_t map_limit_pool(int mode, uint64_t app_pool) {
     return mode == ML_SWITCH && app_pool < DM_SWITCH_APP_POOL ? DM_SWITCH_APP_POOL : app_pool;
 }
 // The total GetInfo reports after a memory read (hle_svc.c GetInfo TotalMemorySize): rt the total reported so far, used the used memory this read reports, margin
-// REP_LIFT_MARGIN (64 MiB), app_pool the profile's, limit_pool the limit's (map_limit_pool). A reported total below the profile's pool (low_ram_app_pool_mb,
-// DM_APP_POOL_MB) is lifted to the profile's pool when used memory comes within the margin of it, as before 0.1.11: a game that sizes its heap as total - used (Pokémon
+// REP_LIFT_MARGIN (64 MiB), app_pool the profile's, limit_pool the limit's (map_limit_pool). A reported total below the profile's pool (DM_APP_POOL_MB)
+// is lifted to the profile's pool when used memory comes within the margin of it, as before 0.1.11: a game that sizes its heap as total - used (Pokémon
 // Brilliant Diamond, Fire Emblem Engage, Super Mario RPG, Chained Echoes) and SetHeapSize, which still refuses past the profile's pool, see the pool they always saw.
 // Only used memory strictly past the profile's pool, which only the larger limit allows (Unity 2022's alias maps), lifts the total to the limit's pool
 static inline uint64_t map_limit_lift(uint64_t rt, uint64_t used, uint64_t margin, uint64_t app_pool, uint64_t limit_pool) {

@@ -11,10 +11,10 @@ Update 1.0.6 (`v327680`, displayed as 1.06 on the title screen), SDK 18.3.1, Unr
 
 ## Shaders
 
-- With an empty Vulkan cache on Thor and Turnip v26.2.0 R5, “Preparing shaders” processed the bundled 603-key seed before the game started. It built 555 pipelines in 30.5 seconds and skipped 48 keys for the other vertex-input mode. The game reached the autosave prompt at 59.8 fps. The next launch reused the saved cache and skipped the progress screen. [Cold startup](../../../docs/reference/rendering.md#a-draw-skipped-for-its-pipeline-left-a-result-the-game-kept-android)
+- With an empty Vulkan cache on Thor and Turnip v26.2.0 R5, “Preparing shaders” processed the bundled 603-key seed before the game started. It built 555 pipelines in 30.5 seconds and skipped 48 keys for the other vertex-input mode. The game reached the autosave prompt at 59.8 fps. The next launch reused the saved cache and skipped the progress screen. [Cold startup](../../../peanuts-docs/reference/rendering.md#a-draw-skipped-for-its-pipeline-left-a-result-the-game-kept-android)
 - The updated RomFS has two shader libraries in the version 8 IoStore container beside `CaptainTsubasa2WF-Switch.pak`. Their 22,039 decoded LSLG records give 21,903 unique shader keys (6,577 compute, 4 geometry, 13,557 pixel and 1,765 vertex).
 - The PC split uses the IoStore reader and Oodle worker. The standard decoder produced the same archive bytes as direct NSP extraction, and the full RomFS scan produced the same shader map. All 38,276 SPIR-V modules, including variants, passed Vulkan 1.3 validation.
-- Vertex shader `d6b9a12aff78aa90` selects its buffer texture from c2 offsets `0x178` and `0x180`, with the sampler at `0x570`. The Vulkan replay proves per shader that such handles come from c2's tables and loads these particle shaders for every game (the profile's `tex_dyn_slots` row went on 2026-12-07; this game's shaders are not on the PC the proof was checked on, so its first run on the change checks the log for `tex_dyn:` lines and no `not proven` line). [Texture slots picked at run time](../../../docs/reference/shaders.md#texture-slots-picked-at-run-time)
+- Vertex shader `d6b9a12aff78aa90` selects its buffer texture from c2 offsets `0x178` and `0x180`, with the sampler at `0x570`. The Vulkan replay proves per shader that such handles come from c2's tables and loads these particle shaders for every game (the profile's `tex_dyn_slots` row went on 2026-12-07; this game's shaders are not on the PC the proof was checked on, so its first run on the change checks the log for `tex_dyn:` lines and no `not proven` line). [Texture slots picked at run time](../../../peanuts-docs/reference/shaders.md#texture-slots-picked-at-run-time)
 
 ## Memory
 
@@ -23,8 +23,8 @@ Update 1.0.6 (`v327680`, displayed as 1.06 on the title screen), SDK 18.3.1, Unr
 
 ## Found on this game
 
-- **Resolved** The rewriter recognizes the relocated allocator RTTI, and the host retains the prefix when it installs the replacement. [Unreal allocator replacement](../../../docs/reference/memory.md#unreals-fmallocbinned3-replaced-by-the-host-allocator)
-- **Resolved** The SDK's retail environment query aborted at `sdk+0x3aefa8` before the title sequence. The host now returns the retail environment enum. [Offline NSD environment query](../../../docs/reference/services.md#nsd-application-server-environment-query-aborts-during-startup)
+- **Resolved** The rewriter recognizes the relocated allocator RTTI, and the host retains the prefix when it installs the replacement. [Unreal allocator replacement](../../../peanuts-docs/reference/memory.md#unreals-fmallocbinned3-replaced-by-the-host-allocator)
+- **Resolved** The SDK's retail environment query aborted at `sdk+0x3aefa8` before the title sequence. The host now returns the retail environment enum. [Offline NSD environment query](../../../peanuts-docs/reference/services.md#nsd-application-server-environment-query-aborts-during-startup)
 
 ## Open
 

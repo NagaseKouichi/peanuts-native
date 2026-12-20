@@ -53,25 +53,25 @@ shader_note	Pokémon Scarlet shaders
 present_interval	display
 fps_limit	30
 fps_limit_max	120
-fps_memory	421c5411b487eb4d049dd065fec95477	step_ticks_u32	%0x0	1	1000000000:83333334
-fps_plan	421c5411b487eb4d049dd065fec95477	m0x2b7a858	5481c039	f4031f2a
-fps_plan	421c5411b487eb4d049dd065fec95477	m0x92dd20	48ed01f0	p8:0x0
-fps_plan	421c5411b487eb4d049dd065fec95477	m0x92dd24	08e145f9	1f2003d5
+fpslocker	421c5411b487eb4d049dd065fec95477	step_ticks_u32	%0x0	1	1000000000:83333334
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	m0x2b7a858	5481c039	f4031f2a
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	m0x92dd20	48ed01f0	p8:0x0
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	m0x92dd24	08e145f9	1f2003d5
 # PEANUTS: main+0xb83d1c, +0xd96428 and +0x27b49b8 also read the period table, but as a time base (a frame's elapsed time over its period: how many 1/60 s ticks it took),
 # PEANUTS: not as the frame period: they keep the game's own table. Redirected, entry 0 held the cap's period, so at 30 a frame counted 1 tick instead of 2 (cutscenes
 # PEANUTS: stopped and caught up), and at 60 the measured elapsed time over itself, always 1 (characters shook). Checked on the Thor 2026-11-29 (README)
-fps_plan	421c5411b487eb4d049dd065fec95477	m0x2b7b308	e8da00b0	p8:0x0
-fps_plan	421c5411b487eb4d049dd065fec95477	m0x2b7b30c	08e145f9	1f2003d5
-fps_plan	421c5411b487eb4d049dd065fec95477	m0x2b7b334	e8da00b0	p8:0x0
-fps_plan	421c5411b487eb4d049dd065fec95477	m0x2b7b338	08e145f9	1f2003d5
-fps_plan	421c5411b487eb4d049dd065fec95477	d0x0	-	56a0fc01
-fps_plan	421c5411b487eb4d049dd065fec95477	d0x4	-	00000000
-fps_plan	421c5411b487eb4d049dd065fec95477	d0x8	-	56a0fc01
-fps_plan	421c5411b487eb4d049dd065fec95477	d0xc	-	00000000
-fps_plan	421c5411b487eb4d049dd065fec95477	d0x10	-	80f0fa02
-fps_plan	421c5411b487eb4d049dd065fec95477	d0x14	-	00000000
-fps_plan	421c5411b487eb4d049dd065fec95477	d0x18	-	ab40f903
-fps_plan	421c5411b487eb4d049dd065fec95477	d0x1c	-	00000000
-fps_plan	421c5411b487eb4d049dd065fec95477	d0x20	-	d690f704
-fps_plan	421c5411b487eb4d049dd065fec95477	d0x24	-	00000000
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	m0x2b7b308	e8da00b0	p8:0x0
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	m0x2b7b30c	08e145f9	1f2003d5
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	m0x2b7b334	e8da00b0	p8:0x0
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	m0x2b7b338	08e145f9	1f2003d5
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	d0x0	-	56a0fc01
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	d0x4	-	00000000
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	d0x8	-	56a0fc01
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	d0xc	-	00000000
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	d0x10	-	80f0fa02
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	d0x14	-	00000000
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	d0x18	-	ab40f903
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	d0x1c	-	00000000
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	d0x20	-	d690f704
+fpslocker_plan	421c5411b487eb4d049dd065fec95477	d0x24	-	00000000
 # PEANUTS end

@@ -61,6 +61,8 @@ The launcher draws the Miis (`android/app/src/main/java/dev/peanuts/mii/`) with 
 
 Animal Crossing: New Horizons' 60 fps choice (Game settings, Frame rate cap) uses ["ACNH 60 FPS + SpeedFix"](https://github.com/tmouh/acnh-60fps) v1.4.5 by tmouh, under the Creative Commons Attribution-NonCommercial 4.0 International licence ([CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)): its main code patch for 3.0.3, converted to the rewriter's cut rows, and its four changed game files, converted to rows of changed bytes that the app applies to the player's own files (no game file is shipped). The mod's content is unchanged; `dm/games/01006F8002326000/speedfix60/NOTICE.md` says what was converted and how. The NonCommercial term applies to that data. Thanks to tmouh. <!-- PEANUTS -->
 
+ASTRAL CHAIN's frame step on 1.0.1 (Game settings, Frame rate cap) uses the timer and camera helpers of [AstralChain-Dynamic-FPS](https://github.com/yogesh1239/AstralChain-Dynamic-FPS) v1.1.1 by yogesh1239 (MIT): their instruction words, which the rewriter moves into its patch area. `dm/games/01007300020FA000/frame_step_helpers.tsv` holds them with the MIT licence and its copyright notice. Thanks to them. <!-- PEANUTS -->
+
 The Legend of Zelda: Ocarina of Time's cheat file (`dm/games/0400486024DEC000/cheats/E0F3CCFAF50065AE.txt`) takes its list of game-data keys (which records hold the
 rupees, the ammunition and the tokens) from [NX2navi-Trainer](https://github.com/Miragui/NX2navi-Trainer) by Miragui (MIT); no code of it is used: the pointer chain,
 the record layout and the key function were found again in the game's code (the game note's "Cheats"). Thanks to them.

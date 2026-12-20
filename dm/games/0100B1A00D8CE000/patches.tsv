@@ -1,0 +1,11 @@
+format	1
+# DOOM Eternal (0100B1A00D8CE000): the rewriter's patches of this game's own builds (dm/tools/patch_nso.py, "Registered patches").
+# 1.15 (v983040) main: RenderSubmit clears the next job's handle and (fn, arg) only after the blr x8 that wakes the producer, which may already have written the next ones:
+# a crash at pc=0 (lr=main+0x32b6c90) or a main-thread deadlock otherwise. Each clear moves before its blr x8 (every call input is already loaded).
+cut	3aaa4d3e5a1a0f88aebdb473568ed36d	0x3299040	00013fd6	7fda02f9	RenderSubmit callback race: clear [x19+0x5b0] before SignalDone (str xzr, [x19, #0x5b0])
+cut	3aaa4d3e5a1a0f88aebdb473568ed36d	0x3299044	7fda02f9	00013fd6	RenderSubmit callback race: call SignalDone after clearing [x19+0x5b0] (blr x8)
+cut	3aaa4d3e5a1a0f88aebdb473568ed36d	0x32b6c8c	00013fd6	9f7e00a9	RenderSubmit loop race: clear [x20] before calling fn(arg) (stp xzr, xzr, [x20])
+cut	3aaa4d3e5a1a0f88aebdb473568ed36d	0x32b6c90	9f7e00a9	00013fd6	RenderSubmit loop race: call fn(arg) after clearing [x20] (blr x8)
+# How general each patch is and could be (dm/tools/docs_patches.py "Binding", listed in docs/agents/game-patches.md): what, its binding now, the loosest it could have (goal),
+# purpose, why; blocked or kept: why the gap stays open (cannot close yet, or left open on purpose); checked: what was checked on game files (else a judgement)
+binding	what=RenderSubmit handoff: clear job handle and (fn, arg) before signaling/calling	now=build	goal=game	purpose=race	why=id Tech 7 worker handoff race in DOOM Eternal main; a function-matched rule could carry it over the game updates

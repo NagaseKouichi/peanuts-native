@@ -37,6 +37,8 @@ SAMPLE_SHARE, SAMPLE_MIN, CHECK_FROM = 50, 1, 3   # batches: one in SAMPLE_SHARE
 NLG = bytes.fromhex('5824f3a9')   # shader_split.py NLG_DICT: the magic its Next Level Games reader (nlg_shaders) goes by, whatever the file's name
 REPO = Path(__file__).resolve().parents[3]
 ENV = ('DM_GAME', 'DM_GLSLC_CAPTURE', 'DM_UE_SHADERS', 'DM_NRO_DIR', 'DM_PACKER_COMMIT')
+# PEANUTS: execution/scheduling/temp-only DM_SPLIT_* vars whose values never change scan_file() outputs
+_RUNTIME_DM_SPLIT = frozenset({'DM_SPLIT_MAINS', 'DM_SPLIT_WORKER', 'DM_SPLIT_RESUME', 'DM_SPLIT_LARGE', 'DM_SPLIT_SPILL', 'DM_SPLIT_DIFF_DIR', 'DM_SPLIT_FILES'})
 
 
 _SHADER_REUSE = []
@@ -98,12 +100,13 @@ class Context:
         for name, sha in own_sources(): h.update(f'{name}\0'.encode() + sha)
         h.update(repr(canon(common)).encode()); h.update(repr(canon(zdicts)).encode())
         h.update(repr(sorted(keep) if keep is not None else None).encode())
-        h.update(repr([(k, os.environ.get(k)) for k in ENV] + sorted((k, v) for k, v in os.environ.items() if k.startswith('DM_SPLIT_') and k != 'DM_SPLIT_MAINS')).encode())   # PEANUTS: not DM_SPLIT_MAINS: main's path (shader_split.py sets it itself) differs per build and per staging folder, and an EA file's results do not depend on it (the key is checked against the file's own hash)
+        h.update(repr([(k, os.environ.get(k)) for k in ENV] + sorted((k, v) for k, v in os.environ.items() if k.startswith('DM_SPLIT_') and k not in _RUNTIME_DM_SPLIT)).encode())   # PEANUTS: not DM_SPLIT_MAINS: main's path (shader_split.py sets it itself) differs per build and per staging folder, and an EA file's results do not depend on it (the key is checked against the file's own hash)
         h.update(sys.version.encode())
         self.part = h.hexdigest()[:32]
         self.root = Path(os.environ['PN_REUSE_DIR']) / 'split' / self.part
         self.off, self.loads_ok, self.keys = None, False, []
-        self.dirs, self.trees, self.filled, self.expect, self.kept, self.checked = {}, {}, [], {}, 0, 0
+        self.dirs, self.trees, self.filled, self.expect, self.kept, self.checked = {}, {}, set(), {}, 0, 0
+        self._new_empty, self._differ = {}, []
         try:
             for d in (self.root.parent.iterdir() if self.root.parent.is_dir() else []):   # one common part a game: older ones (other tools, another main) go
                 if d.name != self.part: shutil.rmtree(d, ignore_errors=True)
@@ -232,16 +235,22 @@ class Context:
         """The kept results into the ScanCache (pooled() then scans only the others); the files to check are left out and their kept results noted"""
         if self.off: return
         try:
+            self._new_empty, self._differ = {}, []
             self.keys = [self.key(j) for j in jobs]
-            got = {i: r for i, k in enumerate(self.keys) if k is not None and start + i not in cache.have and self._has(k) and (r := self._get(k)) is not None}
-            can = sorted(got)
+            can = [i for i, k in enumerate(self.keys) if k is not None and start + i not in cache.have and self._has(k)]
             salt = os.urandom(16)   # another sample at every split: there is no full check after it, so a kept result that went stale is met within builds, not never
             order = sorted(can, key=lambda i: digest('pn-sample', salt, self.keys[i]))
             n = min(len(can), max(SAMPLE_MIN, -(-len(can) // SAMPLE_SHARE)))
             check = set(order[:n]) if len(can) >= CHECK_FROM else set()   # too few to spare one: all kept (the split's tables are still compared with the profile)
             for i in can:
-                if i in check: self.expect[i] = got[i]
-                else: cache.have[start + i] = got[i]; self.filled.append(start + i)
+                k = self.keys[i]
+                if i in check:
+                    r = self._get(k)
+                    if r is not None: self.expect[i] = r
+                elif k in self.empty:
+                    cache.have[start + i] = self.empty[k]; self.filled.add(start + i)
+                else:
+                    cache.have[start + i] = None; cache.reuse_files[start + i] = str(self._path(k)); self.filled.add(start + i)
             self.kept += len(self.filled); self.checked += len(self.expect)
         except Exception as e:
             self.forget(cache); self._stop(e)
@@ -296,12 +305,66 @@ class Context:
             shutil.rmtree(self.root.parent, ignore_errors=True)
             print(f'split reuse: this game\'s kept results deleted: {why or "with them the kept copies are past their cap (PN_REUSE_KEEP_MB)"}', flush=True)
 
+    def unfill(self, idx):
+        """Drop a kept job whose .pkl could not be read during streaming so its rescanned result is kept anew"""
+        self.filled.discard(idx)
+
+    def verify(self, jobs, i, r):
+        """Compare one sampled job against its kept result during streaming before any result is handed to sink"""
+        if self.off or i not in self.expect: return
+        if canon(r) != canon(self.expect[i]):
+            self._differ.append(jobs[i][1])
+
+    def check_verified(self):
+        """Raise Stale when any sampled job differed from its kept result"""
+        if self.off or not self._differ: return
+        print(f'[RED] split reuse: {len(self._differ)} of {len(self.expect)} files scanned to check differ from their kept results ({", ".join(self._differ[:3])}): the files are '
+              f'scanned again and this split\'s kept results deleted', flush=True)
+        shutil.rmtree(self.root, ignore_errors=True)
+        raise Stale(self._differ)
+
+    def record(self, i, r, start):
+        """Persist one finished job's result as it streams: non-empty results go straight to storage, empty ones wait for finish()"""
+        if self.off: return
+        k = self.keys[i] if i < len(self.keys) else None
+        if k is None or start + i in self.filled or k in self._new_empty or self._has(k): return
+        if isinstance(r[3], tuple): return   # ('unreadable', why): maybe a read that failed this once; scanned again next time
+        try:
+            if not r[1] and not r[2]:
+                self._new_empty[k] = r
+            else:
+                data = pickle.dumps(r, pickle.HIGHEST_PROTOCOL)
+                if not self.loads_ok: check_pickle(data, self.unpickler); self.loads_ok = True   # a type the reader refuses: nothing kept (_stop)
+                self._write(f'{k[:2]}/{k}.pkl', data)
+        except Exception as e:
+            self._stop(e)
+
+    def finish(self, jobs):
+        """Write the batched empty results, apply the cap, and log the reuse summary after streaming"""
+        if self.off: return
+        try:
+            if self._new_empty:
+                data = pickle.dumps(self._new_empty, pickle.HIGHEST_PROTOCOL)
+                check_pickle(data, self.unpickler)
+                self._write(f'empty-{int(time.time() * 1000)}-{os.getpid()}.pkl', data)
+                self.empty.update(self._new_empty)
+                self._new_empty = {}
+            self._cap()
+        except Exception as e:
+            self._stop(e)
+        cached = sum(1 for k in self.keys if k is not None)
+        same = f' (the same: {", ".join(jobs[i][1] for i in sorted(self.expect)[:8])})' if self.expect else ''   # none scanned: no empty list
+        print(f'split reuse: {len(self.filled)} of {len(jobs)} files kept (unchanged since a split before), {len(self.expect)} of them scanned to check{same}, '
+              f'{len(jobs) - cached} not keyed (archives, files without a hash)', flush=True)
+
     def forget(self, cache):
         """What fill() put into the ScanCache taken out again: those files are scanned. cache None: the split keeps no ScanCache (no DM_SPLIT_RESUME), and the
         one pooled() made for the call went with it"""
         if cache is not None:
-            for i in self.filled: cache.have.pop(i, None)
-        self.filled, self.expect = [], {}
+            for i in self.filled:
+                cache.have.pop(i, None)
+                if hasattr(cache, 'reuse_files'): cache.reuse_files.pop(i, None)
+        self.filled, self.expect, self._new_empty, self._differ = set(), {}, {}, []
 
 
 def check_pickle(data, unpickler):

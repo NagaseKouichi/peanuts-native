@@ -67,9 +67,6 @@ pyright	dm/gfx/tools/vk_shaders.py	reportArgumentType	1	Argument of type "list[s
 pyright	dm/gfx/tools/vk_shaders.py	reportCallIssue	1	No overloads for "join" match the provided arguments
 pyright	dm/gfx/tools/vk_shaders.py	reportOptionalMemberAccess	2	"group" is not a known attribute of "None"
 pyright	dm/gfx/tools/vk_shaders.py	reportOptionalMemberAccess	2	"start" is not a known attribute of "None"
-pyright	dm/ios/tools/pack_ipa.py	reportCallIssue	1	Expected 4 positional arguments
-pyright	dm/ios/tools/xcode_projects.py	reportArgumentType	1	Argument of type "Element[str] | None" cannot be assigned to parameter "parent" of type "Element[Any]" in function "SubElement" Type "Element[str] | None" is not assignable to type "Element[Any]" "None" is not assignable to "Element[Any]"
-pyright	dm/ios/tools/xcode_projects.py	reportOptionalMemberAccess	1	"findall" is not a known attribute of "None"
 pyright	dm/tools/check_thread_cuts.py	reportArgumentType	1	Argument of type "ModuleSpec | None" cannot be assigned to parameter "spec" of type "ModuleSpec" in function "module_from_spec" Type "ModuleSpec | None" is not assignable to type "ModuleSpec" "None" is not assignable to "ModuleSpec"
 pyright	dm/tools/check_thread_cuts.py	reportMissingImports	1	Import "unicorn" could not be resolved
 pyright	dm/tools/check_thread_cuts.py	reportMissingImports	1	Import "unicorn.arm64_const" could not be resolved
@@ -135,9 +132,6 @@ pyright	dm/tools/tests/test_image_atomic_bounds.py	reportArgumentType	1	Argument
 pyright	dm/tools/tests/test_image_atomic_bounds.py	reportOptionalMemberAccess	1	"exec_module" is not a known attribute of "None"
 pyright	dm/tools/tests/test_image_atomic_bounds.py	reportOptionalMemberAccess	1	"loader" is not a known attribute of "None"
 pyright	dm/tools/tests/test_image_atomic_bounds.py	reportOptionalSubscript	1	Object of type "None" is not subscriptable
-pyright	dm/tools/tests/test_launcher_settings.py	reportArgumentType	1	Argument of type "ModuleSpec | None" cannot be assigned to parameter "spec" of type "ModuleSpec" in function "module_from_spec" Type "ModuleSpec | None" is not assignable to type "ModuleSpec" "None" is not assignable to "ModuleSpec"
-pyright	dm/tools/tests/test_launcher_settings.py	reportOptionalMemberAccess	1	"exec_module" is not a known attribute of "None"
-pyright	dm/tools/tests/test_launcher_settings.py	reportOptionalMemberAccess	1	"loader" is not a known attribute of "None"
 pyright	dm/tools/tests/test_nro_graphics.py	reportArgumentType	2	Argument of type "set[str]" cannot be assigned to parameter "nro_imports" of type "frozenset[Unknown]" in function "shader_sources" "set[str]" is not assignable to "frozenset[Unknown]"
 pyright	dm/tools/tests/test_nro_pack.py	reportArgumentType	1	Argument of type "ModuleSpec | None" cannot be assigned to parameter "spec" of type "ModuleSpec" in function "module_from_spec" Type "ModuleSpec | None" is not assignable to type "ModuleSpec" "None" is not assignable to "ModuleSpec"
 pyright	dm/tools/tests/test_nro_pack.py	reportOptionalMemberAccess	1	"exec_module" is not a known attribute of "None"

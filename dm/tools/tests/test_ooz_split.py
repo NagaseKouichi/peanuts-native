@@ -69,6 +69,23 @@ class Worker(Env):
             with self.assertRaisesRegex(RuntimeError, 'waited'): shader_split.oodle_ask(b'abc', 4)
         shader_split._OODLE = None
 
+    def test_lzna_and_bitknit_go_to_the_game_decoder(self):
+        """a stream ooz cannot decode (LZNA 5, Bitknit 11) closes a running ooz worker and starts the game's own decoder; with no game decoder the ooz worker takes it as before"""
+        import ooz_split, rewrite_wait, shader_split
+        lzna, kraken = b'\x8c\x05abc', b'\x8c\x06abc'
+        self.assertTrue(shader_split.ooz_cannot(lzna)); self.assertTrue(shader_split.ooz_cannot(b'\xcc\x8b'))
+        for other in (kraken, b'\x8c\x0a', b'\x8c\x0c', b'\x8c', b'\x05\x05'): self.assertFalse(shader_split.ooz_cannot(other))
+        shader_split._OODLE = None
+        with mock.patch.object(ooz_split, 'argv', lambda: [sys.executable, str(self.fake)]), mock.patch.object(ooz_split, 'mark', lambda: None):
+            self.assertEqual(shader_split.oodle_ask(lzna, 4), (b'zzzz', False), 'no game decoder: the ooz worker gets it')
+            self.assertTrue(shader_split._OODLE_OOZ)
+            os.environ.update(DM_UE_HOST=sys.executable, DM_UE_HOST_LIB='libgame.so', DM_UE_MODULES=str(self.tmp))
+            self.assertEqual(shader_split.oodle_ask(kraken, 4), (b'zzzz', False), 'Kraken stays with the running ooz worker')
+            with mock.patch.object(rewrite_wait, 'wait', side_effect=RuntimeError('game decoder')):
+                with self.assertRaisesRegex(RuntimeError, 'game decoder'): shader_split.oodle_ask(lzna, 4)
+            self.assertIsNone(shader_split._OODLE, 'the ooz worker was closed for the LZNA stream')
+        shader_split._OODLE = None
+
     def test_unreal_ooz_worker_never_waits(self):
         import rewrite_wait, ue_ondevice
         with mock.patch.object(rewrite_wait, 'wait', side_effect=AssertionError('waited')):
@@ -153,6 +170,10 @@ class Fallback(Env):
     def test_an_interrupt_is_not_a_fallback(self):
         with self.assertRaises(KeyboardInterrupt): self.run_main([KeyboardInterrupt()])
 
+    def test_memory_error_is_not_a_fallback(self):
+        with self.assertRaises(MemoryError): self.run_main([MemoryError('oom')])
+        self.assertFalse((self.tmp / 'reuse/ooz.refused').exists())
+
     def test_ooz_not_used_no_rerun(self):
         calls, saved = self.run_main(['plain'], used=False, differs=lambda out: 'differs')
         self.assertEqual(len(calls), 1); self.assertEqual(saved, ['plain'])
@@ -181,7 +202,7 @@ class Phone(unittest.TestCase):
         g = (REPO / 'android/app/build.gradle').read_text(encoding='utf-8')
         self.assertIn("need += ['lib/libunoodle.so']", g)
         self.assertIn("'libunoodle.so' }", g); self.assertIn('unoodleCheck   //', g)
-        order = "['kraken.cpp', 'stdafx.h', 'unoodle.cpp', 'ooz-port.patch', 'ooz-guards.patch', 'ooz-arm64.patch', 'ooz_neon.h', 'build.sh']"
+        order = "['kraken.cpp', 'stdafx.h', 'unoodle.cpp', 'ooz-port.patch', 'ooz-guards.patch', 'ooz-multiarrays.patch', 'ooz-arm64.patch', 'ooz_neon.h', 'build.sh']"
         self.assertIn(order, g)
         sh = (REPO / 'dm/third_party/ooz/build.sh').read_text(encoding='utf-8')
         self.assertIn('SOURCES="' + ' '.join(eval(order)) + '"', sh, 'build.gradle hashes the sources in build.sh\'s order')

@@ -9,6 +9,7 @@ import pickle
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -193,5 +194,187 @@ class Resume(unittest.TestCase):
         self.assertIn('resuming the split: 40 file(s) already scanned', out2)
         self.assertEqual(t1, t2)
 
+
+    def test_cache_keeps_entries_on_disk(self):
+        c = ss.ScanCache(self.d, 'D'); c.EVERY = 0
+        self.run_pooled(c)
+        self.assertEqual(len(c.have), 100)
+        self.assertTrue(all(v is None for v in c.have.values()))
+        c2 = self.cache('D')
+        self.assertEqual(len(c2.have), 100)
+        self.assertTrue(all(v is None for v in c2.have.values()))
+        self.assertEqual([r[0] for r in c2.cached(0, 16)], [f'f{i}' for i in range(16)])
+
+    def test_pooled_sink_streams_in_job_order(self):
+        want, _, _ = self.run_pooled(None)
+        got = []
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(ss, 'scan_file', side_effect=fake_scan):
+            ret = ss.pooled(ss.InProcess(lambda: None, ()), self.jobs, 100, 0, 16, self.cache('D'), sink=got.append)
+        self.assertEqual(ret, [])
+        self.assertEqual(got, want)
+        got2 = []
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(ss, 'scan_file', side_effect=fake_scan) as sf:
+            ss.pooled(ss.InProcess(lambda: None, ()), self.jobs, 100, 0, 16, self.cache('D'), sink=got2.append)
+        self.assertEqual(got2, want)
+        self.assertEqual(sf.call_count, 0)
+
+    def test_pooled_sink_rescans_unreadable_pkl(self):
+        want, _, _ = self.run_pooled(None)
+        c = self.cache('D'); c.EVERY = 0
+        self.run_pooled(c)
+        c2 = self.cache('D')
+        pkls = sorted(f for f in os.listdir(self.d) if f.endswith('.pkl'))
+        self.assertTrue(pkls)
+        Path(self.d, pkls[0]).write_bytes(b'not-a-pickle')
+        got = []
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(ss, 'scan_file', side_effect=fake_scan) as sf:
+            ss.pooled(ss.InProcess(lambda: None, ()), self.jobs, 100, 0, 16, c2, sink=got.append)
+        self.assertEqual(got, want)
+        self.assertGreater(sf.call_count, 0)
+
+
+    def test_pooled_sink_bounds_ready_behind_slow_batch(self):
+        import concurrent.futures as cf, threading
+        jobs = self.jobs[:30]
+        want, _, _ = self.run_pooled(None, jobs, 0, 30, 1)
+        gate = threading.Event()
+        entered = threading.Event()
+        started = []
+        lock = threading.Lock()
+        def slow_first(b):
+            with lock: started.append(b[0][1])
+            if b[0][1] == 'f0':
+                entered.set()
+                gate.wait(5)
+            return [fake_scan(j) for j in b]
+        got = []
+        with cf.ThreadPoolExecutor(max_workers=2) as ex, contextlib.redirect_stdout(io.StringIO()), \
+             mock.patch.object(ss, 'scan_batch_spilled', side_effect=slow_first), \
+             mock.patch.object(ss, 'unspill', side_effect=lambda x: x):
+            t = threading.Thread(target=ss.pooled, args=(ex, jobs, 30, 0, 1, None), kwargs=dict(sink=got.append, workers=2))
+            t.start()
+            self.assertTrue(entered.wait(5))
+            # Wait briefly for workers to finish any batches allowed out by limit=4
+            import time; time.sleep(0.2)
+            with lock:
+                peak_before_release = len(started)
+            self.assertLessEqual(peak_before_release, 4)   # limit = max(2*2, 4): ready + futures bounded while f0 is blocked
+            self.assertEqual(got, [])
+            gate.set()
+            t.join(10)
+            self.assertFalse(t.is_alive())
+        self.assertEqual(got, want)
+
+    def test_pooled_sink_ready_full_rescan_no_deadlock(self):
+        import concurrent.futures as cf, threading
+        jobs = self.jobs[:12]
+        want, _, _ = self.run_pooled(None, jobs, 0, 12, 1)
+        # Cache only batch 1 (so batch 0 is scanned, batch 1 is cached in 0.pkl, batches 2..11 are scanned)
+        c = ss.ScanCache(self.d, 'D'); c.EVERY = 0
+        self.run_pooled(c, jobs[1:2], 1, 12, 1)
+        c2 = self.cache('D')
+        pkls = [f for f in os.listdir(self.d) if f.endswith('.pkl')]
+        self.assertEqual(len(pkls), 1)
+        Path(self.d, pkls[0]).write_bytes(b'corrupt')
+        gate = threading.Event()
+        ready_filled = threading.Event()
+        done_other = [0]
+        lock = threading.Lock()
+        def scan_fn(b):
+            if b[0][1] == 'f0':
+                ready_filled.wait(5)
+                gate.wait(5)
+            else:
+                with lock:
+                    done_other[0] += 1
+                    if done_other[0] >= 3: ready_filled.set()
+            return [fake_scan(j) for j in b]
+        got = []
+        with cf.ThreadPoolExecutor(max_workers=2) as ex, contextlib.redirect_stdout(io.StringIO()) as out, \
+             mock.patch.object(ss, 'scan_batch_spilled', side_effect=scan_fn), \
+             mock.patch.object(ss, 'unspill', side_effect=lambda x: x):
+            gate.set()
+            ss.pooled(ex, jobs, 12, 0, 1, c2, sink=got.append, workers=2)
+        self.assertEqual(got, want)
+        self.assertIn('could not be read', out.getvalue())
+
+    def test_pooled_sink_drops_bad_pkl_once_and_logs(self):
+        want, _, _ = self.run_pooled(None)
+        c = ss.ScanCache(self.d, 'D'); c.EVERY = 999   # single 0.pkl holding all 100 jobs (7 batches)
+        self.run_pooled(c)
+        pkls = [f for f in os.listdir(self.d) if f.endswith('.pkl')]
+        self.assertEqual(len(pkls), 1)
+        c2 = self.cache('D')
+        Path(self.d, pkls[0]).write_bytes(b'not-a-pickle')
+        got = []
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.object(ss, 'scan_file', side_effect=fake_scan) as sf, \
+             mock.patch.object(c2, '_load_one', wraps=c2._load_one) as load_spy:
+            ss.pooled(ss.InProcess(lambda: None, ()), self.jobs, 100, 0, 16, c2, sink=got.append)
+        self.assertEqual(got, want)
+        self.assertEqual(sf.call_count, 100)
+        self.assertEqual(load_spy.call_count, 1)   # broken 0.pkl opened only once, not once per batch
+        self.assertEqual(out.getvalue().count('could not be read'), 1)
+
+
+    def test_pooled_sink_interleaved_bad_pkl_no_spin(self):
+        import concurrent.futures as cf
+        jobs = [('file', f'f{i}') for i in range(12)]
+        want = [fake_scan(j) for j in jobs]
+        c = ss.ScanCache(self.d, 'D'); c.EVERY = 999
+        for i in range(0, 12, 2):
+            c.add(i, [fake_scan(jobs[i])])
+        c.flush()
+        pkls = [f for f in os.listdir(self.d) if f.endswith('.pkl')]
+        self.assertEqual(len(pkls), 1)
+        c2 = self.cache('D')
+        Path(self.d, pkls[0]).write_bytes(b'corrupt')
+        got = []
+        out = io.StringIO()
+        err = []
+        def run(ex):
+            try:
+                ss.pooled(ex, jobs, 12, 0, 1, c2, sink=got.append, workers=2)
+            except BaseException as e:
+                err.append(e)
+        with cf.ThreadPoolExecutor(max_workers=2) as ex, contextlib.redirect_stdout(out), \
+             mock.patch.object(ss, 'scan_batch_spilled', side_effect=lambda b: [fake_scan(j) for j in b]), \
+             mock.patch.object(ss, 'unspill', side_effect=lambda x: x):
+            t = threading.Thread(target=run, args=(ex,), daemon=True)
+            t.start()
+            t.join(timeout=10)
+            self.assertFalse(t.is_alive(), 'pooled() spun instead of draining interleaved re-queued batches')
+        if err:
+            raise err[0]
+        self.assertEqual(got, want)
+        self.assertEqual(out.getvalue().count('could not be read'), 1)
+
+    def test_buffered_pn_resume_loads_each_pkl_once(self):
+        # Interleaved batches across 3 .pkl files (simulating out-of-order worker flushes):
+        # the buffered path (pn active) opens each .pkl file once instead of bouncing per batch.
+        jobs = [('file', f'f{i}') for i in range(12)]
+        want = [fake_scan(j) for j in jobs]
+        c = ss.ScanCache(self.d, 'E'); c.EVERY = 999
+        for fidx in range(3):
+            for i in range(fidx, 12, 3):
+                c.add(i, [fake_scan(jobs[i])])
+            c.flush()
+        pkls = [f for f in os.listdir(self.d) if f.endswith('.pkl')]
+        self.assertEqual(len(pkls), 3)
+        c2 = self.cache('E')
+        opens = []
+        orig_load = ss.ResultUnpickler.load
+        def counting_load(u):
+            opens.append(u)
+            return orig_load(u)
+        class FakePn:
+            off = False
+            def fill(self, cache, jobs, start, chunk): pass
+            def batches(self, jobs, start, chunk, cache): return [(start + i, [jobs[i]]) for i in range(len(jobs))]
+            def store(self, jobs, out, start): pass
+        with mock.patch.object(ss.ResultUnpickler, 'load', counting_load):
+            out = ss.pooled(ss.InProcess(lambda: None, ()), jobs, 12, 0, 1, c2, pn=FakePn())
+        self.assertEqual(out, want)
+        self.assertEqual(len(opens), 3)
 
 if __name__ == '__main__': unittest.main()

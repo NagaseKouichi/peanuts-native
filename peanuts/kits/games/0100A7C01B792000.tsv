@@ -1,7 +1,7 @@
 # kit notes	format 1
-version	1.2.0	2026-12-08	0.1.11
+version	1.2.0	2026-12-08	0.2.0	24a625566dda7b5e56446aa0a4ffdc247856418a2c2b03a9b1e70328b0166020
 new	Frame rate caps for update 1.1.3.0: 20, 30, 40, 45 and 60 fps, starting at 60. The game's own rate stays a choice. A check on a phone is still pending.	igawa6	2241
-version	1.1.1	2026-12-07	0.1.11
+version	1.1.1	2026-12-07	0.2.0
 changed	Particle effects that pick their textures while the game runs now load through the app's own check for every game, so this kit no longer turns them on. Effects look the same.	igawa6	2057
 version	1.1.0	2026-12-01	0.1.10	e5d82817600dd3f903ea675390fbb6ef54157b9944eca330dc8db34320044c20
 new	Builds on a PC too.	intermission88	889,1122

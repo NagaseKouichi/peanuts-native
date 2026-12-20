@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.2.3	2026-12-10	0.2.0	2ae8c20f7eea32681beb985648018b46c1b1619b672bef3e961383aa7bb234aa
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.2.2	2026-11-27	0.1.9	16d3236bfa984360135f8926f11a4a84335222878c6fa3ca8f1bb1b3283078ff
 fixed	Frame rate caps run on the game's own clock, it no longer drops to a few frames per second for a minute.	intermission88	624
 version	1.2.1	2026-11-25	0.1.8

@@ -8,9 +8,9 @@ The input is a game log (files/logs/<title ID>-<time>.log), a folder (its newest
 folder of logs: text members are read in place, nothing is extracted). --logcat adds an `adb logcat` capture (only the game process's lines are used), --exit the launcher's
 last-exit.txt (ExitWatch; `dumpsys activity exit-info` output works too: its newest ":game" entry gives Android's exit reason).
 
-The digest: header (app, device, GPU and driver, game, build, switches), the furthest start-up stage (android/TESTING.md "What the log says at each stage"), one verdict (the
+The digest: header (app, device, GPU and driver, game, build, switches), the furthest start-up stage (peanuts-docs/development/android/TESTING.md "What the log says at each stage"), one verdict (the
 categories and sentences of the launcher's ExitNotice, so the tool and the "The game stopped unexpectedly" dialog agree), the crash block, the [RED] / FATAL lines grouped, the
-entries of docs/agents/symptoms.md and dm/tools/log_rules.tsv the lines match, the performance lines summarised and the last lines. --json prints the same as one object.
+entries of peanuts-docs/agents/symptoms.md and dm/tools/log_rules.tsv the lines match, the performance lines summarised and the last lines. --json prints the same as one object.
 --filter prints the log itself without the routine lines of dm/tools/log_noise.tsv, each kept line with its line number (L<n>: ...), runs of the same line collapsed.
 Every printed line is redacted (app folders and the home folder shortened, key-like lines dropped, runs of 32 or more hex digits masked). The file is read line by line.
 Exit code: 0 (also for a log with problems), 2 the input cannot be read."""
@@ -32,7 +32,7 @@ REPO = Path(__file__).resolve().parents[2]
 RULES_TSV = REPO / 'dm/tools/log_rules.tsv'
 NOISE_TSV = REPO / 'dm/tools/log_noise.tsv'
 ERRORS_TSV = REPO / 'dm/tools/errors.tsv'
-SYMPTOMS_MD = REPO / 'docs/agents/symptoms.md'
+SYMPTOMS_MD = REPO / 'peanuts-docs/agents/symptoms.md'
 CUT = 200                 # printed line length
 MAX_GROUPS = 15           # [RED] / error groups shown
 HEADER_LINES = 20000      # the header lines come in the first lines of a run
@@ -246,7 +246,7 @@ def load_symptoms(path=SYMPTOMS_MD):
             pieces = [p for p in (normalise(x).strip(' :;,.') for x in GAP.split(frag)) if len(p) >= 6]
             if not pieces or sum(map(len, pieces)) < 24 or max(map(len, pieces)) < 16: continue
             if sum(c.isalpha() for c in ''.join(pieces)) < 18: continue
-            out.append((pieces, m.group(2), f'docs/reference/{m.group(3)}#{m.group(4)}'))
+            out.append((pieces, m.group(2), f'peanuts-docs/reference/{m.group(3)}#{m.group(4)}'))
     # a string that several entries quote, alone or inside a longer one (an abort line, a common [RED] line), says nothing about which one applies: left out
     texts = [(' '.join(p), doc) for p, _h, doc in out]
     def entries(t): return {doc for u, doc in texts if t in u}
@@ -347,7 +347,7 @@ def parse_record(text):
     return m
 
 
-# ---------------------------------------------------------------- the stages (android/TESTING.md)
+# ---------------------------------------------------------------- the stages (peanuts-docs/development/android/TESTING.md)
 
 STAGES = [
     (1, 'launcher', re.compile(r'^\[nxlaunch\] (env |arg |hooks: )')),
@@ -671,7 +671,7 @@ def crash_tech(eid, c, game_frame):
 
 # logcat
 LC_RX = re.compile(r'^(?:\d\d-\d\d \d\d:\d\d:\d\d\.\d+\s+)?(?:(\d+)\s+(\d+)\s+([VDIWEFA])\s+([^:]*?)\s*: |([VDIWEFA])/([^(]*?)\(\s*(\d+)\): )(.*)$')
-OURS = re.compile(r':game\b|dev\.nxnative\.android|dev\.bananative\.android|\[nxlaunch\]|\[dm\]')
+OURS = re.compile(r':game\b|dev\.nxnative\.android|\[nxlaunch\]|\[dm\]')
 
 
 class Digest:

@@ -1,4 +1,4 @@
-# PEANUTS: EA's BIG4 archives, EASF secure files and chunk-compressed files, for shader_split.py (FIFA 18's shaders; docs/reference/shaders.md "NXSHADER effects in EA
+# PEANUTS: EA's BIG4 archives, EASF secure files and chunk-compressed files, for shader_split.py (FIFA 18's shaders; peanuts-docs/reference/shaders.md "NXSHADER effects in EA
 # BIG4 archives behind EASF and chunkzip"). Whole file Peanuts' own.
 #
 # BIG4 (big-endian): 'BIG4', u32 archive size (little-endian, not checked), u32 entry count, u32 header length; then per entry u32 offset, u32 size and a NUL-terminated name.

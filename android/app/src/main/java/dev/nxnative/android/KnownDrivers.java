@@ -7,7 +7,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * PEANUTS: GPU driver builds known to draw broken on a GPU (android/README.md "Custom GPU drivers", peanuts/docs/FAQ.md "GPU drivers"). Nothing is blocked: the driver pickers
+ * PEANUTS: GPU driver builds known to draw broken on a GPU (android/README.md "Custom GPU drivers", peanuts-docs/players/faq/gpu-drivers.md). Nothing is blocked: the driver pickers
  * mark such a driver (GpuDriver.problemText: Settings › GPU driver, a game's GPU driver page, the main screen's dialog), a start with it on a matching GPU asks once
  * (MainActivity.start: Play anyway / Change driver) and the game's log gets one [RED] line from the start-up check (GameActivity.readinessDecide).
  *

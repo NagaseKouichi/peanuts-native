@@ -187,6 +187,13 @@ public final class PeanutsPrefs {
 
     private static final java.util.regex.Pattern VARIANT_ID = java.util.regex.Pattern.compile("([0-9A-Fa-f]{16})-mod-([0-9A-Fa-f]+)");
 
+    /** Settings › Library's Saves folder (FolderKinds.SAVES, issue #1270): null (default) = each game's save in the app's own storage. Set: each game's save
+     *  is {@code <folder>/<TITLE ID>} (its device save and other users' saves beside it), where a sync app such as Syncthing can reach them. A game with its own
+     *  save folder picked in Folders keeps that one. A save already in the app's storage plays from there until it is copied in (AppStorage.save,
+     *  AppStorage.defaultSaveDir, dev.nxnative.android.DefaultSaves) */
+    public static String saveDir(Context c) { return of(c).getString("save_dir", null); }
+    public static void saveDir(Context c, String dir) { of(c).edit().putString("save_dir", dir).commit(); }   // commit: the game's own process reads it next
+
     /** Settings › Library › Builds, both off by default: a new build of the queue starts only while the phone charges, or only at night (BuildQueue.night).
      *  The game that builds goes on either way (BuildService.waitFor) */
     public static boolean buildOnlyCharging(Context c) { return of(c).getBoolean("build_only_charging", false); }
@@ -293,11 +300,11 @@ public final class PeanutsPrefs {
     public static boolean glassPanelsSet(Context c) { return of(c).contains("glass_panels"); }
     public static void glassPanels(Context c, boolean on) { of(c).edit().putBoolean("glass_panels", on).commit(); }
     public static void motionReduced(Context c, boolean on) { of(c).edit().putBoolean("motion_reduced", on).apply(); }
-    /** Settings > App > Extras > Smooth Experience (dev.peanuts.smooth.Smooth): the switch, off by default, and each of its items (SmoothItems), on by default.
+    /** Settings > App > Extras > Smooth Experience (dev.peanuts.smooth.Smooth): the switch and each of its items (SmoothItems), on by default (SmoothItems.ON_BY_DEFAULT).
      *  commit, not apply: the game's process reads them at its start, which may come right after the change */
-    public static boolean smooth(Context c) { return of(c).getBoolean("smooth", false); }
+    public static boolean smooth(Context c) { return of(c).getBoolean("smooth", dev.peanuts.smooth.SmoothItems.ON_BY_DEFAULT); }
     public static void smooth(Context c, boolean on) { of(c).edit().putBoolean("smooth", on).commit(); }
-    public static boolean smoothItem(Context c, String key) { return of(c).getBoolean("smooth_" + key, true); }
+    public static boolean smoothItem(Context c, String key) { return of(c).getBoolean("smooth_" + key, dev.peanuts.smooth.SmoothItems.PART_ON_BY_DEFAULT); }
     public static void smoothItem(Context c, String key, boolean on) { of(c).edit().putBoolean("smooth_" + key, on).commit(); }
     /** Settings > App > Extras > Play with other apps' sound (GameActivity.hostSetup, dev.nxnative.android.AudioFocus; #819): false (default) = a game asks for the
      *  audio focus as before, so starting it pauses music or a video; true = no focus, the game plays beside them and only a phone call interrupts its sound.

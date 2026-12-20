@@ -1,0 +1,8 @@
+# Android: fresh save to the title (Play), A, then A on the Barcelona map into the first level, the taxi at the stop with its first
+# passenger from about 18 s (Odin 2, Turnip T30, 2026-12-08). The presses are in seconds, 4 s apart.
+android_save	new
+android_keys	10:A,14:A
+android_secs	60
+android_reach	2700@50
+android_window	35	15
+android_shots	30,55

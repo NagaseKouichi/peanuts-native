@@ -1,5 +1,5 @@
 #!/bin/sh
-# Live control of a running game on the phone (android/TESTING.md "Live control"): appends one control line to the app's ctl.txt, which the host reads every 100 ms
+# Live control of a running game on the phone (peanuts-docs/development/android/TESTING.md "Live control"): appends one control line to the app's ctl.txt, which the host reads every 100 ms
 # (DM_CTL, hle_hid.c; the replay's commands in dm/gfx/vk_android/vka_ctl.c), then prints the log lines that answer it.
 #   nxctl.sh env DM_VK_DRAW=0       a switch, applied at the next frame boundary ("env KEY=" clears it)
 #   nxctl.sh capture 30             one log line per frame for the next 30 frames

@@ -8,7 +8,7 @@
 #   an adb-over-network address or a personal e-mail. Vendored third-party code (dm/peanuts/third_party) keeps its own copyright lines.
 #
 # <since-ref> defaults to the merge base with upstream/android (Banana Native's history before it is upstream's, published as the single import commit of the
-# public history, see peanuts/docs/CONTRIBUTING.md "Publishing"). A contributor's clone, whose upstream is Peanuts Native itself (its main branch, no android),
+# public history, see CONTRIBUTING.md "Publishing"). A contributor's clone, whose upstream is Peanuts Native itself (its main branch, no android),
 # takes the merge base with upstream/main: their own commits. peanuts/scripts/install-hooks.sh runs this before every push.
 set -u
 cd "$(git rev-parse --show-toplevel)" || exit 1

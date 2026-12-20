@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.0.4	2026-12-07	0.1.11
+version	1.0.4	2026-12-07	0.2.0	207ad86ceb09426d84a8d6df48752c1dfdaa4870a2d73cad7331358f86507e98
 changed	The app now times the title menu movies for every game, so this kit no longer sets it. The app measures a movie's stream itself when its SPS allows it, with POC type 0 and no HRD parameters. A check on a phone is still pending.	igawa6
 version	1.0.3	2026-12-01	0.1.10	82709292b6dd56ea39f6fd673c412162f5d665bd90fc9ba6d05b02568b29bd14
 shaders	28,479 more shaders of the game are built.	bombastompa	1163

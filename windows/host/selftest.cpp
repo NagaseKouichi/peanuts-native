@@ -2278,10 +2278,22 @@ void test_nvn_replay()
             if (guest_values[0] != 116 + 255 * layer || guest_values[1] != 99 + 255 * layer)
                 throw std::runtime_error("D3D12 depth array layer clear or sampling failed");
         }
+        // The DXIL binding alone can request Texture2D. A whole array
+        // starts at layer zero, while an implicit count starts at min_layer.
+        descriptor.view.set_target = 0;
+        descriptor.view.nlayers = 0;
+        for (unsigned layer : {0u, 1u}) {
+            descriptor.view.set_layers = layer != 0;
+            descriptor.view.min_layer = layer;
+            replay.submit(dispatch_bytes);
+            if (guest_values[0] != 116 + 255 * layer || guest_values[1] != 99 + 255 * layer)
+                throw std::runtime_error("D3D12 implicit 2D array slice selected the wrong layer");
+        }
         replay.remove_color_target(depth.snapshot.serial);
         descriptor = saved;
         depth = prior;
         std::puts("NVN independent depth array mip clears and sampling passed");
+        std::puts("NVN reflected 2D sampling of array ranges passed");
     }
 
     {
@@ -2687,6 +2699,23 @@ void test_nvn_replay()
     } indexed{{OP_DRAW_IDX, sizeof(op_hdr) + sizeof(p_draw_idx)},
               {NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_BYTE, 3, 0, 0, 1,
                reinterpret_cast<uint64_t>(narrow_indices), 0, 0, 0, 0, 0}, {OP_END, 8}};
+    {
+        struct {
+            op_hdr header;
+            int32_t kind;
+            poly_st polygon;
+            op_hdr end;
+        } polygon{{OP_BIND_STATE, 16}, 4, {NVN_FACE_FRONT_AND_BACK, NVN_FRONT_FACE_CCW, NVN_POLYGON_MODE_FILL, 0},
+                  {OP_END, 8}};
+        const auto before = pixel(8, 8);
+        replay.submit(std::as_bytes(std::span(&polygon, 1)), false, guest_queue);
+        replay.submit(std::as_bytes(std::span(&indexed, 1)), false, guest_queue);
+        if (pixel(8, 8) != before || before[0] != 0)
+            throw std::runtime_error("NVN front-and-back culling changed the cleared target");
+        polygon.polygon.cull = NVN_FACE_NONE;
+        replay.submit(std::as_bytes(std::span(&polygon, 1)), false, guest_queue);
+        std::puts("NVN front-and-back triangle culling preserved the clear");
+    }
     replay.submit(std::as_bytes(std::span(&indexed, 1)), false, guest_queue);
     if (pixel(8, 8) != std::array<uint8_t, 4>{255, 0, 0, 255})
         throw std::runtime_error("D3D12 guest draw did not retain the previous list's NVN state");

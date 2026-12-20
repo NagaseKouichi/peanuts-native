@@ -1,0 +1,8 @@
+# Boot smoke route on a phone: a fresh save; the A holds skip the opening movie and reach the first menu.
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
+android_save	new
+android_keys	f300:A~2,f450:A~2,f900:A~2,f1200:A,f1500:A
+android_secs	120
+android_reach	4800@120
+android_window	60	20
+android_shots	90,110

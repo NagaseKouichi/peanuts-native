@@ -1,0 +1,5 @@
+# kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	9953684cbf09ccd6e52c870686573b6bb549180bee5be2346d568831a4b8a7f7
+fixed	The boot test route presses its buttons at the frames it was written for again, now that a phone counts each frame once.	igawa6	2479
+version	1.0.0	2026-12-10	0.2.0
+new	Builds versions 1.0.2 and 1.0.3.	Filip722	1700,2186,2367

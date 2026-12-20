@@ -69,7 +69,10 @@ public final class SaveZipJvmTest {
         check(SaveZip.export(shared, app, false), "not writable (no All files access): export a zip");
         check(SaveZip.export(new File(app, "picked/0123456789abcdef/save-backups/040074A01BF12000"), app, true), "a folder inside app storage: export (it goes with the app)");
         new File(t, "Switch2").mkdirs();
-        check(SaveZip.writable(shared) && !SaveZip.writable(new File("/nonexistent-root-xyz/a")), "writable: the nearest existing folder decides");
+        check(SaveZip.writable(shared), "writable: the nearest existing folder decides");
+        // PEANUTS: the superuser may write to / (a container, WSL's default user), so the refusal is checked as any other user
+        if (new File("/").canWrite()) System.err.println("not checked as this user (it may write to /): a folder under / that does not exist is not writable");
+        else check(!SaveZip.writable(new File("/nonexistent-root-xyz/a")), "not writable: the nearest existing folder decides");
         check(SaveZip.zipName("040074A01BF12000", "20261108-101010").equals("save-040074A01BF12000-20261108-101010.zip"), "zip name");
     }
 

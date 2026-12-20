@@ -1,5 +1,5 @@
 """JVM unit tests for NSP Direct Stage 2 Java classes:
-dev.peanuts.build.NspDirect, dev.nxnative.android.DumpLayout, RomfsCheck, and Pack.
+dev.peanuts.build.NspDirect, dev.nxnative.android.DumpLayout, RomfsCheck, Pack, and GameFilesBridge (a mod port's reads of the game, #1552).
 
 Compiles with javac -Xlint:all -Werror and runs under java with no Android SDK dependency.
 """
@@ -20,6 +20,23 @@ public final class BuildConfig {
     public static final String NX_DMSH_VK_CHAIN = "6607c8d19abc";
     public static final String NX_DMSH_VK_ABI = "01b52a48538b";
     public static final String NX_DMSH_VK_ABI_COMPAT = "";
+}
+'''
+
+# A stand-in for the importer's JNI class (NspDirect reaches it by reflection): unarmed, a read fails as in an app without the importer; armed, every read
+# finds nothing and lastError gives err (#1552: a file the game lacks against a read that fails)
+NATIVE_STUB = r'''package dev.peanuts.importer;
+
+public final class Native {
+    public static volatile boolean armed;
+    public static volatile String err = "";
+    private Native() {}
+    public static byte[] readRomfsFile(String spec, String relPath, int maxBytes) {
+        if (!armed) throw new UnsupportedOperationException("no importer in this test");
+        return null;
+    }
+    public static String lastError() { return err; }
+    public static int keys(String prodKeys) { return -1; }
 }
 '''
 
@@ -253,6 +270,56 @@ public final class NspDirectJvmTest {
         check(skipped.isEmpty(), "Pack.aocLinks no skipped");
         check(dlcNsp.getAbsolutePath().equals(links.get("1.nsp")), "Pack.aocLinks maps 1.nsp -> dlcNsp");
 
+        // 4b. A mod port's reads of the game's own files (GameFilesBridge.romfsFile, #1552): through the direct reader, not as a .nup
+        byte[] sarc = "SARC message archive".getBytes(StandardCharsets.UTF_8);
+        int[] asked = {0};
+        NspDirect.setReaderForTest((spec, rel, max) -> {
+            asked[0] = max;
+            if (spec.equals(wantSpec) && "UI/USen/message.sarc".equals(rel)) return sarc;
+            if (spec.equals(wantSpec) && "UI/Big/message.sarc".equals(rel)) return new byte[max];   // as large as the read gives: maybe cut short
+            if ("UI/Bad/message.sarc".equals(rel)) throw new IOException("its NCA does not decrypt");
+            return null;
+        });
+        java.util.function.BooleanSupplier keysOk = () -> true;
+        try {
+            check(Arrays.equals(GameFilesBridge.romfsFile(direct, packDir, "UI/USen/message.sarc", keysOk), sarc), "GameFilesBridge reads a direct game's RomFS file");
+            check(asked[0] == GameFilesBridge.DIRECT_MAX, "with the whole read the importer gives");
+            check(GameFilesBridge.romfsFile(direct, packDir, "UI/None/message.sarc", keysOk) == null, "GameFilesBridge: null for a file the direct game does not have");
+            String big = "";
+            try { GameFilesBridge.romfsFile(direct, packDir, "UI/Big/message.sarc", keysOk); } catch (IOException e) { big = e.getMessage(); }
+            check(big.contains("MB or more") && big.contains("Turn off Load NSP / XCI directly") && big.endsWith("then try again."), "GameFilesBridge refuses a file the read may have cut short, saying what to do");
+            String bad = "";
+            try { GameFilesBridge.romfsFile(direct, packDir, "UI/Bad/message.sarc", keysOk); } catch (IOException e) { bad = e.getMessage(); }
+            check(bad.contains("does not decrypt"), "GameFilesBridge: a read that fails is an error, not a file the game lacks");
+            asked[0] = -1;
+            String keys = "";
+            try { GameFilesBridge.romfsFile(direct, packDir, "UI/USen/message.sarc", () -> false); } catch (IOException e) { keys = e.getMessage(); }
+            check(keys.startsWith("Your keys did not load") && keys.endsWith("then try again.") && asked[0] == -1, "GameFilesBridge: keys that do not load stop the install before any read");
+        } finally {
+            NspDirect.setReaderForTest(null);
+        }
+
+        // 4c. Through the importer (a stand-in, dev.peanuts.importer.Native below): null only for this read's own "not found", else the importer's reason
+        dev.peanuts.importer.Native.armed = true;
+        try {
+            dev.peanuts.importer.Native.err = wantSpec + ": UI/None/message.sarc not found";
+            check(GameFilesBridge.romfsFile(direct, packDir, "UI/None/message.sarc", keysOk) == null, "importer: a file the game lacks is null");
+            String why = "";
+            dev.peanuts.importer.Native.err = "DM_NX_KEYS is not set and keys are not loaded";
+            try { GameFilesBridge.romfsFile(direct, packDir, "UI/USen/message.sarc", keysOk); } catch (IOException e) { why = e.getMessage(); }
+            check(why.contains("could not be read") && why.endsWith("keys are not loaded"), "importer: a read that fails says why");
+            boolean other = false;
+            dev.peanuts.importer.Native.err = wantSpec + ": UI/Other/message.sarc not found";
+            try { GameFilesBridge.romfsFile(direct, packDir, "UI/None/message.sarc", keysOk); } catch (IOException e) { other = true; }
+            check(other, "importer: another file's not found is not this read's");
+            boolean longer = false;
+            dev.peanuts.importer.Native.err = wantSpec + ": Other/UI/None/message.sarc not found";   // left by an earlier read of a longer path that ends in this one
+            try { GameFilesBridge.romfsFile(direct, packDir, "UI/None/message.sarc", keysOk); } catch (IOException e) { longer = true; }
+            check(longer, "importer: a longer path's not found is not this read's");
+        } finally {
+            dev.peanuts.importer.Native.armed = false;
+        }
+
         // 5. Missing source file behavior (DLC missing -> skipped; update missing -> DumpLayout.find & Pack.romfsPath fail clearly)
         check(dlcNsp.delete(), "delete dlcNsp");
         List<String> skipped2 = new ArrayList<>();
@@ -342,15 +409,19 @@ class NspDirectJavaTests(unittest.TestCase):
             srcs = [
                 BUILD / 'Compressed.java',
                 BUILD / 'NspDirect.java',
-                *(UP / f'{n}.java' for n in ('Nup', 'Nsp', 'Zstd', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Profile', 'ShaderLibs')),
+                *(UP / f'{n}.java' for n in ('Nup', 'Nsp', 'Zstd', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Profile', 'ShaderLibs', 'GameFilesBridge')),
                 stub,
                 runner,
             ]
-            # NspDirect references Importer.CLASS; provide minimal Importer stub or compile Importer?
-            # Importer.java imports org.json / dev.peanuts.importer.Native; pass a 3-line stub with CLASS only!
+            # NspDirect uses Importer.CLASS and Importer.lastError(); Importer.java imports org.json and more of dev.peanuts.importer.Native, so a stub
+            # with those two, lastError through the Native stand-in below
             imp_stub = root / 'Importer.java'
-            imp_stub.write_text('package dev.peanuts.build;\nfinal class Importer { static final String CLASS = "dev.peanuts.importer.Native"; }\n', encoding='utf-8')
+            imp_stub.write_text('package dev.peanuts.build;\nfinal class Importer {\n    static final String CLASS = "dev.peanuts.importer.Native";\n'
+                                '    static String lastError() { String s = dev.peanuts.importer.Native.lastError(); return s == null ? "" : s; }\n}\n', encoding='utf-8')
             srcs.append(imp_stub)
+            native_stub = root / 'Native.java'
+            native_stub.write_text(NATIVE_STUB, encoding='utf-8')
+            srcs.append(native_stub)
 
             c = subprocess.run(['javac', '-encoding', 'UTF-8', '-Xlint:all', '-Werror', '-d', str(classes), *map(str, srcs)],
                                capture_output=True, text=True)
@@ -372,7 +443,7 @@ class NspDirectWiring(unittest.TestCase):
 
     def test_the_choice(self):
         svc = self.read(BUILD / 'BuildService.java')
-        self.assertIn('boolean ok = r.take.asAll(Importer.parts(inputs, r.titleId));', svc)
+        self.assertIn('boolean ok = r.take.asAll(Importer.parts(inputs, importId(r)));', svc)
         self.assertIn('NspDirect.canDirect(inputs) && directTakes(r, inputs)) {', svc, 'a fresh build goes direct only for a choice direct gives')
         self.assertIn('boolean takeOk = directTakes(r, desired);', svc)
         self.assertIn('if (takeOk && NspDirect.upToDate(r.base, desired)) {', svc, 'a direct game rebuilt with another choice becomes a .nup')
@@ -380,7 +451,7 @@ class NspDirectWiring(unittest.TestCase):
         self.assertIn('public boolean asAll(Collection<Reimport.Part> files) { return all() || !files.isEmpty() && holds(files, files); }',
                       self.read(BUILD / 'FileChoice.java'))
         g = self.read(MAIN / 'dev/peanuts/ui/GameSheet.java')
-        self.assertIn('|| !title.base.needsImport() || !directChoiceOk()) return false;', g, "the page says direct only when the build goes direct")
+        self.assertIn('|| !title.base.needsImport() || !directChoiceOk() || nupForPrograms() != null) return false;', g, "the page says direct only when the build goes direct")
         self.assertIn('getBoolean("direct_nsp", false)', self.read(MAIN / 'dev/peanuts/PeanutsPrefs.java'), 'off unless the player turns it on')
 
     def test_mods_home(self):

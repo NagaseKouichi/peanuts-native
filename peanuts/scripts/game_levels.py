@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""How deep each game reaches into shared code (peanuts/docs/ARCHITECTURE.md). Prints a summary; --tsv prints one row per game.
+"""How deep each game reaches into shared code (peanuts-docs/project/ARCHITECTURE.md). Prints a summary; --tsv prints one row per game.
 
 Levels (the deepest one a game hits):
   L0  data only: identity, memory, build data, enhancements, the rewriter's patch tables as data (dm/games/<id>/patches.tsv)
@@ -28,7 +28,7 @@ def core_gap_keys():
 
 # Each profile row that sets a DM_ switch, and each entry of a profile code's BINDING, is classified in docs_patches.py's ledgers (OPTION_LEDGER, PATCH_LEDGER): choice or enhancement,
 # or repair, which works around a core problem and is to become host, translator or rewriter work, or (a patch only) compat, which works around the game's own defect and no core work
-# retires (peanuts/docs/ARCHITECTURE.md, P2 and "Profile code")
+# retires (peanuts-docs/project/ARCHITECTURE.md, P2 and "Profile code")
 def ledger(root=ROOT):
     """{'options': {title ID: [classes]}, 'patches': {title ID: [classes]}, 'unclassified': [errors]}, None for a row without an entry"""
     import docs_patches

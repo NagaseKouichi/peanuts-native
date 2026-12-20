@@ -1,0 +1,5 @@
+# kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	a38074454939a0d2797081f2384bf6e0019e331f4cd3ca19bd3ce7977019c479
+changed	The Exposure fix option is gone: 3D scenes now draw at the right brightness without it.	igawa6	2442
+version	1.0.0	2026-12-10	0.2.0
+new	Builds version 7.0.0.	igawa6	2362,2363,2366,2367

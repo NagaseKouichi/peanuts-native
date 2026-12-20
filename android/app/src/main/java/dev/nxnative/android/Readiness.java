@@ -187,7 +187,10 @@ final class Readiness {
         List<String> out = new ArrayList<>();
         for (String kv : env) {
             int eq = kv.indexOf('=');
-            if (eq > 0 && !skip.contains(kv.substring(0, eq).trim())) out.add(kv);
+            String k = eq > 0 ? kv.substring(0, eq).trim() : "";
+            // PEANUTS: online play's keys are the launcher's alone (OnlineEnv): the check sets these lines in the game's process before start, so a user's line
+            // naming one would stand there although start() refuses it (GameActivity.guard)
+            if (eq > 0 && !skip.contains(k) && !dev.peanuts.online.OnlineEnv.launcherOnly(k)) out.add(kv);
         }
         return out.toArray(new String[0]);
     }
@@ -229,7 +232,7 @@ final class Readiness {
     /** The [RED] line for an unknown DM_ name of a user line (from: env.txt, the game's settings, env-<id>.txt) */
     static String unknownLine(String name, String from, java.util.Set<String> known) {
         String near = closest(name, known);
-        return "[RED] " + name + " (" + from + ") is not a switch of this build: nothing reads it" + (near != null ? "; did you mean " + near + "?" : "") + " (docs/env_switches.tsv lists the switches)";
+        return "[RED] " + name + " (" + from + ") is not a switch of this build: nothing reads it" + (near != null ? "; did you mean " + near + "?" : "") + " (peanuts-docs/reference/env_switches.tsv lists the switches)";
     }
 
     static String[] driverEnv(List<String> env) {

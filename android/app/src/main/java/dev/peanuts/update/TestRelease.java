@@ -13,7 +13,7 @@ import java.util.Map;
 import dev.nxnative.android.BuildConfig;
 
 /**
- * A release in a folder in place of GitHub, for trying the update on a device without one (peanuts/docs/UPDATES.md, Trying it): test builds only, never the
+ * A release in a folder in place of GitHub, for trying the update on a device without one (peanuts-docs/development/UPDATES.md, Trying it): test builds only, never the
  * release. update.txt's {@code dir=<folder>} holds {@code releases.json} (the releases API's JSON) and the APKs by the last part of their browser_download_url;
  * {@code kbs=<speed>}, {@code cut=<bytes>} (each answer breaks there), {@code offline=1} and {@code metered=1} make the network what it should be.
  */
@@ -26,7 +26,7 @@ public final class TestRelease implements ApkDownload.Web {
 
     /** The folder's list when update.txt (o) names one, null otherwise and always in the release */
     public static String list(Map<String, String> o) throws IOException {
-        on = BuildConfig.NX_RELEASE || BuildConfig.NX_LIVE || !o.containsKey("dir") ? null : new TestRelease(o);
+        on = BuildConfig.NX_RELEASE || !o.containsKey("dir") ? null : new TestRelease(o);
         if (on == null) return null;
         if (o.containsKey("offline")) throw new UnknownHostException("offline=1");
         return new String(Files.readAllBytes(new File(on.dir, "releases.json").toPath()), StandardCharsets.UTF_8);

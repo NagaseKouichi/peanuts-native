@@ -232,6 +232,7 @@ struct NsoModule::FrameClock {
 // The elapsed-step stub accumulates simulated seconds in the shared
 // FPS_STATE page. Sample it independently of the host-driven clock.
 struct NsoModule::ElapsedTrace {
+    bool fixed = false;
     uint64_t *counter;
     std::chrono::steady_clock::time_point last{};
     double previous = 0;
@@ -252,11 +253,27 @@ struct NsoModule::ElapsedTrace {
     }
 };
 
+unsigned NsoModule::present_interval(unsigned requested) noexcept
+{
+    if (frame_clock_) return 1;
+    if (!movie_flag_) return requested;
+
+    // Match fps_limit_wait for elapsed-step games. Their fixed cinematics
+    // consume one picture per guest update, independent of generated frames.
+    const uint32_t movie = dm_movie_playing();
+    const bool fixed = movie || std::atomic_ref(*fixed_step_).load(std::memory_order_relaxed);
+    std::atomic_ref(*movie_flag_).store(movie, std::memory_order_relaxed);
+    if (elapsed_trace_ && elapsed_trace_->fixed != fixed) {
+        elapsed_trace_->fixed = fixed;
+        std::printf("[timing] Fixed cinematic pacing %s at present %u\n",
+                    fixed ? "on (30 Hz)" : "off", elapsed_trace_->frames);
+    }
+    return fixed ? 2u : requested;
+}
+
 void NsoModule::record_presented_frame() noexcept
 {
     if (elapsed_trace_) elapsed_trace_->record();
-    if (movie_flag_)
-        std::atomic_ref(*movie_flag_).store(dm_movie_playing(), std::memory_order_relaxed);
     for (auto *field : frame_limits_) {
         const std::atomic_ref value(*field);
         if (value.load(std::memory_order_relaxed) != frame_limit_value_)
@@ -432,6 +449,7 @@ NsoModule::NsoModule(const std::filesystem::path &prefix, uint64_t teb_tls_offse
                 write(page, 0, *target == '3' ? 30.0f : 60.0f);
                 write(page, 0x3c, uint32_t{1});
                 movie_flag_ = reinterpret_cast<uint32_t *>(page.data() + 4);
+                fixed_step_ = reinterpret_cast<uint32_t *>(page.data() + 0x24);
                 if (std::getenv("DM_HORIZON_TIMING")) {
                     elapsed_trace_ = std::make_unique<ElapsedTrace>();
                     elapsed_trace_->counter = reinterpret_cast<uint64_t *>(page.data() + 0x18);

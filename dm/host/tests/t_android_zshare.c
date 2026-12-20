@@ -18,7 +18,7 @@ static int bind(vkz_tab *t, const key *k, uint64_t size, uint64_t *next_h, uint6
 
 int main(void) {
     // candidates: at least min_bytes and at most 32 MiB, dense, one sample, 2D, uncompressed, not linear or a display texture. The 32 MiB cap (a319e773) leaves out
-    // Mario Kart World's 16384² R8 terrain targets, which zero-sharing was made for (open: docs/reference/memory.md "Zero-sharing capped at 32 MiB leaves out the
+    // Mario Kart World's 16384² R8 terrain targets, which zero-sharing was made for (open: peanuts-docs/reference/memory.md "Zero-sharing capped at 32 MiB leaves out the
     // large targets it was made for (Android)")
     CHECK(vkz_candidate(341 * MIB, 4 * MIB, 0, 0, 1, 0, 0, 0), "a 16384² R8 target (341 MiB with its levels): a candidate with no upper limit");
     CHECK(vkz_max(0, 1, -1) == 0 && vkz_max(0, 0, -1) == VKZ_CAP && vkz_max(1, 1, -1) == VKZ_CAP, "the limit: none for color on Turnip, 32 MiB for color elsewhere and for depth anywhere");

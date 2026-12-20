@@ -1,0 +1,5 @@
+# kit notes	format 1
+version	1.0.1	2026-12-15	0.2.2	e6283012d8ca41037ed904bbd95351fc03c27e084c93727bccf76eae2f7f5e1e
+changed	Starts at 30 fps, as on the Switch, so the phone runs cooler. 60 fps is still a choice under Frame rate cap.	tapionallanaire	3014
+version	1.0.0	2026-12-10	0.2.0	968fddc77848ec41aca8aaffe9ca9521e4a101f9fe0bb297cc87ac58dda0ef2c
+new	Builds version 16.0.2.	bombastompa,stiben7	1618,2398,2491

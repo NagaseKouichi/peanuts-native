@@ -212,7 +212,7 @@ public final class LibrarySettings {
         // them and takes newer mod kits only has the row Mod kits in its place
         if (dev.peanuts.build.Kits.remote()) card.addView(KitsUi.row(a));
         else if (dev.peanuts.build.ModKits.fetches()) card.addView(KitsUi.modRow(a));
-        // Smooth Experience (dev.peanuts.smooth; SettingsSections puts the row under App › Extras): its switch, and right under it, while it is on, one switch
+        // Smooth Experience (dev.peanuts.smooth; SettingsSections puts the row under App › Extras): its switch (on by default), and right under it, while it is on, one switch
         // per thing it takes away (SmoothItems, all on by default), in a tinted block set in under the switch's title, so they read as its parts. The block
         // is not a row of its own: SettingsPage carries it with the row it follows
         smoothRow = new PUi.Setting(a, "", "Smooth Experience", null)
@@ -341,6 +341,7 @@ public final class LibrarySettings {
     /** Rescan's row follows the scan: Library calls this when one ends */
     static void scanned() {
         if (rescanRow != null && rowsOf != null) rescanRow.value(rescanValue(rowsOf));
+        SettingsPage.glancesNow();   // a phone's Library card: the games count once the scan is done
     }
 
     /** What Rescan does; while the folders are read, Home's "Looking in 2 folders…"; after a Rescan, the games Home shows (its All) */
@@ -393,9 +394,8 @@ public final class LibrarySettings {
 
     /** The keys picker (Settings › Console › Keys, the first-run setup, the sheet's Add keys…) */
     public static void pickKeys(Activity a) {
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        PUi.add(box, PUi.body(a, KEYS_FIRMWARE_GUIDANCE), 0);
+        Sheet.Body box = new Sheet.Body(a);
+        box.text(KEYS_FIRMWARE_GUIDANCE);
         PUi.sheet(a, "Firmware and keys", box)
                 .setPositiveButton("Choose keys", (d, w) -> pickFile(a, REQ_KEYS, "Pick your prod.keys"))
                 .setNegativeButton("Cancel", null).show();
@@ -418,13 +418,12 @@ public final class LibrarySettings {
     /** Settings › Console › Firmware: a folder of extracted NCAs (the old way), or a firmware .zip with the same NCAs flat inside it (stored
      * or deflated — users usually have firmware as a zip, not pre-extracted) */
     static void pickFirmwareSource(Activity a) {   // also the game sheet's and the first-run setup's firmware step
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
+        Sheet.Body box = new Sheet.Body(a);
         AlertDialog[] d = new AlertDialog[1];
-        PUi.add(box, PUi.body(a, "Pick the folder your firmware is extracted into, or a firmware .zip (its NCA files flat inside, stored or deflated)."), 0);
-        PUi.add(box, PUi.body(a, KEYS_FIRMWARE_GUIDANCE), 12);
-        PUi.add(box, new PUi.Setting(a, "📁", "Folder", v -> { d[0].dismiss(); pickFolder(a, REQ_FIRMWARE, "Pick your firmware folder"); }).chevron(a).view, 12);
-        PUi.add(box, new PUi.Setting(a, "🗜️", "Zip file", v -> { d[0].dismiss(); pickFile(a, REQ_FIRMWARE_ZIP, "Pick your firmware zip", "application/zip"); }).chevron(a).view, 0);
+        box.text("Pick the folder your firmware is extracted into, or a firmware .zip (its NCA files flat inside, stored or deflated).");
+        box.text(KEYS_FIRMWARE_GUIDANCE);
+        box.row(new PUi.Setting(a, "📁", "Folder", v -> { d[0].dismiss(); pickFolder(a, REQ_FIRMWARE, "Pick your firmware folder"); }).chevron(a).view);
+        box.row(new PUi.Setting(a, "🗜️", "Zip file", v -> { d[0].dismiss(); pickFile(a, REQ_FIRMWARE_ZIP, "Pick your firmware zip", "application/zip"); }).chevron(a).view);
         d[0] = PUi.sheet(a, "Firmware", box).setPositiveButton("Cancel", null).show();
     }
 
@@ -457,7 +456,7 @@ public final class LibrarySettings {
             String p = none ? null : Upstream.treeToPath(data.getData());
             boolean sheet = buildFolderFromSheet && kind == dev.peanuts.folders.FolderKinds.BUILDS;
             buildFolderFromSheet = false;
-            LibraryFolders.picked(a, kind, p, none);
+            LibraryFolders.picked(a, kind, p, none ? null : data.getData());
             if (sheet && p != null && GameSheet.current != null) GameSheet.current.chooseBuildFolder(dev.peanuts.folders.FolderList.clean(p));
             return true;
         }
@@ -475,7 +474,7 @@ public final class LibrarySettings {
             return true;
         }
         String p = Upstream.treeToPath(u);
-        if (p == null) { error(a, "That folder is not on the phone's storage (a cloud provider, say). Pick one on the phone or its SD card."); return true; }
+        if (p == null) { error(a, Upstream.refused(u)); return true; }
         switch (request) {
             case REQ_FIRMWARE:
                 PeanutsPrefs.firmwareDir(a, p);
@@ -498,7 +497,7 @@ public final class LibrarySettings {
      */
     static void askAlarms(Activity a) {
         if (dev.peanuts.build.BuildPipeline.exactAlarms(a)) return;
-        new AlertDialog.Builder(a).setTitle("Allow alarms")
+        new Sheet(a).setTitle("Allow alarms")
                 .setMessage("Overnight sets an alarm for " + dev.peanuts.build.BuildQueue.NIGHT_FROM + ":00 so the builds start on time. Allow Alarms & reminders for the app. "
                         + "Without it the app waits in the background, and Android may stop that wait before the night.")
                 .setPositiveButton("Open settings", (d, w) -> {
@@ -509,7 +508,7 @@ public final class LibrarySettings {
 
     /** "Allow file access": why, and the button to the app's All files access page */
     static void askAccess(Activity a, String why) {
-        new AlertDialog.Builder(a).setTitle("Allow file access").setMessage(why).setPositiveButton("Open settings", (d, w) -> openAccessSettings(a)).setNegativeButton("Later", null).show();
+        new Sheet(a).setTitle("Allow file access").setMessage(why).setPositiveButton("Open settings", (d, w) -> openAccessSettings(a)).setNegativeButton("Later", null).show();
     }
 
     /** As upstream's MainActivity.openAccessSettings: the app's own All files access page, else the list */
@@ -721,12 +720,10 @@ public final class LibrarySettings {
                 if (s.file.isFile() && !protectedDirect.contains(dev.peanuts.build.NspDirect.canon(s.file))) { ready.add(t); break; }
             }
         }
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(PUi.dp(a, 20), PUi.dp(a, 4), PUi.dp(a, 20), 0);
+        Sheet.Body box = new Sheet.Body(a);
         AlertDialog[] d = new AlertDialog[1];
-        if (ready.isEmpty()) PUi.add(box, PUi.small(a, "Nothing to free: no built game still has its original game files in your folders (or the library is still scanning)."), 0);
-        else PUi.add(box, PUi.small(a, "These games are built, so they play and rebuild without their original dump. Keep the original if you will add a later game update: an update can only be applied to the original."), 8);
+        if (ready.isEmpty()) box.text("Nothing to free: no built game still has its original game files in your folders (or the library is still scanning).");
+        else box.text("These games are built, so they play and rebuild without their original dump. Keep the original if you will add a later game update: an update can only be applied to the original.");
         for (LibraryScanner.Title t : ready) {
             for (LibraryScanner.Source s : t.originals) {
                 if (!s.file.isFile() || protectedDirect.contains(dev.peanuts.build.NspDirect.canon(s.file))) continue;
@@ -752,11 +749,11 @@ public final class LibrarySettings {
                         }, "peanuts-free-space").start();
                         }))
                         .value(PUi.joined("Original " + size, f.getName()));
-                box.addView(row[0].view);
+                box.row(row[0].view);
             }
         }
         d[0] = PUi.sheet(a, "Free up space", box).setPositiveButton("Done", null).show();
     }
 
-    static void error(Activity a, String msg) { if (a.isFinishing() || a.isDestroyed()) return; Haptics.play(a.getWindow().getDecorView(), Haptics.Word.REJECT); new AlertDialog.Builder(a).setTitle("Library").setMessage(msg).setPositiveButton("OK", null).show(); }
+    static void error(Activity a, String msg) { if (a.isFinishing() || a.isDestroyed()) return; Haptics.play(a.getWindow().getDecorView(), Haptics.Word.REJECT); new Sheet(a).setTitle("Library").setMessage(msg).setPositiveButton("OK", null).show(); }
 }

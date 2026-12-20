@@ -144,8 +144,12 @@ class ShaderCache(unittest.TestCase):
         for data, want in ((b'header' + b''.join(recs), recs), (b'', [])):
             path.write_bytes(data)
             fd, offs = ns['record_index'](str(path))
-            try: self.assertEqual([os.pread(fd, offs[k + 1] - offs[k], offs[k]) for k in range(len(offs) - 1)], want)
-            finally: os.close(fd)
+            with os.fdopen(fd, 'rb') as stream:
+                actual = []
+                for start, end in zip(offs, offs[1:]):
+                    stream.seek(start)
+                    actual.append(stream.read(end - start))
+                self.assertEqual(actual, want)
 
     def test_partial_selection_adds_known_pairs_and_full_selection_keeps_every_shader(self):
         locations = {'vertex': None, 'pixel': None, 'other': None}

@@ -21,7 +21,7 @@ Update **1.70 (`v655360`)**, SDK 14.3.0. CyberConnect2's NUCC engine on NVN, Sca
 - **Fixed on the way, each in its own pull request:**
   - The UI covering the 3D frame in black, ghost copies of earlier UI frames and a white opening movie: the UI image reached NVN unordered. Fixed by sharing the GL texture with NVN through an AHardwareBuffer with both syncs (#847).
   - `glTexImage2D` and `glTexSubImage2D` reading garbage for their 9th and 10th arguments through the big host stack (#843).
-  - Sage of the Six Paths Naruto's costume flat black at the character select and invisible in fights: its diffuse is the game's one BGR5A1 (0x97) texture ([rendering.md](../../../docs/reference/rendering.md#a-materials-body-invisible-or-black-nvn_format_bgr5a1-had-no-vulkan-format), #844).
+  - Sage of the Six Paths Naruto's costume flat black at the character select and invisible in fights: its diffuse is the game's one BGR5A1 (0x97) texture ([rendering.md](../../../peanuts-docs/reference/rendering.md#a-materials-body-invisible-or-black-nvn_format_bgr5a1-had-no-vulkan-format), #844).
   - Qualcomm driver: jutsu and chakra effects in square cells. The effects pass's first draw writes a depth and no colour, and that driver gives such a draw wrong pixel shader inputs (#850).
   - Qualcomm driver: the characters' bodies black. On `dev` this is covered by `DM_VK_DYN_FILTER` defaulting to 0 on drivers before 512.800 and by `ds_forget` at each pass begin (#845, closed).
 - **No program missing:** `DM_NVN_SHDUMP` runs on both drivers found no shader outside the map.
@@ -72,10 +72,10 @@ Tested on an AYN Thor (Turnip 27.0.0-R2) with the US release: the plan applied (
 
 ## Found on this game
 
-- [A material's body invisible or black: NVN_FORMAT_BGR5A1 had no Vulkan format](../../../docs/reference/rendering.md#a-materials-body-invisible-or-black-nvn_format_bgr5a1-had-no-vulkan-format)
-- [An NVN game whose UI draws with OpenGL through EGL (Android)](../../../docs/reference/rendering.md#an-nvn-game-whose-ui-draws-with-opengl-through-egl-android) (#847)
-- [Effects in 32x32 cells on Qualcomm's driver: a draw that writes no colour gets wrong pixel shader inputs](../../../docs/reference/rendering.md#effects-in-32x32-cells-on-qualcomms-driver-a-draw-that-writes-no-colour-gets-wrong-pixel-shader-inputs) (#850)
-- [Host calls on small guest stacks](../../../docs/reference/memory.md#host-calls-on-small-guest-stacks): the 9th and 10th arguments of the GL wrappers (#843)
+- [A material's body invisible or black: NVN_FORMAT_BGR5A1 had no Vulkan format](../../../peanuts-docs/reference/rendering.md#a-materials-body-invisible-or-black-nvn_format_bgr5a1-had-no-vulkan-format)
+- [An NVN game whose UI draws with OpenGL through EGL (Android)](../../../peanuts-docs/reference/rendering.md#an-nvn-game-whose-ui-draws-with-opengl-through-egl-android) (#847)
+- [Effects in 32x32 cells on Qualcomm's driver: a draw that writes no colour gets wrong pixel shader inputs](../../../peanuts-docs/reference/rendering.md#effects-in-32x32-cells-on-qualcomms-driver-a-draw-that-writes-no-colour-gets-wrong-pixel-shader-inputs) (#850)
+- [Host calls on small guest stacks](../../../peanuts-docs/reference/memory.md#host-calls-on-small-guest-stacks): the 9th and 10th arguments of the GL wrappers (#843)
 
 ## Open
 

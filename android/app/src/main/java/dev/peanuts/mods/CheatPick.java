@@ -40,11 +40,9 @@ public final class CheatPick {
     public static void read(Activity a, Uri u, boolean folder, String titleId, Set<String> builds, String title, Consumer<Result> done) {
         String display = folder ? null : displayName(a, u);
         LinearLayout box = new LinearLayout(a);
-        box.setGravity(Gravity.CENTER);
-        int p = Math.round(18 * a.getResources().getDisplayMetrics().density);
-        box.setPadding(0, p, 0, p);
+        box.setGravity(Gravity.CENTER);   // the spinner as one group: Sheet gives it the column's room
         box.addView(new ProgressBar(a));
-        AlertDialog wait = new AlertDialog.Builder(a).setTitle(title).setView(box).setCancelable(false).create();
+        AlertDialog wait = new dev.peanuts.ui.Sheet(a).setTitle(title).setView(box).setCancelable(false).create();
         wait.show();
         new Thread(() -> {
             Result r = new Result();
@@ -55,7 +53,7 @@ public final class CheatPick {
                 List<CheatImport.In> in;
                 if (folder) {
                     String path = path("treeToPath", u);
-                    if (path == null || !new File(path).isDirectory()) throw new IOException("That folder is not on the phone's storage (a cloud provider, say). Pick one on the phone or its SD card.");
+                    if (path == null || !new File(path).isDirectory()) throw new IOException(path("refused", u));
                     File dir = new File(path);
                     r.name = dir.getName();
                     r.from = CheatSources.FROM_FOLDER;

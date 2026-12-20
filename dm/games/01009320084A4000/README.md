@@ -36,7 +36,7 @@ On the Mac (2026-10-29, a short gameplay check, as for the other SteamWorld game
 
 ## Found on this game
 
-- Resolved: the sound was choppy (69% of the 5 ms blocks silent) because the host looked for the `AudioRenderSystem` at SDK 16's offset in `AudioRendererImpl`; SDK 3.4 keeps it at `+0x50`. After the fix, no blocks are silent once the music starts → [Where the `AudioRenderSystem` sits in `AudioRendererImpl`](../../../docs/reference/audio.md#where-the-audiorendersystem-sits-in-audiorendererimpl).
+- Resolved: the sound was choppy (69% of the 5 ms blocks silent) because the host looked for the `AudioRenderSystem` at SDK 16's offset in `AudioRendererImpl`; SDK 3.4 keeps it at `+0x50`. After the fix, no blocks are silent once the music starts → [Where the `AudioRenderSystem` sits in `AudioRendererImpl`](../../../peanuts-docs/reference/audio.md#where-the-audiorendersystem-sits-in-audiorendererimpl).
 
 Otherwise it runs on mechanisms found on other games, including SDK 3.4.0's NVN and services.
 

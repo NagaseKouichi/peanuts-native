@@ -1,6 +1,6 @@
 """PEANUTS(upstream-candidate): scripts/pack_android.py hands the add-ons' RomFS roots to the shader split for program 0 too, not only for a program n > 0
 (Mario + Rabbids Sparks of Hope: DLC 5 to 7 keep 4,821 shaders in their own Snowdrop .sdfdata slices). pack_shaders runs with a made-up DLC root and the
-split's command line (shader_split.py's last argument, the comma-separated add-on roots) is checked; nothing is split and no shader_split.py runs."""
+split's command line (shader_split.py's last argument, each add-on as <index>=<root>, joined by LIST_SEP: indexed_aoc, #2857) is checked; nothing is split and no shader_split.py runs."""
 import subprocess
 import sys
 import tempfile
@@ -40,8 +40,9 @@ class PackDlcShaders(unittest.TestCase):
             return seen[0], t
 
     def test_dlc_roots_reach_the_split(self):
-        argv, t = self.split_argv([Path('/dlc/aoc5/romfs'), Path('/dlc/aoc6/romfs')])
-        self.assertEqual(argv[-1], '/dlc/aoc5/romfs,/dlc/aoc6/romfs', 'the add-ons\' roots, comma-separated, are the split\'s last argument')
+        argv, t = self.split_argv([(5, Path('/dlc/aoc5/romfs')), (6, Path('/dlc/aoc6/romfs'))])
+        self.assertEqual(argv[-1], pack_android.AOC_SEP.join(f'{i}={p}' for i, p in ((5, Path('/dlc/aoc5/romfs')), (6, Path('/dlc/aoc6/romfs')))),
+                         'the add-ons with their indices, <index>=<root> joined by LIST_SEP, are the split\'s last argument')
 
     def test_no_dlc_no_root_argument(self):
         argv, t = self.split_argv([])
@@ -50,7 +51,7 @@ class PackDlcShaders(unittest.TestCase):
     def test_main_passes_the_dlc_for_program_zero(self):
         src = (REPO / 'scripts/pack_android.py').read_text(encoding='utf-8')
         call = next(line for line in src.splitlines() if 'shaders = None if' in line and 'pack_shaders(' in line)
-        self.assertIn(', list(dlc.values()))', call, 'main hands the add-ons to pack_shaders for every program')
+        self.assertIn(', indexed_aoc(dlc, app))', call, 'main hands the add-ons, with their indices, to pack_shaders for every program')
         self.assertNotIn('if a.program else ())', call, 'not only for a program n > 0')
 
 

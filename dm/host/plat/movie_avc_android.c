@@ -21,7 +21,7 @@ struct mavc {
     int pending, eos_sent, eos_done;
     uint8_t *au; size_t aucap;
     int red, red_fmt, rgba;
-    int reorder;   // PEANUTS(upstream-candidate): the max_num_reorder_frames the decoder's SPS was given (profile avc_reorder), 0 for the stream's own
+    int reorder;   // PEANUTS(upstream-candidate): the max_num_reorder_frames the decoder's SPS was given 
     int in_order, wait_misses;   // PEANUTS(upstream-candidate): in_order: the SPS allows no reordering (avc_sps_in_order): the decoder runs in low latency and each packet waits for its picture; wait_misses: waits that ended without it
     // The measured reorder bound (av_android.h avc_rm_*): rm_state RM_HOLD while the first pictures are held back and measured, RM_BOUND while the decoder has the measured
     // bound and each picture is checked against it; rm_over: a picture went past it (the decoder is made again without it at the next IDR); rm_failed: that happened for this SPS
@@ -32,13 +32,10 @@ struct mavc {
 };
 enum { RM_NONE, RM_HOLD, RM_BOUND };
 #define HOLD_BYTES_MAX (48u << 20)   // packets held while measuring, at most: past it the stream keeps the decoder's default
-// DM_AVC_REORDER_AUTO=0: no stream is measured, the decoder gets the stream's SPS as before (the profile's avc_reorder still applies)
+// DM_AVC_REORDER_AUTO=0: no stream is measured, the decoder gets the stream's SPS as before
 static int reorder_auto(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_AVC_REORDER_AUTO"); v = !(e && e[0] == '0'); } return v; }
 #ifndef DM_GAME_AVC_LOW_LATENCY   // PEANUTS: a hand-written test profile; the profile's avc_low_latency (game.py), on unless a game.tsv turns it off
 #define DM_GAME_AVC_LOW_LATENCY 1
-#endif
-#ifndef DM_GAME_AVC_REORDER   // PEANUTS: a hand-written test profile; the profile's avc_reorder (game.py), 0 (off) unless a game.tsv sets it
-#define DM_GAME_AVC_REORDER 0
 #endif
 #define WAIT_MISSES_MAX 3   // PEANUTS(upstream-candidate): a decoder that ignores low latency keeps a picture back however long a packet waits: after this many, packets stop waiting
 
@@ -92,20 +89,18 @@ void mavc_avcc(mavc *a, const uint8_t *p, size_t n) {
     }
 }
 
-static int open_codec(mavc *a, int bound) {   // bound: the measured reorder bound, or -1 (the profile's avc_reorder, else the stream's SPS)
+static int open_codec(mavc *a, int bound) {   // bound: the measured reorder bound, or -1 (the stream's SPS)
     close_codec(a);
     if (!a->nsps || !a->npps) { if (!a->red++) LOG("[RED] movie: AVC has no SPS / PPS, no pictures"); return 0; }
     int w = 1920, h = 1080; if (!avc_sps_size(a->sps, (size_t)a->nsps, &w, &h) && !a->red++) LOG("[RED] movie: AVC SPS size not readable, configuring 1920×1080");
     a->c = AMediaCodec_createDecoderByType("video/avc");
     if (!a->c) { if (!a->red++) LOG("[RED] movie: the phone has no H.264 decoder (video/avc), no pictures"); return 0; }
-    uint8_t csd[2][4 + 600]; static const uint8_t sc[4] = {0, 0, 0, 1}; size_t nsps = (size_t)a->nsps;   // PEANUTS(upstream-candidate): room for the SPS with its reorder bound (avc_reorder)
+    uint8_t csd[2][4 + 600]; static const uint8_t sc[4] = {0, 0, 0, 1}; size_t nsps = (size_t)a->nsps;   // PEANUTS(upstream-candidate): room for the SPS with its reorder bound
     memcpy(csd[0], sc, 4); memcpy(csd[0] + 4, a->sps, (size_t)a->nsps); memcpy(csd[1], sc, 4); memcpy(csd[1] + 4, a->pps, (size_t)a->npps);
-    // PEANUTS begin (upstream-candidate): the profile's avc_reorder: an SPS without VUI bitstream_restriction lets the decoder keep the level's whole DPB before its first
-    // picture (av_android.h avc_sps_with_reorder); the decoder gets the SPS with max_num_reorder_frames set to the profile's value. Only the csd: the stream's own SPS copies
-    // never reach MediaCodec (au_add keeps them out of the packets)
+    // PEANUTS begin (upstream-candidate): an SPS without VUI bitstream_restriction lets the decoder keep the level's whole DPB before its first picture (av_android.h
+    // avc_sps_with_bound); a measured bound is set in the decoder's SPS. Only the csd: the stream's own SPS copies never reach MediaCodec (au_add keeps them out of the packets)
     a->reorder = 0;
     if (bound >= 0) { size_t m = avc_sps_with_bound(a->sps, (size_t)a->nsps, (unsigned)bound, avc_rm_decbuf(&a->rm, bound), csd[0] + 4, 600); if (m) nsps = m; else { bound = -1; snprintf(a->why, sizeof a->why, "as the stream's SPS gives it: the SPS could not take the measured bound"); } }
-    else if (DM_GAME_AVC_REORDER > 0) { size_t m = avc_sps_with_reorder(a->sps, (size_t)a->nsps, (unsigned)DM_GAME_AVC_REORDER, csd[0] + 4, 600); if (m) { nsps = m; a->reorder = DM_GAME_AVC_REORDER; } }
     a->rm_state = bound >= 0 ? RM_BOUND : RM_NONE; a->rm_over = 0; if (bound >= 0) a->reorder = bound;
     // PEANUTS end
     AMediaFormat *f = AMediaFormat_new();
@@ -128,8 +123,7 @@ static int open_codec(mavc *a, int bound) {   // bound: the measured reorder bou
     a->cw = w; a->chh = h;
     a->L = (nx_yuv_layout){NXYUV_NV12, w, h, 0, 0, w, h}; a->bt709 = h >= 720; a->full = 0;
     LOG("[movie] AVC: %s decoding %d×%d, profile %d%s", a->name, w, h, a->nsps > 1 ? a->sps[1] : 0, a->in_order ? ", output order = decode order: low latency" : avc_sps_in_order(a->sps, (size_t)a->nsps) ? ", output order = decode order: low latency off (avc_low_latency)" : "");   // PEANUTS(upstream-candidate)
-    if (bound < 0 && DM_GAME_AVC_REORDER > 0) LOG("[movie] AVC: reorder bound %d (profile avc_reorder)%s", DM_GAME_AVC_REORDER, a->reorder ? "" : ": not set, the SPS has HRD parameters or a bitstream_restriction, or is not readable");   // PEANUTS(upstream-candidate)
-    else LOG("[movie] AVC: reorder %s", a->rm_state == RM_BOUND ? a->why : a->why[0] ? a->why : "as the stream's SPS gives it");
+    LOG("[movie] AVC: reorder %s", a->rm_state == RM_BOUND ? a->why : a->why[0] ? a->why : "as the stream's SPS gives it");
     a->why[0] = 0; a->dirty = 0; return 1;
 }
 static void out_format(mavc *a) {
@@ -196,7 +190,6 @@ static int send_au(mavc *a, const uint8_t *au, size_t len, int64_t pts_us, int p
 static void drain_all(mavc *a);
 // The reorder decision for a stream about to be configured: 1 when its first pictures are to be held and measured (RM_HOLD), 0 when it is configured now; a->why says why
 static int start_measure(mavc *a) {
-    if (DM_GAME_AVC_REORDER > 0) return 0;   // the profile's bound: open_codec, as before
     int r = avc_rm_start(&a->rm, a->sps, (size_t)a->nsps, a->pps, (size_t)a->npps);
     if (r == AVC_RM_MEASURE && !reorder_auto()) { snprintf(a->why, sizeof a->why, "as the stream's SPS gives it: not measured (DM_AVC_REORDER_AUTO=0)"); return 0; }
     if (r == AVC_RM_MEASURE && a->rm_failed) { snprintf(a->why, sizeof a->why, "as the stream's SPS gives it: a picture went past the measured bound"); return 0; }

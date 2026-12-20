@@ -12,6 +12,8 @@
 // min (and at least one) controllers have joined; B cancels it only from player 1's controller (on a console the others cannot), and so does the front end (Back, the screen's
 // Cancel). A controller that disconnects leaves its slot (left justify: the ones after it move up). Single mode is one player. The joined controllers become the players at
 // the end; the others are not connected.
+// One change from the console (pad_join_keep): a taken-over player 1 that was just used (it chose the mode that opened the screen) stays player 1 at the first L + R of
+// another controller, which joins after it: a friend handed a controller joins as player 2 at once, and player 1 does not press L + R again. Not for one player.
 #pragma once
 #include <stdint.h>
 #include <string.h>
@@ -42,6 +44,7 @@ typedef struct {
     struct { const void *o; int l, r; } k[JOIN_KEYS];
     int done;                              // 0 open, 1 OK, -1 canceled
     int provisional;                       // the players are the taken-over ones until the first L + R
+    const void *keep;                      // the taken-over player 1 that stays at that L + R (pad_join_keep), NULL: none
 } pad_join;
 
 static int pad_join_count(const pad_join *j) { int n = 0; for (int p = 0; p < DM_PLAYERS; p++) n += j->player[p] != NULL; return n; }
@@ -66,6 +69,8 @@ static void pad_join_start(pad_join *j, const ctrl_arg *a, const void *const hel
         j->provisional = n > 0;
     }
 }
+// o stays player 1 at the first L + R of another controller, when it is the taken-over player 1 and the game wants more than one player (the front end: it was just used)
+static void pad_join_keep(pad_join *j, const void *o) { j->keep = o && j->provisional && j->max > 1 && j->player[0] == o ? o : NULL; }
 // A controller's L, R, A or B (Switch buttons, DM_BTN_*) going down or up. Returns the player a controller joined on, else -1
 static int pad_join_key(pad_join *j, const void *o, uint64_t button, int down) {
     if (j->done || !o) return -1;
@@ -75,7 +80,10 @@ static int pad_join_key(pad_join *j, const void *o, uint64_t button, int down) {
     if (button == DM_BTN_L) j->k[s].l = down;
     if (button == DM_BTN_R) j->k[s].r = down;
     if ((button == DM_BTN_L || button == DM_BTN_R) && down && j->k[s].l && j->k[s].r && (j->provisional || pad_join_of(j, o) < 0)) {
-        if (j->provisional) { memset(j->player, 0, sizeof j->player); j->provisional = 0; }   // the first L + R: the numbering starts again from this controller
+        if (j->provisional) {   // the first L + R: the numbering starts again from this controller, after a kept player 1
+            memset(j->player, 0, sizeof j->player); j->player[0] = j->keep; j->provisional = 0;
+            if (j->keep == o) return 0;   // the kept player 1's own L + R
+        }
         for (int p = 0; p < j->max; p++) if (!j->player[p]) { j->player[p] = o; return p; }
         return -1;   // every player taken
     }
@@ -83,7 +91,15 @@ static int pad_join_key(pad_join *j, const void *o, uint64_t button, int down) {
     if (button == DM_BTN_B && down && pad_join_of(j, o) == 0) j->done = -1;   // only player 1's controller
     return -1;
 }
+// The screen's own button gives o (the on-screen controls) player 1: when it is open, or over the taken-over players, who press L + R to join after it. 0, else -1
+static int pad_join_first_free(const pad_join *j, const void *o) { return !j->done && o && pad_join_of(j, o) < 0 && (!j->player[0] || j->provisional); }
+static int pad_join_first(pad_join *j, const void *o) {
+    if (!pad_join_first_free(j, o)) return -1;
+    if (j->provisional) { memset(j->player, 0, sizeof j->player); j->provisional = 0; j->keep = NULL; }
+    j->player[0] = o; return 0;
+}
 static void pad_join_gone(pad_join *j, const void *o) {   // a controller disconnected
+    if (j->keep == o) j->keep = NULL;
     int p = pad_join_of(j, o); if (p >= 0) { j->player[p] = NULL; pad_join_justify(j); }
     for (int i = 0; i < JOIN_KEYS; i++) if (j->k[i].o == o) j->k[i].o = NULL;
 }

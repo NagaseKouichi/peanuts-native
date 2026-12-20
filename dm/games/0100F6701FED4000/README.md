@@ -11,7 +11,7 @@ The shader map has 4,471 distinct keys: 885 vertex, 3,539 pixel, 37 compute, fiv
 
 ## The descriptor pools
 
-The game uses three 1,048,576-entry texture pools. The Vulkan backend used to discard registrations outside the first range and let texture-base bits enter the sampler field. In a trace before the fix, the final composite's texture 386 changed from a 1920×1080 to a 640×360 source between frames 6442 and 6446, and the dialog draw's texture 393 from the 4096×4096 font atlas to a 64×64 image. See [Rotating texture pools select the wrong image](../../../docs/reference/rendering.md#rotating-texture-pools-select-the-wrong-image) for the shared Vulkan fix.
+The game uses three 1,048,576-entry texture pools. The Vulkan backend used to discard registrations outside the first range and let texture-base bits enter the sampler field. In a trace before the fix, the final composite's texture 386 changed from a 1920×1080 to a 640×360 source between frames 6442 and 6446, and the dialog draw's texture 393 from the 4096×4096 font atlas to a 64×64 image. See [Rotating texture pools select the wrong image](../../../peanuts-docs/reference/rendering.md#rotating-texture-pools-select-the-wrong-image) for the shared Vulkan fix.
 
 To check it: start a New Game on Normal, decline the optional import, and inspect the stationary recap dialog for flashing rectangles. Texture 386 in the final composite should resolve to the 1920×1080 target and texture 393 in the dialog to the font atlas.
 

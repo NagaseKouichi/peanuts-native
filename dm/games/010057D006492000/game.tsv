@@ -36,10 +36,6 @@ sys_resource	0x0
 # the rewritten modules (about 120 MB) are larger than the default 64 MB of used memory the game takes off the pool for its heap
 mem_used	0x8000000
 
-# ---- Textures ----
-# Unreal streams uncompressed BGRA8 landscape heightmaps flagged SPARSE into plain CPU_UNCACHED pools: without tracking them, stretched terrain walls (README.md, sparse_plain_all; #1047)
-sparse_plain_all	on
-
 # ---- Shader split ----
 # The engine's global shaders (Engine/GlobalShaderCache-GLSL_SWITCH.bin), the engine's own materials and the game's. Unreal Engine 4 keeps every shader inline in the cooked packages,
 # zlib-compressed, inside legacy paks whose blocks are zlib-compressed too (shader_split.py ue_legacy_jobs)
@@ -50,6 +46,5 @@ shader_note	OCTOPATH TRAVELER shaders
 present_interval	display
 fps_limit	60
 fps_limit_min	30
-fps_limit_max	60
 fpslocker	67dacc049ceee8585b1583336c565b43	target_f32	0x50b5698	2	0
 # PEANUTS end

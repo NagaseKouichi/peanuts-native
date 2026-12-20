@@ -1,0 +1,10 @@
+# Fresh save through the publisher logos and the intro movie to the title, then Story, character select and stage 1.
+# DRAFT: written from the game's menu flow, not yet run by the regression harness (README.md, Open 9). Every press is a guess at the
+# frame it lands on; the game accepts A on the title and on each menu row.
+save	new
+keys	f600:A,f900:A,f1200:A,f1500:A
+secs	120
+reach	3600@60
+window	60	20
+shots	90,110
+hang	20

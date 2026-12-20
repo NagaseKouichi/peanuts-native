@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.1.1	2026-12-07	0.1.11
+version	1.1.1	2026-12-07	0.2.0	05495735360baf9c0684e6fb0c717d0c1bd4654ca087623f340802da619d1e10
 changed	The fix for the white overworld on Qualcomm's own older drivers is part of the app for every game now, so this kit no longer sets it. Turnip drivers are not affected.	igawa6
 version	1.1.0	2026-11-29	0.1.10	2ff008011f55898e90efb330f45bdbafe0dbd810a1d17350a4ad215aee8f6c24
 new	Frame rate caps from 30 to 120 fps. 60 fps is the default.	Alliance-Sky	937

@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.1.1	2026-12-10	0.2.0	6bccee2a043017f69568bf922d1d7463d0204bc6d8d1efcb099966ed05d826fc
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.1.0	2026-11-30	0.1.10	48af41afe3c11da71263dcedd6b7a1c3533d25380b7357eaec39e8501f7a2066
 not	Caps of 15, 20 and 30 fps are gone, the game ran slow with them. Its own rate and 60 fps stay.	igawa6
 version	1.0.0	2026-11-30	0.1.10

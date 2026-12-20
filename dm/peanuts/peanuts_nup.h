@@ -2,7 +2,7 @@
 //
 // DM_ROMFS names the running version's RomFS inside the container ("<game>.nup:update/<v>/romfs", ":base/romfs"); that package's RomFS is the
 // first layer. When the selector is not the base's, the container's base package (":base") is opened as a second layer under it: a path is looked
-// up in the update first, then in the base (an update package holds a full RomFS -- android/NUP.md -- so the base is only a safety net; a base
+// up in the update first, then in the base (an update package holds a full RomFS -- peanuts-docs/development/android/NUP.md -- so the base is only a safety net; a base
 // without a RomFS, as Pokopia's, is simply absent). Raw files are read with pread at their extent; zstd files are decompressed by nup_image.h when
 // opened and held until closed (its own cache). Every call is thread-safe (the runtime's asset workers read while its tick thread opens).
 //

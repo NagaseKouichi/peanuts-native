@@ -221,7 +221,7 @@ final class AdvancedPage {
         String shown = own != null ? r.optionLabel(own) : glob != null ? r.optionLabel(glob) + " (from Settings)" : "Auto" + (r.deflt.isEmpty() ? "" : ": " + r.deflt);
         if (r.owned()) {
             s.value("Set in " + r.owner + ".");
-            s.view.setOnClickListener(v -> new PadFocus.Builder(a).setTitle(r.title()).setMessage("This one has its own control: " + r.owner + ".").setPositiveButton("OK", null).show());
+            s.view.setOnClickListener(v -> new dev.peanuts.ui.Sheet(a).setTitle(r.title()).setMessage("This one has its own control: " + r.owner + ".").setPositiveButton("OK", null).show());
         } else {
             s.value(shown).chevron(a);
             s.view.setOnClickListener(v -> edit(a, r, titleId, s));
@@ -241,12 +241,11 @@ final class AdvancedPage {
         double[] range = r.range();
         t.setInputType(r.type.equals("number") ? InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         if (cur != null) t.setText(cur);
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
+        dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(a);
         String hint = (r.type.equals("number") && range != null ? "A number from " + trim(range[0]) + " to " + trim(range[1]) + (r.unit().isEmpty() ? "" : " " + r.unit()) + ". " : "The value after " + r.name + "=. ")
                 + "Empty or Auto writes nothing." + (r.experimental() ? "\n" + r.warn : "");
-        Ui.add(box, Ui.small(a, hint), 4);
-        Ui.add(box, t, 8);
+        box.text(hint);
+        box.group(t);
         Runnable after = () -> {
             String own = AdvancedSettings.own(a, r.name, titleId);
             s.value(own != null ? r.optionLabel(own) : "Auto" + (r.deflt.isEmpty() ? "" : ": " + r.deflt));

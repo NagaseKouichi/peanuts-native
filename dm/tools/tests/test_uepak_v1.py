@@ -4,6 +4,7 @@ import io
 from pathlib import Path
 import struct
 import sys
+import tempfile  # PEANUTS: a synthetic version 8 pak on disk
 import unittest
 import zlib
 
@@ -31,6 +32,24 @@ class V1Archive(unittest.TestCase):
         for (off, size, raw, _), (data, _, _) in zip(a['shaders'], recs):
             self.assertEqual(size, raw)
             self.assertEqual(b[a['code'] + off:a['code'] + off + size], data)
+
+    # PEANUTS begin: the early version 8 layout used by Minecraft Dungeons.
+    def test_early_v8_shader_archive(self):
+        name = b'ShaderArchive-Global-GLSL_SWITCH.ushaderbytecode\0'
+        payload = archive_v1([(b'LSLG' + b'x' * 200, 3, True)])
+        entry = struct.pack('<qqqB', 0, len(payload), len(payload), 0) + bytes(25)
+        index = struct.pack('<i', 1) + b'\0' + struct.pack('<ii', 1, len(name)) + name + entry
+        footer = bytes(17) + struct.pack('<IIQQ', uepak.PAK_MAGIC, 8, len(entry) + len(payload), len(index)) + bytes(20 + 4 * 32)
+        with tempfile.TemporaryDirectory() as folder:
+            pak = Path(folder) / 'test.pak'
+            pak.write_bytes(entry + payload + index + footer)
+            self.assertFalse(uepak.inline_shaders(str(pak)))
+            with uepak.Pak(str(pak)).f as handle:
+                self.assertEqual(uepak.pak_version(handle), 8)
+            archives = uepak.v1_archives(folder)
+            self.assertEqual([path for path, _ in archives], [name[:-1].decode()])
+            self.assertEqual(len(uepak.archive(archives[0][1])['shaders']), 1)
+    # PEANUTS end
 
     def test_a_short_stream_is_refused(self):
         bad = bytearray(archive_v1([(b'LSLG' + b'x' * 200, 3, True)]))

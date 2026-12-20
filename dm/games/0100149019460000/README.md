@@ -52,5 +52,5 @@ Four chapter DLC, `0100149019461002` to `0100149019461005`, each with its own Io
 - Played only the prologue (the station, before the train): later chapters, the mystery labyrinth and the DLC chapters themselves were not entered.
 - A first-run prewarm seed would let Background pipelines stay on.
 - Not tested: Qualcomm's system driver, a 10-minute session.
-- SDK 14.3.0: NVN object sizes per docs/reference/nvn-objects.md.
+- SDK 14.3.0: NVN object sizes per peanuts-docs/reference/nvn-objects.md.
 - Companion: none.

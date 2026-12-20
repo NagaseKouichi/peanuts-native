@@ -102,7 +102,7 @@ class Menus(unittest.TestCase):
         b = (LAUNCHER / 'InGamePanel.java').read_text(encoding='utf-8')
         rows = re.findall(r'new GameMenu\.Item\("([\w-]+)", "([^"]+)"', b)
         # Companion only on a device without a second screen of its own, for a game with one (#1013)
-        self.assertEqual([t for _, t in rows], ['Back to the game', 'Pause the game', 'Companion', 'Arrange screens', 'Quick menu', 'Back up the save', 'Button mapping', 'Share log', 'Stop the game'])
+        self.assertEqual([t for _, t in rows], ['Back to the game', 'Pause the game', 'Companion', 'Arrange screens', 'Quick menu', 'Back up the save', 'Controllers', 'Share log', 'Stop the game'])
         self.assertIn('if (dev.peanuts.Companion.inMenu(a)) {', b)
         for icon, _ in rows:
             self.assertTrue((RES / 'drawable' / f'pis_{icon.replace("-", "_")}.xml').is_file(), f'the solid icon {icon}')
@@ -347,11 +347,11 @@ class ReviewFixes(unittest.TestCase):
         self.assertNotIn("in-game panel's Mods tab", h)
         self.assertIn('pressed, the game menu; held, the quick menu', h)
         self.assertIn("The quick menu's Cheats and Mods tabs", h)
-        side = (REPO / 'wiki/Side-Panel-In-Game.md').read_text(encoding='utf-8')
+        side = (REPO / 'peanuts-docs/players/Side-Panel-In-Game.md').read_text(encoding='utf-8')
         for s in ('# The in-game menus', '## The game menu', '### Cheats', '### Mods', '## Layout'):
             self.assertIn(s, side)
-        self.assertIn('tab **Cheats**', (REPO / 'wiki/Cheats.md').read_text(encoding='utf-8'))
-        self.assertIn('## Quick menu button', (REPO / 'wiki/Settings-Controls.md').read_text(encoding='utf-8'))
+        self.assertIn('the quick menu has **Cheats** and **Mods** tabs', (REPO / 'peanuts-docs/players/faq/mods-and-cheats.md').read_text(encoding='utf-8'))
+        self.assertIn('## Quick menu button', (REPO / 'peanuts-docs/players/Settings-Controls.md').read_text(encoding='utf-8'))
         self.assertIn('an extra button on the back of the controller', (APP / 'main/java/dev/peanuts/ui/QuickButton.java').read_text(encoding='utf-8'))
 
 

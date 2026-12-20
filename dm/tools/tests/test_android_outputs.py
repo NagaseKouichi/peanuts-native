@@ -34,7 +34,6 @@ class NoFolderRename(unittest.TestCase):
         s = PACK_SERVICE.read_text(encoding='utf-8')
         self.assertIn('Outputs.begin(split)', s)
         self.assertIn('Outputs.finish(split)', s)
-        self.assertIn('Outputs.complete(split)', s)
         self.assertNotIn('Files.move(', s)
 
 

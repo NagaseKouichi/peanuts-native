@@ -1,4 +1,4 @@
-"""The launcher's adb control commands (android/TESTING.md, AdbControl.java with android/app/src/jvmtest's AdbControlJvmTest): MainActivity is exported, so a play
+"""The launcher's adb control commands (peanuts-docs/development/android/TESTING.md, AdbControl.java with android/app/src/jvmtest's AdbControlJvmTest): MainActivity is exported, so a play
 or release build takes them only while Settings › ADB control (debug) is on; a test build always does. The list of control extras is checked against every extra
 the launcher's command handlers read, so a new command cannot skip the gate. The JVM part is skipped without a JDK."""
 import re

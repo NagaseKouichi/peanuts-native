@@ -225,6 +225,26 @@ class NativeDirectRomfsTests(unittest.TestCase):
                 self.assertEqual(mm.find(needle), want.find(needle))
         self.assertNotIn(f, romfs._fd_ranges)
 
+    def test_whole_reads_slices_without_a_copy(self):
+        # PEANUTS (#1821): a range scan of the shader split takes all of an archive with romfs.mmap.whole; from a direct NSP that reads the slices it is asked
+        # for, never a copy of the whole file (each of Super Smash Bros. Ultimate's 128 data.arc jobs copied 17.6 GB)
+        rel, want = max(self.expected['lz4'].items(), key=lambda kv: len(kv[1]))
+        fp = romfs.Path(f'{self.root / "direct_lz4" / "nsp-direct.tsv"}:romfs') / rel
+        with romfs.open(fp, 'rb') as f, romfs.mmap.whole(f) as d:
+            self.assertNotIsInstance(d, romfs._mmap.mmap)
+            self.assertEqual(len(d), len(want))
+            for a, b in ((0, 64), (len(want) - 64, len(want)), (100, 4196), (777, 778), (5, 5), (len(want) - 10, len(want) + 50)):
+                self.assertEqual(d[a:b], want[a:b], (a, b))
+            self.assertEqual(d[-1], want[-1]); self.assertEqual(d[3], want[3]); self.assertEqual(d[-64:], want[-64:])
+            with self.assertRaises(IndexError): d[len(want)]
+            self.assertIsNone(f.raw._tmp, 'no copy of the file was made')
+        with tempfile.NamedTemporaryFile(dir=self.root, delete=False) as t:   # a plain file: its map, as before
+            t.write(want)
+        with romfs.open(t.name, 'rb') as f, romfs.mmap.whole(f) as d:
+            self.assertIsInstance(d, romfs._mmap.mmap)
+            self.assertEqual(d[100:4196], want[100:4196])
+        os.unlink(t.name)
+
     def test_errors_and_readonly(self):
         rp = romfs.Path(f'{self.root / "direct_plain" / "nsp-direct.tsv"}:romfs')
         # Pick an existing file to test NotADirectoryError

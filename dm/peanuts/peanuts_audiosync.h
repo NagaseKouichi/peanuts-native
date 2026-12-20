@@ -15,6 +15,9 @@
 
 // One presented game frame (present thread, from peanuts_tick); fps is the game's own frame rate (60, or 30 for a game on present interval 2)
 void pn_as_frame(uint64_t now_ns, int fps);
+// The same for a game that steps its world by the time between frames (an elapsed-time frame step: Tears of the Kingdom's FPSLocker hooks): the frame adds dt_ns of game
+// time, so its pace is 1 at any frame rate. Counted at 1 / fps, a 30 fps cap read as half speed (0.52) and held the sound 1 % slow
+void pn_as_frame_ns(uint64_t now_ns, uint64_t dt_ns);
 // The render thread of renderer `index`: `n` stereo int16 frames of the renderer's 48 kHz output in buf, replaced by what to play now, at the game's pace (at
 // most `cap` frames; 0 while the stretch fills its look-ahead). Returns the number of frames now in buf
 int pn_audio_follow(int index, int16_t *buf, int n, int cap);

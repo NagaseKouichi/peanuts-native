@@ -1,0 +1,9 @@
+# Android: an empty save, no input, through the logos to the title screen. Reach from the two logged runs on the OPPO OPD2409 (Turnip
+# Gen8 V39-patched, 2026-12-14): the run's own frame lines show frame 449 at 12.6 s and 50,100 frames by the end of 502 s, so frame
+# 3,000 by 60 s leaves room on a slower phone. The presses to the mission select were not recorded with DM_KEYS, so the route stops at
+# the title: it checks the boot and the presentation, not the menus.
+android_save	new
+android_secs	90
+android_reach	3000@60
+android_window	45	15
+android_shots	40,80

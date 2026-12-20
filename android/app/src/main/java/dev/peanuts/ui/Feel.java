@@ -18,7 +18,7 @@ import android.widget.TextView;
 /**
  * The launcher's haptics and motion ({@link Haptics}, {@link Motion}: the same six words and six tokens, the same two settings) for the pages upstream draws:
  * a game's page (held cover: its tabs, rows, switches, buttons, choice dialogs) and the Peanuts sections inside it (dev.peanuts.settings). Upstream's widgets
- * call in from one marked line each (Ui.Setting, Ui.button, Ui.Segmented, Ui.navItem, PadFocus.Builder; the list is in dev/peanuts/settings/HOOKS.md), so
+ * call in from one marked line each (Ui.Setting, Ui.button, Ui.Segmented, Ui.navItem, Sheet; the list is in dev/peanuts/settings/HOOKS.md), so
  * every screen built from them gets the same feedback and no call site is edited. Nothing here changes what a press does: a listener is run exactly as it
  * was, with a word before it and a dip beside it.
  * <ul>
@@ -160,8 +160,11 @@ public final class Feel {
 
     private static View view(DialogInterface d) { return d instanceof Dialog && ((Dialog) d).getWindow() != null ? ((Dialog) d).getWindow().getDecorView() : null; }
 
-    /** A choice dialog was made (PadFocus.Builder.create): a tap or A on one of its list's items is CLICK, then the dialog's own listener. The dialog opens and closes as it did */
+    private static final java.util.Set<AlertDialog> DIALOGS = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    /** A choice dialog was made (Sheet.create): a tap or A on one of its list's items is CLICK, then the dialog's own listener. The dialog opens and closes as it did */
     public static void dialog(AlertDialog d) {
+        if (!DIALOGS.add(d)) return;   // once: a dialog made by Sheet that its caller hands in again would click twice
         dev.peanuts.ctl.Ctl.dialog(d);   // a control command that led to this dialog (Play, Prepare again) reports it as its answer
         ListView list = d.getListView();
         if (list == null || !ready(d.getContext())) return;
@@ -169,7 +172,7 @@ public final class Feel {
         if (was != null) list.setOnItemClickListener((p, v, at, id) -> { Haptics.play(p, Haptics.Word.CLICK); was.onItemClick(p, v, at, id); });
     }
 
-    /** A choice was picked in a dialog whose list is not PadFocus.Builder's: CLICK */
+    /** A choice was picked in a dialog whose list is not Sheet's: CLICK */
     public static void picked(DialogInterface d) {
         View v = view(d);
         if (v != null && ready(v.getContext())) Haptics.play(v, Haptics.Word.CLICK);

@@ -151,9 +151,10 @@ class Wiring(unittest.TestCase):
         self.assertIn('PUi.add(p, whatsNew, 12);', page, 'a phone: one line between the facts and Play')
         self.assertIn('KitsUi.history(a, f.titleId, f.name, inUse(f))', page, "A or a tap: every version, in the Build area's sheet")
         self.assertIn('if (now == newsView) { explainNews(); return true; }', page, 'the second screen has the three newest')
-        self.assertIn('if (!f.titleId.equals(newsFor)) { newsFor = f.titleId; news = dev.peanuts.build.Kits.history(a, f.titleId); }', page,
-                      "the history is read once a game, not at every area")
-        self.assertIn('if (h == null || h.isEmpty()) return null;', page, 'no line without a history')
+        self.assertIn('if (!f.titleId.equals(newsFor)) { newsFor = f.titleId; news = dev.peanuts.build.Kits.history(a, f.titleId); newsKit = dev.peanuts.build.Kits.version(a, f.titleId); }', page,
+                      "the history and the kit's version are read once a game, not at every area")
+        self.assertIn('dev.peanuts.build.KitNotes.Version v = dev.peanuts.build.KitNotes.news(news, inUse(f), newsKit);\n        if (v == null) return null;', page,
+                      'only while the build is older than the newest kit: not built, built with it, or no history, no line (KitsJvmTest proves the rule)')
 
     def test_no_separator_glyphs_in_the_pages_words(self):
         for f in ('GamePage.java', 'GameAreas.java', 'GameHelp.java'):

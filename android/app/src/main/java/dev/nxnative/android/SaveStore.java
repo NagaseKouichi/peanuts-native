@@ -134,6 +134,10 @@ final class SaveStore {
 
     /** Whether the save is in use now (its game runs, or a backup or restore of it works): takes the lock and lets it go at once, through the process's one channel */
     static boolean inUse(File save) {
+        // PEANUTS: the lock file's folder not there (a saves folder renamed, deleted, or on an SD card that is out): nothing can hold a lock in it, and taking
+        // one would make the folder again (tryLock creates the lock file's parent), an empty folder under the old name that hides where the saves went
+        File p = lockFile(save).getAbsoluteFile().getParentFile();
+        if (p != null && !p.isDirectory()) return false;
         try (Lock l = tryLock(save)) {
             return l == null;
         } catch (IOException e) {
@@ -537,6 +541,7 @@ final class SaveStore {
         dirSync(b);
         stage2(a, b, true);   // PEANUTS
         if (!marker(b, 2).delete() && marker(b, 2).exists()) throw new IOException("cannot remove " + marker(b, 2));
+        settleAside(b);   // PEANUTS: the journal is done (#1270)
     }
 
     /** Whether a marker of b may name a: one of b's own siblings b.new / b.re / b.restore (plat_android.c swap_marker_ok) */
@@ -632,7 +637,7 @@ final class SaveStore {
             if (af.exists()) deleteTree(af);
             return true;
         }
-        return did;
+        return settleAside(b) | did;   // PEANUTS: no journal left (#1270)
     }
 
     // PEANUTS begin: delta copies (#571), as plat_android.c: stage 1 removes from b only what .dm-keep lacks; stage 2 replaces a file or folder of the other kind
@@ -677,9 +682,51 @@ final class SaveStore {
                 pa.delete();
             } else {
                 if (db) deleteTree(pb);
-                if (!pa.renameTo(pb)) throw new IOException("cannot move " + pa + " to " + pb);
+                replace(pa, pb, b, n);
             }
         }
+    }
+
+    /**
+     * A file over a file in two renames, the old one aside first, as plat_android.c swap_replace (#1270): Android's shared storage (FUSE) gives a file renamed
+     * over another that one's time some seconds later, so a restored save looked as old as the one it replaced. Aside (.dm-old-&lt;name&gt;), the old file
+     * keeps the save whole until the new one is in place; a stop between the two leaves .pend2, and stage 2 runs again and moves the new one in; settleAside, once
+     * no journal is left
+     */
+    static final String ASIDE = ".dm-old-";
+
+    private static void replace(File pa, File pb, File b, String n) throws IOException {
+        if (!Files.isRegularFile(pb.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            if (!pa.renameTo(pb)) throw new IOException("cannot move " + pa + " to " + pb);
+            return;
+        }
+        File old = new File(b, ASIDE + n);
+        if (!pb.renameTo(old) || !pa.renameTo(pb)) throw new IOException("cannot move " + pa + " to " + pb);
+        old.delete();
+    }
+
+    /**
+     * With no journal left for b (never while .pend1 / .pend2 is there, so never before recovery), as plat_android.c swap_settle_aside: an old file aside goes once
+     * its name holds the new one, and comes back when its name is empty. Below every folder of b. True when it changed something
+     */
+    static boolean settleAside(File b) {
+        if (marker(b, 1).exists() || marker(b, 2).exists()) return false;
+        return settleAsideIn(b);
+    }
+
+    private static boolean settleAsideIn(File d) {
+        String[] l = d.list();
+        boolean did = false;
+        if (l == null) return false;
+        for (String n : l) {
+            File f = new File(d, n);
+            if (Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS)) { did |= settleAsideIn(f); continue; }
+            if (!n.startsWith(ASIDE) || n.length() == ASIDE.length() || !Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS)) continue;
+            File to = new File(d, n.substring(ASIDE.length()));
+            if (!Files.exists(to.toPath(), LinkOption.NOFOLLOW_LINKS)) did |= f.renameTo(to);
+            else if (Files.isRegularFile(to.toPath(), LinkOption.NOFOLLOW_LINKS)) did |= f.delete();
+        }
+        return did;
     }
     // PEANUTS end
 

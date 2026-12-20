@@ -1,5 +1,8 @@
 # kit notes	format 1
-version	1.3.2	2026-12-08	0.1.11
+known	Online play is switched off for now, since Nextendo has shut down its servers.
+version	1.4.0	2026-12-09	0.2.0	e7a0901d1a73ae0fcfc60abb0bf8a310bce7a941eca111d42a3ac49c05f9837e
+new	Online play on Nextendo Network, not tested yet: races online once a user connects an account under Settings, Users.	davdxpx	2270
+version	1.3.2	2026-12-08	0.2.0
 fixed	Wheels on extra cup tracks no longer glow white.	blocker-3	1876
 version	1.3.1	2026-12-02	0.1.10	7dbc0a6326c19c2b1b55dff9816326c54de0c62222d277485f2e42f9db55d4b7
 fixed	The game no longer closes when it asks for a Mii.	igawa6

@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.2	2026-12-10	0.2.0	2bad25bf29191b41bc3a13ae4347fe4a92f6116dac09c1c034db6845e88f31e4
+changed	Present without CPU wait is an option in the game's settings now. It turns itself on with the one Adreno 650 driver it was measured on, as before.	igawa6	1932
 version	1.0.1	2026-11-25	0.1.8	37eef4f7c023439c5c69adb14f0a0a1b83a15cbf4360682f2b85160eef2520c7
 changed	Starts at 60 fps until you pick a frame rate cap. The game's own rate stays a choice.	igawa6
 version	1.0.0	2026-11-20	0.1.6

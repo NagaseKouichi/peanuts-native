@@ -48,7 +48,7 @@ On the release list from 0.1.10 (`peanuts/release-titles.txt`, so in the default
 ## Vulkan / Mesa Turnip notes (Snapdragon 8 Gen 1 / Adreno 730)
 
 - `main` has **0** callers to `nvnCommandBufferSetRenderEnableConditional` (`render_cond off`), **0** callers to `nvnQueueWaitSync`, and uploads textures via `nvnTextureWriteTexels` (`tex_flush_upload off`, `tex_dirty_upload off`).
-- `Graphics::igNxGraphicsDevice::activate` checks NVN API version `major == 53` and `minor >= 12` (`main+0x9edce8..0x9edcf8`); Peanuts Native's SDK <= 10 default (`53.313`) satisfies this automatically without setting `device_api`.
+- `Graphics::igNxGraphicsDevice::activate` checks NVN API version `major == 53` and `minor >= 12` (`main+0x9edce8..0x9edcf8`); Peanuts Native's SDK <= 10 default (`53.313`) satisfies this automatically.
 - With Mesa Turnip (`driver_id=18`), `vka_auto.h` automatically applies `DM_VK_PSO_SLOTS`, `DM_VK_PRESENT_GATE_WAIT=30`, `DM_VK_ZSHARE_MAX_MB=0`, `DM_VK_SUBGROUP_GS=0` (protects the 1 geometry shader), `DM_VK_SHUFFLE_LDS=1`, `DM_VK_QUAD_SHFL=1`, and `DM_VK_CS_WARM=1`.
 
 ## Rewrite census

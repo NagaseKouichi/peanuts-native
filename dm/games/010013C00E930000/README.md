@@ -56,7 +56,7 @@ The test app with this profile only (`-PnxGames=010013C00E930000`), the pack mad
 
 Cinematics play at 30 fps, as the game asks, and the game at 60. Input was the Odin 2's built-in controls; the touchscreen was not used.
 
-**Push descriptors on Qualcomm's driver before 512.800.** With push descriptors on (the default), the Odin 2's Qualcomm driver showed brief lighting artefacts in play; with `DM_VK_PUSH_DESC=0` in `env-010013C00E930000.txt` the same stretch showed none, and with the line removed they came back. Turnip showed none with push descriptors on. The profile asked for `push_desc_qcom_old off` (draw and compute layouts took descriptor sets on that driver only), as Untitled Goose Game and Sea of Stars did; since 0.1.11 the replay's rule for Qualcomm's driver before 512.800 (descriptor writes one thread at a time, `DM_VK_DESC_LOCK`) replaces the profile's `push_desc_qcom_old off` for every game (the log says `[auto] DM_VK_DESC_LOCK=1`), not yet checked on this game ([rendering.md](../../../docs/reference/rendering.md#push-descriptors-corrupt-deferred-ubo-updates-inside-a-render-pass-on-qualcomms-driver-android)). It cost no CPU here: command recording took 2.10 ms a frame (median) both ways. The artefacts were too brief to catch in a screenshot.
+**Push descriptors on Qualcomm's driver before 512.800.** With push descriptors on (the default), the Odin 2's Qualcomm driver showed brief lighting artefacts in play; with `DM_VK_PUSH_DESC=0` in `env-010013C00E930000.txt` the same stretch showed none, and with the line removed they came back. Turnip showed none with push descriptors on. The profile asked for `push_desc_qcom_old off` (draw and compute layouts took descriptor sets on that driver only), as Untitled Goose Game and Sea of Stars did; since 0.1.11 the replay's rule for Qualcomm's driver before 512.800 (descriptor writes one thread at a time, `DM_VK_DESC_LOCK`) replaces the profile's `push_desc_qcom_old off` for every game (the log says `[auto] DM_VK_DESC_LOCK=1`), not yet checked on this game ([rendering.md](../../../peanuts-docs/reference/rendering.md#push-descriptors-corrupt-deferred-ubo-updates-inside-a-render-pass-on-qualcomms-driver-android)). It cost no CPU here: command recording took 2.10 ms a frame (median) both ways. The artefacts were too brief to catch in a screenshot.
 
 **Frame rate.** The game asks for 60 fps and held it on both devices and both drivers; the profile offers no cap. The game has no on-screen timer and the host has no game-speed line for it, so game speed is not measured (see Open).
 
@@ -74,13 +74,35 @@ On the release list from 0.1.10 (`peanuts/release-titles.txt`, so in the default
 
 General host changes first needed here; each applies to every game:
 
-- **`hid::GetDebugPadStates`**, the history form (`hle_hid.c`): [History reads fill every requested entry](../../../docs/reference/services.md#history-reads-fill-every-requested-entry).
-- **Unity 6 memory with no StandardAllocator and no heap**, and the NSP script's 5 GB block for every game with an NPDM system resource (`profile_guess.py`): [Unity 6 takes its memory with no StandardAllocator and no heap](../../../docs/reference/memory.md#unity-6-takes-its-memory-with-no-standardallocator-and-no-heap), [dm/games/README.md, Adding a game](../README.md#adding-a-game).
-- **Unity 6 `Shader` objects** read from the bundles' own type trees: [Unity 6 Shader objects](../../../docs/reference/shaders.md#unity-6-shader-objects).
+- **`hid::GetDebugPadStates`**, the history form (`hle_hid.c`): [History reads fill every requested entry](../../../peanuts-docs/reference/services.md#history-reads-fill-every-requested-entry).
+- **Unity 6 memory with no StandardAllocator and no heap**, and the NSP script's 5 GB block for every game with an NPDM system resource (`profile_guess.py`): [Unity 6 takes its memory with no StandardAllocator and no heap](../../../peanuts-docs/reference/memory.md#unity-6-takes-its-memory-with-no-standardallocator-and-no-heap), [dm/games/README.md, Adding a game](../README.md#adding-a-game).
+- **Unity 6 `Shader` objects** read from the bundles' own type trees: [Unity 6 Shader objects](../../../peanuts-docs/reference/shaders.md#unity-6-shader-objects).
+
+## Builds
+
+| Version | SDK | `main` | `subsdk0` | `sdk` |
+|---|---|---|---|---|
+| 1.1.33182 (`v786432`), the package | 20.5.21 | `cef8a524ed1f33d8760115f2af05d94c` | `a870a783a09f57256d3630b73485398e` | `c668ae02ea221e429677aa61d3dab7c6` |
+| 1.0.30000b (`v720896`) | 20.5.8 | `fc9ea4ccc955d5799f37752b2d730b31` | `c89c804fc3b26757661a70fc125aa923` | `e01950c58e17b080c90494784ea1dd29` |
+| 1.0.30000 (`v655360`) | 20.5.8 | the same | the same | the same |
 
 ## Open
 
 - The pad layout disagrees: the profile has no `pad_layout` (the default `simple`, 2D) and the notes say 2D, but README.md's touch-controls paragraph does not list this game among those that start in 2D.
 - Whether it reads touch in handheld mode has not been tried.
 - The one geometry shader does not build. <!-- PEANUTS --> On Android it translates and passes `spirv-val` (see Tested on Android).
-- <!-- PEANUTS --> **Android, not checked.** Game speed (the game shows no timer and the host has no speed line for it); a run killed by Android and resumed; the touchscreen and remapped controls; Qualcomm's own driver on the Flip 2; phones with less than 7.5 GiB `totalMem`; areas past the first bench bought.
+- <!-- PEANUTS --> **Android, not checked.** Game speed (the game shows no timer and the host has no speed line for it); a run killed by Android and resumed; the touchscreen and remapped controls; Qualcomm's own driver on the Flip 2; phones with less than 7.5 GiB `totalMem`; areas past the first bench bought; on 1.1.33182, the Qualcomm system driver, loading a 1.0.30000/1.0.30000b save, areas past Moss Grotto, and a live device rebuild of 1.0.30000/1.0.30000b against the union shader tables.
+
+## Update 1.0.30000b
+
+Update 1.0.30000b (`v720896`) carries the same three modules as 1.0.30000 (`main` `fc9ea4ccc955d5799f37752b2d730b31`, `subsdk0` `c89c804fc3b26757661a70fc125aa923`, `sdk` `e01950c58e17b080c90494784ea1dd29`), and its targeted split gives the profile's tables byte for byte. The profile registers it as a second build row and as the package version; both versions share one shader set, so `shader_versions` lists both.
+
+Tested on the AYN Thor (Snapdragon 8 Gen 2, Adreno 740, 16 GB, Android 13) with Turnip T30 (26.3.0): built on the phone from a 1.0.30000b dump, a new game started, the title (1.0.30000 shown), the opening and Moss Grotto at 59.5 fps, no frame over 17 ms. Not run: a save from an earlier version, areas past the first room, the system driver.
+
+## Update 1.1.33182
+
+Update 1.1.33182 (`v786432`) upgrades the engine to Unity 6000.0.61f1 IL2CPP and SDK 20.5.21, with new `main` (`cef8a524ed1f33d8760115f2af05d94c`), `subsdk0` (`a870a783a09f57256d3630b73485398e`), and `sdk` (`c668ae02ea221e429677aa61d3dab7c6`; the same `sdk` and movie module builds as Hollow Knight 1.5.12620). The `sdk` build matches the SDK-wide `AddressRegionManager` 1 GB to 62 MB node-area cut automatically at `+0x145d0c` and `+0x145d78`; no fixed `sdk_patches.tsv` row is needed.
+
+**Shaders.** Because of the Unity upgrade, 1.1.33182 produces 2,580 stage shaders (67 compute, 1 geometry, 1,258 pixel, 1,254 vertex; 1,250 pairs; 11 in `main` shared with 1.0.30000 and 2,569 new in `Data/`). The profile's `shader_map.tsv` (5,019 rows), `shader_facts.tsv` (133 rows), `shader_pairs.tsv` (2,435 rows), and `shader_files.tsv` (25 files) hold the union of 1.0.30000/1.0.30000b and 1.1.33182 (`shader_versions v655360 v720896 v786432`), with `shader_optional.tsv` naming the 2,439 keys present only in 1.0.30000/1.0.30000b and the 2,569 keys present only in 1.1.33182. On PC, a full split of 1.1.33182 took 19.59 s and a targeted split (24 of 2,278 RomFS files) took 5.42 s, matching all four tables byte for byte; `shader_split.profile_differs` also matches the original 1.0.30000/1.0.30000b tables against the union.
+
+**Tested on Android (1.1.33182).** AYN Thor (Snapdragon 8 Gen 2, Adreno 740, 11.0 GiB, Android 13, 117.88 Hz panel) with Turnip 27.0.0-R2 (Mesa 27.0.0-devel git-2648b2059f, Vulkan 1.4.367, driver version `0x6863063`), imported and prepared on the device from base `v0` NSZ + update `v786432` NSP (`PN_BUILD_ID=CEF8A524ED1F33D8...`). On-device rewrite took 1 min 7 s, targeted split 15 s (24 of 2,278 files), and shader translation 5 s (2,580/2,580 ok, 2,662 modules all valid for `spirv-val --target-env vulkan1.3`, 6.0 MB library). New game from an empty save: title screen (`1.1.33182` shown), intro poem, `Intro_Cinematic.mp4` movie playback, and 10.94 minutes of active player-controlled play in Moss Grotto (binding, walking, jumping, attacking, exploring rooms) with 0 `[RED]` lines and no crash. SurfaceFlinger frame pacing per cap: 30 fps cap ran 29.77 fps (p50 33.59 ms, max 33.60 ms); 60 fps cap ran 58.94 to 59.17 fps across six 126-frame windows (p50 16.96 to 16.97 ms, p95 16.97 ms, max 25.45 ms; GPU busy p50 2.00 to 2.05 ms); 120 fps cap ran 117.86 fps (p50 8.48 ms, max 8.49 ms; GPU busy p50 2.11 ms). Memory footprint: median 2,275 MiB, peak 2,295 MiB (GPU memory peak 1,009 MiB), thermal status 0. Audio: 120,000 callbacks (2 underruns, 35.0 ms zero-padded in the initial boot block; 0 underruns and 0.0 ms zero-padded across all remaining 118,000 callbacks through the cinematic and gameplay). Fresh-cache pipeline count: 141 pipelines made, 74 prewarm keys (`vk_pipelines.keys`). Not checked: the Qualcomm system driver, loading a 1.0.30000/1.0.30000b save on 1.1.33182, areas past Moss Grotto, and a live device rebuild of 1.0.30000/1.0.30000b with the union tables.

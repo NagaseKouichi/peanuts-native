@@ -43,8 +43,8 @@ The checked route used a windowless diagnostic run (`DM_PRESENT_LINK=0`, omit `D
 
 ## Found on this game
 
-- [Offset table base initialized after the dispatch](../../../docs/reference/rewriter.md#offset-table-base-initialized-after-the-dispatch): the general rewriter fix, found at `main+0xae95f8`.
-- Existing [Unity 2017.4 shader containers](../../../docs/reference/shaders.md#containers-by-engine) and [Unity video planes](../../../docs/reference/movies.md#unitys-video-planes-and-checking-the-movie-path) work without another change.
+- [Offset table base initialized after the dispatch](../../../peanuts-docs/reference/rewriter.md#offset-table-base-initialized-after-the-dispatch): the general rewriter fix, found at `main+0xae95f8`.
+- Existing [Unity 2017.4 shader containers](../../../peanuts-docs/reference/shaders.md#containers-by-engine) and [Unity video planes](../../../peanuts-docs/reference/movies.md#unitys-video-planes-and-checking-the-movie-path) work without another change.
 
 ## Open
 

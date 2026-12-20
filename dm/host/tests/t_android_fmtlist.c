@@ -35,8 +35,13 @@ int main(void) {
     n = vkfl_entries(&im, RGBA8, e);
     CHECK(n == 4 && e[3] == R32_UINT, "after the remake: its entries are the new image's (%d)", n);
     // a count past VKFL_MAX never reads past the array
-    vkfl bad = {.x = {1, 2, 3, 4}, .nx = 9};
-    CHECK(vkfl_entries(&bad, 5, e) == 5 && !vkfl_has(&bad, 5, 6), "nx past the array: clamped");
+    vkfl bad = {.x = {1, 2, 3, 4}, .nx = VKFL_MAX + 5};
+    CHECK(vkfl_entries(&bad, 5, e) == 1 + VKFL_MAX && !vkfl_has(&bad, 5, 6), "nx past the array: clamped");
+    // five learned formats: EA SPORTS FC 27's 1440x816 RGBA8 target, whose compute pass binds it as an A2B10G10R10 shader image after four other learned views
+    enum { R16G16_SFLOAT = 83, A2B10G10R10 = 64 };
+    vkfl fc = {.alt = RGBA8_SRGB, .x = {R32_UINT, R32_SFLOAT, B10G11R11, R16G16_SFLOAT, A2B10G10R10}, .nx = 5};
+    n = vkfl_entries(&fc, RGBA8, e);
+    CHECK(VKFL_MAX >= 5 && vkfl_has(&fc, RGBA8, A2B10G10R10) && n == 7 && e[6] == A2B10G10R10, "a fifth learned format is listed (%d entries)", n);
     // a view's usage (vka_view): storage stays when the view's format has the storage feature, whatever the image's own format is. The R32_UINT shader-image view of an
     // RGB9E5 target (storage use through the listed R32_UINT, EXTENDED_USAGE) had storage left out and its compute writes went nowhere
     enum { SAMPLED = 0x4, STORAGE = 0x8, COLOR = 0x10, XFER = 0x3, F_SAMPLED = 0x1, F_STORAGE = 0x2, F_COLOR = 0x80 };

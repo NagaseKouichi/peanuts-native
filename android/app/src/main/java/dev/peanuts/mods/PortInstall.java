@@ -18,7 +18,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * A port's installed mod, changed to another version of its mod kit in place (peanuts/docs/BUILD-KITS.md, "Mod kits"), without the mod's own download. The install
+ * A port's installed mod, changed to another version of its mod kit in place (peanuts-docs/development/BUILD-KITS.md, "Mod kits"), without the mod's own download. The install
  * ({@link ModImporter}) keeps beside the mod's files, in {@code .port/}, what that needs: {@code port.tsv}, which version the files are and where each came from, and
  * {@code src/}, the mod's files the port does not install (its own archives, whose texts and pictures go into the game's). Its code is never kept.
  * <p>

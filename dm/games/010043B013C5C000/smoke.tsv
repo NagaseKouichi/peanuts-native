@@ -1,0 +1,8 @@
+# Empty save: the file check's OK, the title, the add-on items' notices and the opening into the Shibuya Scramble scene and Rindo's phone (A every 150 frames). A phone's route only.
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
+android_save	new
+android_keys	f600:A,f750:A,f900:A,f1050:A,f1200:A,f1350:A,f1500:A,f1650:A,f1800:A,f1950:A,f2100:A,f2250:A,f2400:A,f2550:A,f2700:A,f2850:A,f3000:A,f3150:A,f3300:A,f3450:A,f3600:A
+android_secs	150
+android_reach	7200@140
+android_window	80	30
+android_shots	30,90,140

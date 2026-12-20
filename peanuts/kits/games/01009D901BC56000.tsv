@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	77337df40a8f557c943ea03d5631806e61eec6681c7ad456831f2391193b292e
+changed	Movies use the decoder's low-latency mode in every game now, so this kit no longer sets it. Movies play the same.	igawa6	1933
 version	1.0.0	2026-12-01	0.1.10	d0ca2b7414bd020996aa7d7a3033749a3b8086823b5687c118825f62e0295d8d
 about	The profile comes from Banana Native.
 new	Builds update 1.1.0. The opening movie no longer stays on its last frame.	aaron4567891-prog	998,999

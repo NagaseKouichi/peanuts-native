@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.1.2	2026-12-07	0.1.11
+version	1.1.2	2026-12-07	0.2.0	14691e777ae6892c25552ecdd4d8f5b7b943fa5938cbdb43c1650ff3719ace98
 changed	Textures the game fills itself are now kept up to date by the app for every game, so this kit no longer sets it. The picture stays the same.	igawa6
 version	1.1.1	2026-11-25	0.1.8	7c25ce7d41090431d4b7f98ebbadbe7f3d8bbb1bb757362516d0de8f6519d53e
 changed	Starts at 60 fps until you pick a frame rate cap. The game's own rate stays a choice.	igawa6

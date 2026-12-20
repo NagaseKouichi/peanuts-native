@@ -27,22 +27,24 @@ static uint64_t limit_031(const vktl_in *in) {
 }
 
 // A cache of n images of one size, a frame using `use` of them (ids 0..use-1, in a rotating order), evicting by the policy whenever over the limit, as vka_tex.c does on a miss
-typedef struct { uint64_t last; int live, gpu; } img;
+typedef struct { uint64_t last, wr; uint32_t run; int live, gpu; } img;   // wr, run: the GPU-write history (vktl_gpu_wrote)
 static int cmp(const void *a, const void *b) { const img *x = *(img *const *)a, *y = *(img *const *)b; return vktl_order(x->gpu, x->last, y->gpu, y->last); }
 
 // What a run did, counted the way the thrash costs: an upload is a texture's bytes going to the GPU again. `regret` is the uploads of an image the cache had evicted within the
 // working set's window (the churn itself), and `ws_kept` says whether every texture the last VKTL_WS_FRAMES frames drew was still in the cache (bytes resident is not that
 // answer: the images the cache evicted are simply not counted in the bytes)
-typedef struct { int up, up_steady, ev, regret, gpu_ev, ws_kept; uint64_t resident, ws; } sim_out;
+// `once_lost`: a GPU-written image drawn once (gpu_once) used again after its eviction: made again empty, the game never draws it again (the plaid floor)
+typedef struct { int up, up_steady, ev, regret, gpu_ev, ws_kept, once_lost; uint64_t resident, ws; } sim_out;
 
 // A scene: n textures of `each` bytes; frame f draws the `use` ids from f*adv on, in a rotating order, so each texture is used for use/adv frames in a row and comes back
 // every n/adv frames. MemAvailable falls by what the cache takes (a byte of image memory is a byte less available), and the limit is measured every 60 frames, every 15 while
 // the pressure policy is pressed, as img_limit_update does. `old_rule` runs v0.3.1's limit (limit_031) in place of the shipped policy
-typedef struct { int n, use, adv, frames, gpu_every, old_rule; uint64_t each, mem_total, avail0; double psi; vktl_cfg cfg; } sim;
+// gpu_once: a GPU-written image is drawn only the first time it is used and sampled after (a baked map), else it is drawn at each use; once_guard: DM_VK_IMG_GPU_ONCE
+typedef struct { int n, use, adv, frames, gpu_every, old_rule, gpu_once, once_guard; uint64_t each, mem_total, avail0; double psi; vktl_cfg cfg; } sim;
 static void sim_run(const sim *s, sim_out *o) {
     img *im = calloc((size_t)s->n, sizeof *im); img **c = malloc((size_t)s->n * sizeof *c);
     for (int i = 0; i < s->n; i++) im[i].gpu = s->gpu_every > 1 && i % s->gpu_every == 1;   // (half of them drawn into, never uploaded)
-    int *evicted_at = calloc((size_t)s->n, sizeof *evicted_at);
+    int *evicted_at = calloc((size_t)s->n, sizeof *evicted_at); char *drawn = calloc((size_t)s->n, 1);
     uint64_t bytes = 0, lim = 0, lim_frame = 0, ws = 0, dry = 0; vktl_psi st = {0};   // (dry: this frame had nothing left to evict, as vka_tex_prune_locked's g_prune_dry)
     memset(o, 0, sizeof *o);
     for (uint64_t f = 1; f <= (uint64_t)s->frames; f++) {
@@ -64,7 +66,8 @@ static void sim_run(const sim *s, sim_out *o) {
                 if (bytes > lim && dry != f) {
                     int nc = 0;
                     for (int i = 0; i < s->n; i++) {
-                        if (!im[i].live || !vktl_evictable(f, im[i].last, 0, im[i].gpu, 0, 0, allow_gpu)) continue;
+                        int ag = s->old_rule ? allow_gpu : vktl_gpu_allow(allow_gpu, s->once_guard, im[i].last, im[i].wr, im[i].run);   // (vka_tex.c gpu_allow)
+                        if (!im[i].live || !vktl_evictable(f, im[i].last, 0, im[i].gpu, 0, 0, ag)) continue;
                         if (!s->old_rule && vktl_skip_ws(&s->cfg, 0, f, im[i].last)) continue;
                         c[nc++] = &im[i];
                     }
@@ -72,14 +75,15 @@ static void sim_run(const sim *s, sim_out *o) {
                     uint64_t target = s->old_rule ? lim - lim / 16 : vktl_target(lim, ws, &s->cfg, pressed);
                     for (int i = 0; i < nc && bytes > target; i++) {
                         if (!s->old_rule && vktl_guard_ws(&s->cfg, 0, bytes, s->each, ws)) continue;   // one image can cross what the target respects
-                        c[i]->live = 0; bytes -= s->each; evicted_at[c[i] - im] = (int)f; o->ev++; if (c[i]->gpu) o->gpu_ev++;
+                        c[i]->live = 0; c[i]->wr = 0; c[i]->run = 0; bytes -= s->each; evicted_at[c[i] - im] = (int)f; o->ev++; if (c[i]->gpu) o->gpu_ev++;
                     }
                     if (bytes > lim) dry = f;   // g_prune_dry: set after a prune that left it over, whatever it managed to evict
                 }
                 im[id].live = 1; bytes += s->each; o->up++;
                 if (f > (uint64_t)s->frames / 2) o->up_steady++;
-                if (evicted_at[id]) { if (f - (uint64_t)evicted_at[id] <= VKTL_WS_FRAMES) o->regret++; evicted_at[id] = 0; }
+                if (evicted_at[id]) { if (f - (uint64_t)evicted_at[id] <= VKTL_WS_FRAMES) o->regret++; evicted_at[id] = 0; if (im[id].gpu && s->gpu_once) o->once_lost++; }
             }
+            if (im[id].gpu && (!s->gpu_once || !drawn[id])) { vktl_gpu_wrote(&im[id].wr, &im[id].run, f); drawn[id] = 1; }   // (vka_tex.c img_written_core)
             im[id].last = f;
         }
     }
@@ -87,7 +91,7 @@ static void sim_run(const sim *s, sim_out *o) {
     for (int i = 0; i < s->n; i++) if (im[i].live && im[i].last && (uint64_t)s->frames - im[i].last <= VKTL_WS_FRAMES) o->ws += s->each;
     o->ws_kept = 1;
     for (int i = 0; i < s->n; i++) if (im[i].last && (uint64_t)s->frames - im[i].last <= VKTL_WS_FRAMES && !im[i].live) o->ws_kept = 0;
-    free(im); free(c); free(evicted_at);
+    free(im); free(c); free(evicted_at); free(drawn);
 }
 
 // DM_VK_PRUNE_MS, as vka_tex.c spreads a prune: a cache of `old` long-unused images at its limit, then `fresh` new images in the first frame and one in each later frame (each a miss that may prune first),
@@ -167,7 +171,7 @@ int main(void) {
     // the ease condition is the reserve in force plus 256 MiB: with a pinned reserve, that one (800 + 256 = 1,056 MiB here), not the 32nd's 768
     st.pressed = 1; CHECK(vktl_psi_update(&st, &pin, 2.0, 11 * GIB, 1000 * MIB) == 1 && vktl_psi_update(&st, &pin, 2.0, 11 * GIB, 1056 * MIB) == 0, "a pinned reserve is the ease mark's reserve");
     st.pressed = 0;
-    vktl_cfg flap = vktl_cfg_default(); flap.hold = 2.0;   // DM_VK_IMG_PSI_HOLD=2 with the default ease: press and ease on every reading
+    vktl_cfg flap = vktl_cfg_default(); flap.hold = 2.0;   // DM_VK_IMG_PSI=1,hold=2 with the default ease: press and ease on every reading
     vktl_cfg ok = vktl_cfg_default(); ok.ease = 2.0; CHECK(vktl_cfg_check(ok).ease == 2.0, "an ease mark under the hold mark is kept");
     vktl_cfg safe = vktl_cfg_check(flap);
     CHECK(safe.hold == VKTL_PSI_HOLD && safe.ease == VKTL_PSI_EASE, "a hold mark at or under the ease mark falls back to the defaults (%.1f, %.1f)", safe.hold, safe.ease);
@@ -222,6 +226,32 @@ int main(void) {
           "GPU content: never a candidate, however old (its storage cannot give it back; #215)");
     CHECK(!vktl_evictable(100, 50, 0, 1, 0, 0, 1) && vktl_evictable(200, 50, 0, 1, 0, 0, 1) && !vktl_evictable(200, 50, 1, 1, 0, 0, 1) && !vktl_evictable(200, 50, 0, 1, 0, 1, 1),
           "GPU content under hard memory pressure: after VKTL_GPU_FRAMES unused frames, never held or in flight");
+    // ---- PEANUTS: GPU-written images the game draws once (DM_VK_IMG_GPU_ONCE): the write history and the per-image pressure door ----
+    { uint64_t wl = 0; uint32_t run = 0;
+      vktl_gpu_wrote(&wl, &run, 10); vktl_gpu_wrote(&wl, &run, 10); vktl_gpu_wrote(&wl, &run, 0);
+      CHECK(wl == 10 && run == 1, "writes in one frame are one write, frame 0 is not counted (%llu, run %u)", (unsigned long long)wl, run);
+      vktl_gpu_wrote(&wl, &run, 11);
+      CHECK(wl == 11 && run == 2 && !vktl_gpu_redrawn(11, wl, run) && !vktl_gpu_redrawn(4000, wl, run),
+            "a bake split over two frames (cleared in 10, drawn in 11): not redrawn, read at once or for minutes after (run %u)", run);
+      vktl_gpu_wrote(&wl, &run, 15);
+      CHECK(wl == 15 && run == 3 && vktl_gpu_redrawn(15, wl, run) && vktl_gpu_redrawn(19, wl, run) && !vktl_gpu_redrawn(20, wl, run),
+            "a third close frame (gap %d): redrawn while it is read within %d frames of its last write (run %u)", VKTL_REDRAW_FRAMES, VKTL_REDRAW_FRAMES, run);
+      vktl_gpu_wrote(&wl, &run, 3000);
+      CHECK(wl == 3000 && run == 1 && !vktl_gpu_redrawn(3000, wl, run), "drawn again at the next area load, far apart: a new run of 1, not redrawn (run %u)", run);
+      for (uint64_t f = 3001; f < 3400; f++) vktl_gpu_wrote(&wl, &run, f);
+      CHECK(run == 255, "the run saturates (%u)", run); }
+    { uint64_t wl = 0; uint32_t run = 0; vktl_gpu_wrote(&wl, &run, 5); vktl_gpu_wrote(&wl, &run, 10);
+      CHECK(run == 1, "writes more than %d frames apart are no run (%u)", VKTL_REDRAW_FRAMES, run); }
+    CHECK(!vktl_gpu_redrawn(300, 10, 1), "drawn in one frame only (a floor map baked at the area load): not redrawn");
+    CHECK(!vktl_gpu_redrawn(4000, 300, 200), "a target redrawn for a while, then sampled for minutes after its last write: not redrawn");
+    CHECK(!vktl_gpu_redrawn(300, 0, 0), "never written: not redrawn");
+    CHECK(!vktl_gpu_allow(0, 1, 300, 300, 3) && !vktl_gpu_allow(0, 0, 300, 10, 1), "no pressure door: no GPU-written image, guard or not");
+    CHECK(vktl_gpu_allow(1, 1, 300, 300, 3) && !vktl_gpu_allow(1, 1, 300, 10, 1) && !vktl_gpu_allow(1, 1, 301, 300, 2), "pressed, guard on: the redrawn image may go, drawn-once and two-frame bakes stay");
+    CHECK(vktl_gpu_allow(1, 0, 300, 10, 1) && vktl_gpu_allow(1, 0, 300, 300, 3), "guard off (DM_VK_IMG_GPU_ONCE=0): both may go, as before");
+    CHECK(!vktl_evictable(500, 300, 0, 1, 0, 0, vktl_gpu_allow(1, 1, 300, 10, 1)) && !vktl_evictable(500, 300, 0, 1, 0, 0, vktl_gpu_allow(1, 1, 300, 299, 2))
+          && vktl_evictable(500, 300, 0, 1, 0, 0, vktl_gpu_allow(1, 1, 300, 300, 3))
+          && vktl_evictable(500, 300, 0, 1, 0, 0, vktl_gpu_allow(1, 0, 300, 10, 1)) && !vktl_evictable(400, 300, 0, 1, 0, 0, vktl_gpu_allow(1, 1, 300, 300, 3)),
+          "through vktl_evictable: drawn once and a two-frame bake kept under pressure, redrawn evicted after %d frames, guard off evicts both", VKTL_GPU_FRAMES);
     CHECK(vktl_order(0, 90, 1, 10) < 0 && vktl_order(0, 10, 0, 90) < 0 && vktl_order(1, 10, 1, 90) < 0, "uploadable before GPU-only, oldest first");
 
     // ---- the working set's window, its exclusion and its guard, through the same predicates the prune loop and vka_tex_kind_log call ----
@@ -303,6 +333,16 @@ int main(void) {
     CHECK(g3.gpu_ev == 0, "and DM_VK_IMG_PSI=0 keeps them too, as v0.3.24 did with the pressure term off (%d taken)", g3.gpu_ev);
     sim gs_pressed = gs_fix; gs_pressed.psi = 40.0; sim_out g2; sim_run(&gs_pressed, &g2);
     CHECK(g2.gpu_ev > 0, "and pressed past the shrink mark it may take them (%d of them)", g2.gpu_ev);
+    // PEANUTS: the same scene pressed, with each texture used three frames in a row (use 12, adv 4). Drawn at each use, a GPU-written image is redrawn and still goes; drawn only
+    // at its first use and sampled after (gpu_once), the guard keeps it, and with the guard off it goes and comes back empty when used again
+    { sim r = gs_pressed; r.use = 12; r.once_guard = 1; sim_out o1; sim_run(&r, &o1);
+      CHECK(o1.gpu_ev > 0 && o1.once_lost == 0, "redrawn, guard on: taken under pressure (%d), nothing lost", o1.gpu_ev);
+      sim r2 = r; r2.use = 8; sim_out o4; sim_run(&r2, &o4);   // (each texture drawn in two frames in a row per visit: what a bake split over two frames looks like)
+      CHECK(o4.gpu_ev == 0, "drawn in two frames per visit, guard on: kept as a two-frame bake (%d taken)", o4.gpu_ev);
+      sim d = r; d.gpu_once = 1; sim_out o2; sim_run(&d, &o2);
+      CHECK(o2.gpu_ev == 0 && o2.once_lost == 0, "drawn once, guard on: kept (%d taken, %d lost)", o2.gpu_ev, o2.once_lost);
+      sim x = d; x.once_guard = 0; sim_out o3; sim_run(&x, &o3);
+      CHECK(o3.gpu_ev > 0 && o3.once_lost > 0, "drawn once, guard off (DM_VK_IMG_GPU_ONCE=0): taken (%d) and used again empty (%d)", o3.gpu_ev, o3.once_lost); }
 
     // DM_VK_PRUNE_MS: 1,150 images of 2 MiB at a 2,300 MiB limit, a burst of 10 new ones, then one a frame, an eviction costing 1 ms. Without a budget one frame takes
     // the whole sixteenth (the 0.8-1.2 s freeze seen in Mario Kart World on Turnip); with 3 ms each frame evicts at most the 8 between clock reads, the prune goes on
@@ -320,6 +360,16 @@ int main(void) {
             "a prune is due over the limit, or while a spread one is above its target"); }
       CHECK(!vktl_budget_spent(0, 8, ~0ull) && !vktl_budget_spent(5, 0, 9) && !vktl_budget_spent(5, 7, 9) && vktl_budget_spent(5, 8, 5) && !vktl_budget_spent(5, 8, 4),
             "the budget: none at 0, the first eviction always, the clock every 8"); }
+    // PEANUTS: dead GPU-written images (vktl_dead_kind, issue #1499): only GPU-written ones, only after VKTL_GPU_FRAMES unused frames, never busy or in flight; superseded first
+    { uint64_t f = 1000, old = f - VKTL_GPU_FRAMES, recent = f - VKTL_GPU_FRAMES + 1;
+      CHECK(vktl_dead_kind(f, old, 1, 0, 0, 1, 0) == 2, "a GPU-written image a newer image over its storage outlived: superseded");
+      CHECK(vktl_dead_kind(f, old, 1, 0, 0, 0, 1) == 1, "one whose texture object no longer holds it: orphaned");
+      CHECK(vktl_dead_kind(f, old, 1, 0, 0, 1, 1) == 2, "both: superseded");
+      CHECK(!vktl_dead_kind(f, old, 1, 0, 0, 0, 0), "neither: live, whatever its age");
+      CHECK(!vktl_dead_kind(f, recent, 1, 0, 0, 1, 1), "used within VKTL_GPU_FRAMES: live");
+      CHECK(!vktl_dead_kind(f, old, 0, 0, 0, 1, 1), "an image that can be uploaded again is the limit's business, not this rule's");
+      CHECK(!vktl_dead_kind(f, old, 1, 1, 0, 1, 1) && !vktl_dead_kind(f, old, 1, 0, 1, 1, 1), "held / busy or still in flight: live");
+      CHECK(!vktl_dead_kind(f, 0, 1, 0, 0, 1, 1) && !vktl_dead_kind(5, 9, 1, 0, 0, 1, 1), "never used, or a frame counter behind it: live"); }
     if (!fails) printf("t_android_texlimit: ok\n");
     return fails != 0;
 }

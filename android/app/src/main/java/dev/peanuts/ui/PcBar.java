@@ -17,7 +17,7 @@ import dev.peanuts.ctl.PcLink;
 import dev.peanuts.ctl.PcWatch;
 
 /**
- * What the PC does for this device and what it can bring (peanuts/docs/CONTROL.md, "A file from the PC"), while the PC's pc.json counts (PcWatch.now):
+ * What the PC does for this device and what it can bring (peanuts-docs/development/CONTROL.md, "A file from the PC"), while the PC's pc.json counts (PcWatch.now):
  * the PC bar at the top of Home (on a device with a second screen, a card there instead), the "On your PC" shelf at the end of Home with Get it, a game
  * page's Get the update from the PC, and Settings › Library's Ignore PCs with the last PC. Each view follows PcWatch by itself while it is in a window.
  */

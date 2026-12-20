@@ -5,7 +5,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 LIB = REPO / 'android/app/src/main/java/dev/peanuts/ui/LibrarySettings.java'
-FAQ = REPO / 'peanuts/docs/FAQ.md'
+FAQ = REPO / 'peanuts-docs/players/faq/keys-and-firmware.md'
 
 
 def between(text, start, end):

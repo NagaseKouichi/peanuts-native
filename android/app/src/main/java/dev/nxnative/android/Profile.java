@@ -24,7 +24,7 @@ final class Profile {
     final int shaderTotal;
     String delta = "";   // the shader delta manifest's "from" rows: "version=shaders to translate", ',' between them (ShaderLibs.toTranslate)
     String stamp = "";   // its "stamp" rows: "version:old SHA-256:new SHA-256", ';' between them (ShaderLibs.restamp)
-    String resolution = "";   // what Game resolution sets (build.gradle resolutionOf): "window", "scale:<choice>=<scale>/<console|handheld>,…" or "" (nothing: not offered)
+    String resolution = "";   // what Game resolution sets (build.gradle resolutionOf): "window" (window_fn rows), "scale:<choice>=<scale>/<console|handheld>,…" or "" (nothing: not offered)
     String gpuTs = "segment";   // game.tsv gpu_timestamps (build.gradle gpuTsOf; without a row the host's default, segment): "segment" or "submission", what the host does without DM_NVN_GPU_TS (Game settings › GPU timing)
     String window = "";   // game.tsv android_window (build.gradle windowOf): the default Game resolution when the player chose none (Prefs.gameWindow), "" for the main screen's
     boolean vegetationDetail;
@@ -54,16 +54,16 @@ final class Profile {
     String screenModeHandheld = "";   // screen_mode_handheld: "always", "low_ram" (a phone of 12 GB or less without a built-in gamepad) or "" (the profile's op_mode)
     String screenModeNote = "";   // screen_mode_note: the sentence under the Console mode row, "" without one
     boolean firmwareFonts;   // needs_firmware_fonts 1: the game stops at boot with Android's fallback font
-    String fpsRates = "";   // PEANUTS: "40,45" when every Android build's main has an engine row of a rate kind (game.tsv fps_lock, build.gradle fpsRatesOf): the fps_target list offers them too (FrameRateCaps.targetCaps)
+    String fpsRates = "";   // PEANUTS: "40,45" when every Android build's main has an engine row of a rate kind (game.tsv fps_lock, build.gradle fpsRatesOf): the host holds every rate whatever the build, known before a run without a pack (FrameRateCaps.startRates)
     boolean drs;   // game.tsv has drs_ctl rows (build.gradle drsOf): the host can steer the game's dynamic resolution (Prefs.drsGame)
     String recommend = "";   // game.tsv recommend rows (build.gradle recommendOf): "<match>|<setting>=<value> …", ';' between them; the recommended settings per phone (Recommend, Prefs.recommended)
     String skipLayers = "";   // game.tsv skip_layers (build.gradle skipLayersOf): pixel shader keys whose draws the Speedhack setting drops (Prefs.skipLayersGame), "" = not offered
     String presetFrom = "";   // game.tsv res_preset_from rows (build.gradle presetFromOf): "<old id>=<id>", ';' between them; a stored Resolution that the profile no longer has takes the id it maps to (ResPresets.mapStored)
     boolean cheats;   // game.tsv has cheats rows (build.gradle; Prepare puts the files into the pack): Game settings › Cheats and the in-game panel's Cheats section (Cheats.java)
-    boolean timeOfDay;   // game.tsv time_of_day 1: a day/night cycle that follows the user clock; the Game tab gets the Time of day row (TimeOfDay)
     boolean handheld;   // PEANUTS: game.tsv op_mode handheld (build.gradle opModeOf); ScreenMode reads it only for a game a build kit added (kitAdded), the APK's games keep BuildConfig.NX_PEANUTS_HANDHELD
     boolean code;   // PEANUTS: the profile has a patches.py (build.gradle codeOf): such a game comes only with an APK (Kits.overlay refuses a kit row that would add it)
     boolean kitAdded;   // PEANUTS: a game of the build kit index that the APK's own table (BuildConfig.NX_PROFILES) lacks (Kits.overlay, all)
+    String onlinePlay = "";   // game.tsv online_play (build.gradle onlinePlayOf): "tested ...", another word (offered, not tested yet) or "" (no online play); read by dev.peanuts.online.Nextendo
     String localPlay = "";   // PEANUTS: game.tsv local_play (build.gradle localPlayOf): "0", "tested <hints>" or "<hints>", "" without the row; read by dev.peanuts.local.LdnGames
     boolean linkPlay;   // game.tsv link_play 1: offer the opt-in phone-to-PC join settings (LinkPlay); absent means no row.
     String cameraAspects = "";   // game.tsv aspect rows (build.gradle aspectsOf): "21:9,4:3", ',' between them; picture shapes the host's own 3D camera patch follows, with no module variant (Game settings › Aspect ratio)
@@ -171,15 +171,15 @@ final class Profile {
     boolean decoupled;   // game.tsv has fps_decouple rows (build.gradle decoupleOf): the game's speed follows its measured frame rate, so it gets a frame limit (Prefs.paced)
     String romfsChecks = "";   // game.tsv romfs_check rows (build.gradle romfsChecksOf): "<path>|<line>|<expected or main>", ';' between them (RomfsCheck)
 
-    /** Whether Game resolution does something for this game (its profile has window_fn, res_levels or graphics_scale rows) */
+    /** Whether Game resolution does something for this game (its profile has window_fn or graphics_scale rows) */
     boolean hasResolution() { return resolution.equals("window") || resolution.startsWith("scale:"); }
 
     /**
      * The host's environment lines for a Game resolution choice (Prefs.WINDOWS: "original", "2560x1440", "1920x1080", "1280x720", "960x540", "848x480"): DM_WINDOW_SIZE=&lt;choice&gt; for a game with
-     * window_fn rows (its window size) or res_levels rows (a cap on its dynamic resolution); DM_GRAPHICS_SCALE and DM_OPMODE from the choice's graphics_scale row for a game that sizes its scenes by the graphics scale. Such a
+     * window_fn rows (its window size); DM_GRAPHICS_SCALE and DM_OPMODE from the choice's graphics_scale row for a game that sizes its scenes by the graphics scale. Such a
      * game has only the few sizes its scales give, so a size choice without a row of its own takes the row of the largest size that fits in it, or the smallest row when none fits (Phone 540p on a game whose
-     * smallest is 1280x720); Original without a row sets nothing (the game's own). A row whose scale and mode a larger row also has is a size the scales do not give: it adds
-     * DM_GRAPHICS_SIZE=&lt;its size&gt;, which the game's size gate draws (Mario Tennis Fever's 960x540, android/mtf_size.c). None for a game with neither.
+     * smallest is 1280x720); Original without a row sets nothing (the game's own).
+     * None for a game with neither.
      */
     List<String> resolutionEnv(String choice) {
         List<String> env = new ArrayList<>();
@@ -187,8 +187,6 @@ final class Profile {
         else {
             int[] m = scaleRow(choice);
             if (m != null) { env.add("DM_GRAPHICS_SCALE=" + m[0]); env.add("DM_OPMODE=" + m[1]); }
-            int[] g = gateSize(scalePick(choice));
-            if (g != null) env.add("DM_GRAPHICS_SIZE=" + g[0] + "x" + g[1]);
         }
         return env;
     }
@@ -199,7 +197,7 @@ final class Profile {
         public final String description;
         public final boolean live;   // false = restart, true = live
         public final String implies; // env var of option implied by this option, or ""
-        public final String needs;   // fixup marker required by this option (e.g. "OOT_PATCHES"), or ""
+        public final String needs;   // fixup marker required by this option (e.g. "TEST_MARKER"), or ""
         public final String patches; // exact-build literal code words, '~' between rows
         public final String group;   // PEANUTS: the option_group it belongs to (one radio choice, at most one member on), or ""
 
@@ -379,38 +377,19 @@ final class Profile {
 
     /**
      * Whether Game resolution changes while the game runs (the in-game panel): only for a game with graphics_scale rows, whose host changes the graphics scale and operation mode
-     * live and posts the console's notifications (Native.graphicsSet). A window_fn game's window size is written into its code at load, and a res_levels game's level lists
-     * are rewritten in its read-only data at load (loader.c): both apply at the next start.
+     * live and posts the console's notifications (Native.graphicsModeSet). A window_fn game's window size is written into its code at load (loader.c): it applies at the next start.
      */
     boolean resolutionLive() { return resolution.startsWith("scale:"); }
 
     /**
-     * The graphics scale, operation mode and graphics size for a choice while the game runs (Native.graphicsSet): {scale, mode, width, height} of the row resolutionEnv takes, the size
-     * 0x0 unless the row has DM_GRAPHICS_SIZE; {-1, -1, 0, 0} where it sets nothing (Original without a row: the game's own, as a start without the lines); null for a game without
+     * The graphics scale and operation mode for a choice while the game runs (Native.graphicsModeSet): {scale, mode} of the row resolutionEnv takes;
+     * {-1, -1} where it sets nothing (Original without a row: the game's own, as a start without the lines); null for a game without
      * graphics_scale rows.
      */
     int[] resolutionLive(String choice) {
         if (!resolutionLive()) return null;
-        int[] m = scaleRow(choice), g = gateSize(scalePick(choice));
-        return m == null ? new int[] {-1, -1, 0, 0} : new int[] {m[0], m[1], g != null ? g[0] : 0, g != null ? g[1] : 0};
-    }
-
-    /**
-     * A graphics_scale row's size when the scales do not give it: another row has the same scale and mode and is larger on both sides (Mario Tennis Fever's 960x540 beside its
-     * 1280x720, both handheld scale 2), so the host's size gate for that game draws it (DM_GRAPHICS_SIZE); null for any other row
-     */
-    private int[] gateSize(String row) {
-        if (row == null || !resolution.startsWith("scale:")) return null;
-        int eq = row.indexOf('=');
-        int[] s = size(row.substring(0, eq));
-        if (s == null) return null;
-        for (String r : resolution.substring(6).split(",")) {
-            int e = r.indexOf('=');
-            if (e <= 0 || r.equals(row) || !r.substring(e).equals(row.substring(eq))) continue;
-            int[] o = size(r.substring(0, e));
-            if (o != null && o[0] > s[0] && o[1] > s[1]) return s;
-        }
-        return null;
+        int[] m = scaleRow(choice);
+        return m == null ? new int[] {-1, -1} : new int[] {m[0], m[1]};
     }
 
     /** The choice's graphics_scale row as {scale, operation mode (0 handheld, 1 console)}: its own row, else the largest that fits in it, else the smallest; null when none applies */
@@ -511,146 +490,6 @@ final class Profile {
         try { return new int[] {Integer.parseInt(c.substring(0, x)), Integer.parseInt(c.substring(x + 1))}; } catch (NumberFormatException e) { return null; }
     }
 
-    // ---- Resolution, Upscaling quality and Graphics quality: a game whose profile has a render_cfg row (the host writes its output and render size into the game's render
-    // configurations, hle_render.c; build.gradle resolutionOf: "render:<min output height>:<original WxH>:<render_cfg max_render WxH>:<the game's own pool MiB>:<MiB=WxH>/…:<out_h>",
-    // the last three from its rt_pool row, empty without one). Three rows in Game settings and the in-game panel instead of Game resolution ----
-
-    /** The launcher's sizes (Prefs.WINDOWS without Original, here because the JVM test has no Prefs), largest first */
-    static final String[] SIZES = {"2560x1440", "1920x1080", "1280x720", "960x540", "848x480"};
-    /** The upscaling choices, best first: the render size in percent of the output (DM_RENDER_PCT); 100 is the output itself (the upscaler only anti-aliases) */
-    static final int[] RENDER_PCTS = {100, 67, 59, 50, 33};
-    static final int RENDER_PCT_DEFAULT = 50;
-
-    /** A render setting: the output (a size of SIZES or "original"), the render scale in percent and the graphics quality (true quality, false performance) */
-    static final class Render {
-        final String out; final int pct; final boolean quality;
-        Render(String out, int pct, boolean quality) { this.out = out; this.pct = pct; this.quality = quality; }
-        @Override public boolean equals(Object o) { return o instanceof Render && ((Render) o).out.equals(out) && ((Render) o).pct == pct && ((Render) o).quality == quality; }
-        @Override public int hashCode() { return out.hashCode() * 31 + pct * 2 + (quality ? 1 : 0); }
-        @Override public String toString() { return out + "@" + pct + (quality ? "/quality" : "/performance"); }
-    }
-
-    /** Whether the profile has a render_cfg row: the three rows are shown only then */
-    boolean renderCfg() { return resolution.startsWith("render:"); }
-    private String renderField(int i) { String[] f = resolution.split(":", -1); return f.length > i ? f[i] : ""; }
-    private int renderMin() { try { return Integer.parseInt(renderField(1)); } catch (NumberFormatException e) { return 720; } }
-    private int[] renderOriginal() { int[] s = size(renderField(2)); return s != null ? s : new int[] {1920, 1080}; }
-    private int[] renderCap() { int[] s = size(renderField(3)); return s != null ? s : new int[] {1280, 720}; }
-    private String[] renderTiers() { return renderField(5).isEmpty() ? new String[0] : renderField(5).split("/"); }
-
-    /** The Resolution choices, largest first: the launcher's sizes from the row's smallest output height up, and Original (the row's original size) in its place */
-    String[] renderOutputs() {
-        int oh = renderOriginal()[1];
-        List<String> l = new ArrayList<>();
-        boolean orig = false;
-        for (String w : SIZES) {
-            int[] s = size(w);
-            if (s[1] < renderMin()) continue;
-            if (!orig && s[1] <= oh) { l.add("original"); orig = true; }
-            if (s[1] != oh) l.add(w);
-        }
-        if (!orig) l.add("original");
-        return l.toArray(new String[0]);
-    }
-    /** An output choice's size: Original is the row's original */
-    int[] renderOut(String out) { return out.equals("original") ? renderOriginal() : size(out); }
-
-    /**
-     * A Resolution choice's label: "<height>p" from heightFmt ("%dp"), Original from originalFmt with its height ("%dp (original docked)"), and heavyFmt around a size above the
-     * original ("%s (heavy)"). The formats are the app's string resources (render_res_height, render_res_original, render_heavy)
-     */
-    String renderOutLabel(String out, String heightFmt, String originalFmt, String heavyFmt) {
-        if (out.equals("original")) return String.format(Locale.ROOT, originalFmt, renderOriginal()[1]);
-        int[] s = size(out);
-        String l = String.format(Locale.ROOT, heightFmt, s[1]);
-        return s[1] > renderOriginal()[1] ? String.format(Locale.ROOT, heavyFmt, l) : l;
-    }
-    /** An Upscaling quality choice's label: names[i] for RENDER_PCTS[i] (render_upscale), heavyFmt around 100 % */
-    static String renderPctLabel(int pct, String[] names, String heavyFmt) {
-        for (int i = 0; i < RENDER_PCTS.length; i++) if (RENDER_PCTS[i] == pct) return pct == 100 ? String.format(Locale.ROOT, heavyFmt, names[i]) : names[i];
-        return pct + " %";
-    }
-
-    /**
-     * The setting stored for this game, read the way the launcher shows it (a lazy migration: nothing is rewritten until the player picks): window = Prefs.gameWindow (the old Game
-     * resolution value), pct and quality -1 when not stored. An old 2048x1152 or Original (the old Docked) gives Original with Performance upscaling (50 %) and Quality graphics;
-     * a size below the smallest offered (540p, 480p) gives the smallest (720p); a size not offered, or none, gives the profile's default (android_window, else 1080p); unset pct 50,
-     * unset quality Performance
-     */
-    Render renderSetting(String window, int pct, int quality) {
-        List<String> outs = java.util.Arrays.asList(renderOutputs());
-        String o = window == null ? "" : window;
-        int[] orig = renderOriginal(), s = size(o);
-        boolean docked = o.equals("original") || (s != null && s[0] == orig[0] && s[1] == orig[1]);
-        if (docked) o = "original";
-        else if (s != null && s[1] < renderMin()) o = outs.get(outs.size() - 1);
-        else if (!outs.contains(o)) o = outs.contains(this.window) ? this.window : "1920x1080";
-        int p = RENDER_PCT_DEFAULT;
-        for (int k : RENDER_PCTS) if (k == pct) p = pct;
-        boolean q = quality < 0 ? docked && pct < 0 : quality == 1;
-        return new Render(o, p, q);
-    }
-
-    /** The host's lines for a setting: DM_WINDOW_SIZE, DM_RENDER_PCT and DM_GFX_QUALITY (hle_render.c; the loader picks the render target pool from the first two) */
-    static List<String> renderEnv(Render r) {
-        return List.of("DM_WINDOW_SIZE=" + r.out, "DM_RENDER_PCT=" + r.pct, "DM_GFX_QUALITY=" + (r.quality ? "quality" : "performance"));
-    }
-    /** The output height the in-game panel sends (Native.renderSet): 0 for Original */
-    int renderOutH(Render r) { return r.out.equals("original") ? 0 : renderOut(r.out)[1]; }
-    /**
-     * The in-game panel's live call for a pick (Native.renderSet): the output height (0 for Original), the render scale and the graphics quality (1 Quality, 0 Performance), each
-     * -1 when the pick leaves it as it was; null when nothing changed. All three apply at once; the pool size the game started with never changes (renderRestartNote)
-     */
-    int[] renderLive(Render was, Render pick) {
-        if (pick.equals(was)) return null;
-        return new int[] {pick.out.equals(was.out) ? -1 : renderOutH(pick), pick.pct == was.pct ? -1 : pick.pct, pick.quality == was.quality ? -1 : pick.quality ? 1 : 0};
-    }
-
-    /** The render size before any cap, as the host computes it (render_cfg.h rcfg_render: even sides, 33 % exactly a third, 67 % exactly two thirds, 100 % the output) */
-    int[] renderSize(Render r) {
-        int[] o = renderOut(r.out);
-        if (r.pct == 100) return o;
-        if (r.pct == 33) return new int[] {o[0] / 3, o[1] / 3};
-        int num = r.pct == 67 ? 2 : r.pct == 50 ? 1 : r.pct, den = r.pct == 67 ? 3 : r.pct == 50 ? 2 : 100;
-        return new int[] {even(o[0], num, den), even(o[1], num, den)};
-    }
-    private static int even(int x, int num, int den) { long q = ((long) x * num + den) / (2L * den) * 2; return q < 2 ? 2 : (int) q; }
-
-    /**
-     * The render target pool (MiB) the host's loader picks for a setting the game starts with (rt_pool.h rtp_need and rtp_choose, without DM_RT_POOL_MB): the game's own while the
-     * render size fits render_cfg's cap and the output is below out_h, else the smallest larger size whose cap holds it (the largest when none does); at least the first larger
-     * size on a device of more than 12 GB (lowRam false). 0 without an rt_pool row
-     */
-    int renderPool(Render r, boolean lowRam) {
-        String[] tiers = renderTiers();
-        int base, outh;
-        try { base = Integer.parseInt(renderField(4)); } catch (NumberFormatException e) { return 0; }
-        try { outh = Integer.parseInt(renderField(6)); } catch (NumberFormatException e) { outh = 0; }
-        int[] rs = renderSize(r), cap = renderCap();
-        int need = rs[0] <= cap[0] && rs[1] <= cap[1] ? -1 : tiers.length - 1;
-        if (need >= 0) for (int i = 0; i < tiers.length; i++) { int[] c = size(tiers[i].substring(tiers[i].indexOf('=') + 1)); if (c != null && rs[0] <= c[0] && rs[1] <= c[1]) { need = i; break; } }
-        if (outh > 0 && renderOut(r.out)[1] >= outh && need < 0) need = 0;
-        if (!lowRam && need < 0 && tiers.length > 0) need = 0;
-        return need < 0 ? base : Integer.parseInt(tiers[need].substring(0, tiers[need].indexOf('=')));
-    }
-    /** The render size cap a pool gives (render_cfg's below the larger sizes: rt_pool.h rtp_cap) */
-    int[] renderPoolCap(int mb) {
-        int[] cap = renderCap();
-        for (String t : renderTiers()) { int eq = t.indexOf('='); if (eq > 0 && mb >= Integer.parseInt(t.substring(0, eq))) cap = size(t.substring(eq + 1)); }
-        return cap;
-    }
-
-    /**
-     * Whether a pick shows the one line "This change will apply on game restart." (render_restart_note): it needs another render target pool than the one that matters now.
-     * In the in-game panel (running: the setting the game started with): the pick's render size is above the started pool's cap, so the host clamps it until the next start
-     * (hle_render.c pend_set). In Game settings (running null, no game runs; before: the setting stored before the pick): the pick needs another pool size than the stored one
-     */
-    boolean renderRestartNote(Render pick, Render running, Render before, boolean lowRam) {
-        if (renderTiers().length == 0) return false;   // no rt_pool row: no pool to change
-        if (running != null) { int[] cap = renderPoolCap(renderPool(running, lowRam)), rs = renderSize(pick); return rs[0] > cap[0] || rs[1] > cap[1]; }
-        return before != null && renderPool(before, lowRam) != renderPool(pick, lowRam);
-    }
-
     /** Whether any game of this APK has Game resolution (Settings shows its default only then) */
     static boolean anyResolution() { for (Profile p : all()) if (p.hasResolution()) return true; return false; }
 
@@ -695,7 +534,7 @@ final class Profile {
             p.presetFrom = c.length > 26 ? c[26] : "";
             p.linkPlay = c.length > 27 && c[27].equals("1");
             p.cameraAspects = c.length > 28 ? c[28] : "";
-            p.timeOfDay = c.length > 29 && c[29].equals("1");
+            // c[29] was time_of_day: the column stays, blank
             p.cheats = c.length > 30 && c[30].equals("1");
             try { int maximum = c.length > 31 ? Integer.parseInt(c[31]) : 60; p.fpsLimitMax = maximum == 90 || maximum == 120 ? maximum : 60; } catch (NumberFormatException e) { p.fpsLimitMax = 60; }
             p.fpsLocker = c.length > 32 ? c[32] : "";
@@ -722,6 +561,7 @@ final class Profile {
             p.firmwareFonts = c.length > 53 && c[53].equals("1");   // needs_firmware_fonts
             p.fpsLocks = c.length > 54 ? c[54] : "";   // PEANUTS: fps_lock
             p.drsFloors = c.length > 55 ? c[55] : "";   // drs_floor
+            p.onlinePlay = c.length > 56 ? c[56] : "";   // online_play (Nextendo)
             out.add(p);
         }
         return Collections.unmodifiableList(out);
@@ -783,7 +623,10 @@ final class Profile {
      */
     static String missing(String titleId, String name) {
         if (of(titleId) != null) return null;
-        Profile other = otherPrograms(titleId).isEmpty() ? null : otherPrograms(titleId).get(0);
+        Profile other = null;
+        for (Profile p : otherPrograms(titleId)) {
+            if (titleId != null && titleId.startsWith("01") && p.titleId.startsWith("04")) { other = p; break; }   // PEANUTS: only a Switch 2 Edition (04... beside 01...) asks for an Edition upgrade re-dump; a Switch 1 multi-program application's other program does not
+        }
         if (other != null)   // a dump of the game alone, whose other program (a Switch 2 Edition) this APK runs: say what the dump lacks (Pack.playableIdOf)
             return "These game files hold only the Switch game. This app version runs " + other.name + ", which they do not hold. Dump the game again with its "   // PEANUTS: build text in the player's words (0.1.8)
                     + "Nintendo Switch 2 Edition upgrade, then add the new game files.";

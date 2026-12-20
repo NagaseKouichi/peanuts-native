@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The PC link's plain parts (peanuts/docs/CONTROL.md, "A file from the PC" and "Requests"): ctl/pc.json read into a {@link Pc}, whether it still counts,
+ * The PC link's plain parts (peanuts-docs/development/CONTROL.md, "A file from the PC" and "Requests"): ctl/pc.json read into a {@link Pc}, whether it still counts,
  * and the requests the player's taps add for the PC. No Android classes: the JVM tests run it ({@link PcWatch} is the app's side).
  */
 public final class PcLink {

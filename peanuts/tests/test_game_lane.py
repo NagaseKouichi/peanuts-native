@@ -39,12 +39,12 @@ class Lane(unittest.TestCase):
     def test_one_game(self):
         self.assertEqual(game_lane.lane([row(f'dm/games/{A}/game.tsv'), row(f'dm/games/{A}/README.md'), row(f'peanuts/kits/games/{A}.tsv')]), A)
         self.assertEqual(game_lane.lane([row(f'peanuts/kits/mods/{A}-ctgpdx.tsv'), row(f'dm/games/{A}/mod_ports/ctgpdx.tsv')]), A)
-        self.assertEqual(game_lane.lane([row(f'dm/games/{A}/patches.py'), row('docs/agents/game-patches.md')]), A)   # the index docs_patches.py writes
+        self.assertEqual(game_lane.lane([row(f'dm/games/{A}/patches.py'), row('peanuts-docs/agents/game-patches.md')]), A)   # the index docs_patches.py writes
 
     def test_not_one_game(self):
         self.assertIsNone(game_lane.lane([row(f'dm/games/{A}/game.tsv'), row(f'dm/games/{B}/game.tsv')]))
         self.assertIsNone(game_lane.lane([row(f'dm/games/{A}/game.tsv'), row('dm/host/hle_x.c')]))
-        self.assertIsNone(game_lane.lane([row(f'dm/games/{A}/game.tsv'), row('docs/reference/rendering.md')]))
+        self.assertIsNone(game_lane.lane([row(f'dm/games/{A}/game.tsv'), row('peanuts-docs/reference/rendering.md')]))
         self.assertIsNone(game_lane.lane([row('dm/games/README.md')]))
         self.assertIsNone(game_lane.lane([row('dm/games/game.py')]))
         self.assertIsNone(game_lane.lane([]))

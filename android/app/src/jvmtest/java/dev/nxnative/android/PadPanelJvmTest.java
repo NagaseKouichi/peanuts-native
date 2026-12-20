@@ -71,6 +71,24 @@ public final class PadPanelJvmTest {
         cb = PadPanel.confirmBack("DPAD_UP=A,BUTTON_B=UP", 0);
         check(cb[0] == PadPanel.KEY_BUTTON_B && cb[1] == PadPanel.KEY_BUTTON_A, "A on the D-pad: the default instead: " + cb[0] + " " + cb[1]);
         check(cb[0] != cb[1], "two keys");
+        // A key's role for a dialog over the game: the game's A confirms, the game's B cancels, any other key is left alone (TextInput)
+        cb = PadPanel.confirmBack("BUTTON_A=B,BUTTON_B=A,BUTTON_X=Y,BUTTON_Y=X", 0);
+        check(PadPanel.role(cb, PadPanel.KEY_BUTTON_B) == 1, "the right-hand button is the game's A: confirm");
+        check(PadPanel.role(cb, PadPanel.KEY_BUTTON_A) == -1, "the bottom button is the game's B: back");
+        check(PadPanel.role(cb, 99) == 0, "another key: none");
+        Object ok = new Object(), cancel = new Object(), field = new Object();
+        check(PadPanel.aConfirms(field, ok, cancel), "focus on the text field: the game's A confirms");
+        check(!PadPanel.aConfirms(cancel, ok, cancel), "focus on Cancel: A presses Cancel, it does not confirm");
+        check(!PadPanel.aConfirms(ok, ok, cancel), "focus on OK: A presses OK");
+        check(PadPanel.aConfirms(null, null, null), "no focus and no buttons yet: confirm");
+        cb = PadPanel.confirmBack("BUTTON_A=A,BUTTON_B=B", 0);
+        check(PadPanel.role(cb, PadPanel.KEY_BUTTON_A) == 1 && PadPanel.role(cb, PadPanel.KEY_BUTTON_B) == -1, "by label: A confirms, B is back");
+        // The release of a press the dialog never saw (the button that opened it) answers nothing; a press seen then released answers once
+        PadPanel.Release rel = new PadPanel.Release();
+        check(!rel.released(1), "a release with no press seen: nothing");
+        check(!rel.released(0) && rel.released(1), "press then release: once");
+        check(!rel.released(1), "and not again");
+        check(!rel.released(0) && !rel.released(0) && rel.released(1), "a held key repeats its press: still once on the release");
         System.out.println("ok");
     }
 }

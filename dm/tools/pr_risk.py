@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What in a contributor's change could harm a player or the maintainer's computer, for a reviewer to read line by line (docs/agents/07-pr-review.md).
+"""What in a contributor's change could harm a player or the maintainer's computer, for a reviewer to read line by line (peanuts-docs/agents/07-pr-review.md).
 
 The check lists, per kind, every added line and every path of a diff that does one of these:
   network      reaches the network from code: a URL outside docs, a socket, an HTTP client, curl / wget

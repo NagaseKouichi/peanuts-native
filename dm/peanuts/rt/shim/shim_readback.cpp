@@ -19,6 +19,7 @@
 
 #include "../../../gfx/vk_android/vka_readback.h"
 #include "common/logging.h"
+#include "pn_bc_decode.h"
 #include "pnrt_services.h"
 #include "video_core/surface.h"
 
@@ -53,6 +54,16 @@ PixelFormat GuestFormat(u8 format_class) {
         return PixelFormat::B8G8R8A8_UNORM;
     case VKA_RB_F_BGRA8_SRGB:
         return PixelFormat::B8G8R8A8_SRGB;
+    case VKA_RB_F_BC1:
+        return PixelFormat::BC1_RGBA_UNORM; // (only a request with DecodeBlocks matches these)
+    case VKA_RB_F_BC2:
+        return PixelFormat::BC2_UNORM;
+    case VKA_RB_F_BC3:
+        return PixelFormat::BC3_UNORM;
+    case VKA_RB_F_BC4:
+        return PixelFormat::BC4_UNORM;
+    case VKA_RB_F_BC5:
+        return PixelFormat::BC5_UNORM;
     default:
         return PixelFormat::Invalid; // never matches a request's format family
     }
@@ -94,7 +105,14 @@ void Done(void* user, const vka_rb_result* r) {
     result.height = r->height;
     result.generation = r->generation;
     result.candidates = r->candidates;
-    if (result.status == ReadbackStatus::Ready &&
+    if (result.status == ReadbackStatus::Ready && r->block != 0) {
+        // PNRT: the replay copied a block-compressed image's blocks (the request set DecodeBlocks): four bytes a pixel, decoded here on the replay's hand-over thread
+        if (r->rows == nullptr ||
+            !DecodeBlocks(r->block - VKA_RB_F_BC1 + 1, r->width, r->height, r->rows, r->row_bytes * ((r->height + 3) / 4), r->row_bytes, result.pixels)) {
+            result.status = ReadbackStatus::Failed;
+            result.pixels.clear();
+        }
+    } else if (result.status == ReadbackStatus::Ready &&
         (r->rows == nullptr ||
          !VideoCore::DSMod::PackReadbackPixels(pending->request.format, r->bgra != 0, r->width, r->height,
                                                std::span<const u8>{r->rows, r->row_bytes * r->height}, r->row_bytes, result.pixels))) {
@@ -182,6 +200,7 @@ bool ReadbackSubmit(const ReadbackRequest& request, VideoCore::DSMod::ReadbackCa
         .pick = &Pick,
         .done = &Done,
         .user = pending.get(),
+        .decode_blocks = static_cast<uint8_t>((request.flags & VideoCore::DSMod::ReadbackDecodeBlocks) != 0),
     };
     if (vka_rb_submit(&rq) == 0) {
         return false; // both slots busy, or the replay stopped: the broker answers UNSUPPORTED and the module asks again

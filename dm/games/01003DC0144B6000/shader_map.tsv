@@ -20189,6 +20189,302 @@ vs_data.bin	10097	vertex	fa602d5c82bb4254	/Data/sharedassets6.assets#UI/Distorte
 vs_data.bin	10098	vertex	dea99e40b15ac20b	/Data/sharedassets6.assets#UI/Distorted#var19.1
 ps_data.bin	10066	pixel	7474c9f6510ed014	/Data/sharedassets6.assets#UI/Distorted#var19.2
 ps_data.bin	10067	pixel	8927e1243e514baf	/Data/sharedassets6.assets#UI/Distorted#var19.3
+vs_data.bin	10099	vertex	f7468114859ccabc	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Brittle Hollow/Snow Decal#var19.0
+vs_data.bin	10100	vertex	ddf41d3e6d3f5219	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Brittle Hollow/Snow Decal#var19.1
+ps_data.bin	10068	pixel	10683a42c64eb913	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Brittle Hollow/Snow Decal#var19.10
+ps_data.bin	10069	pixel	2bc0b2e9cd63a867	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Brittle Hollow/Snow Decal#var19.11
+ps_data.bin	10070	pixel	62607f36772efd28	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Brittle Hollow/Snow Decal#var19.12
+ps_data.bin	10071	pixel	02beed1bc88ff181	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Brittle Hollow/Snow Decal#var19.13
+vs_data.bin	10101	vertex	2480460643bac820	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Brittle Hollow/Snow Decal#var19.2
+vs_data.bin	10102	vertex	7bac1de32376b053	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Brittle Hollow/Snow Decal#var19.3
+vs_data.bin	10103	vertex	e427868389d1fc45	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Brittle Hollow/Snow Decal#var19.4
+vs_data.bin	10104	vertex	93850cd44388483c	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Brittle Hollow/Snow Decal#var19.5
+vs_data.bin	10105	vertex	07fd3d9b8fe22845	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Brittle Hollow/Snow Decal#var19.6
+ps_data.bin	10072	pixel	5355abeefbb8b80e	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Brittle Hollow/Snow Decal#var19.7
+ps_data.bin	10073	pixel	70b1737c79df8d3f	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Brittle Hollow/Snow Decal#var19.8
+ps_data.bin	10074	pixel	60f2493f9a98713b	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Brittle Hollow/Snow Decal#var19.9
+vs_data.bin	10106	vertex	c5b2302f90c97580	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.0
+vs_data.bin	10107	vertex	1a7f1e918b95ca2d	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.1
+ps_data.bin	10075	pixel	d180b228f553b61b	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.10
+ps_data.bin	10076	pixel	38e89bb718f420f1	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.100
+ps_data.bin	10077	pixel	75495b5782d15846	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.101
+ps_data.bin	10078	pixel	c950a678b3a8a387	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.102
+ps_data.bin	10079	pixel	e5b8def3cd775d22	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.103
+ps_data.bin	10080	pixel	94ad3fcb3f07c0ec	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.104
+ps_data.bin	10081	pixel	6fd328be795d0fd7	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.105
+ps_data.bin	10082	pixel	420c9c75b06add06	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.106
+ps_data.bin	10083	pixel	b3dce32bdee19d1c	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.107
+ps_data.bin	10084	pixel	4ae6adaf7993da64	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.108
+ps_data.bin	10085	pixel	3121b9b2016d10c9	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.109
+ps_data.bin	10086	pixel	1a332f78be7bd909	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.11
+ps_data.bin	10087	pixel	d5bda15f23373ebd	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.110
+ps_data.bin	10088	pixel	3912e51882842c93	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.111
+ps_data.bin	10089	pixel	055b13ccacb474cd	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.112
+ps_data.bin	10090	pixel	182f8e7c11e879cd	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.113
+ps_data.bin	10091	pixel	7e9724d1575723e8	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.114
+ps_data.bin	10092	pixel	b75623705f592e41	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.115
+ps_data.bin	10093	pixel	ccb150f389b0a176	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.116
+ps_data.bin	10094	pixel	9c2d5431ea2934fa	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.117
+ps_data.bin	10095	pixel	220b1a1065596850	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.118
+ps_data.bin	10096	pixel	dcd1be8e24baa6de	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.119
+ps_data.bin	10097	pixel	58fb0ef27b6c82f3	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.12
+vs_data.bin	10108	vertex	2c04fba104420ee7	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.120
+vs_data.bin	10109	vertex	93c215f4b69dd01c	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.121
+vs_data.bin	10110	vertex	685c4ced9731e9da	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.122
+vs_data.bin	10111	vertex	a88067e6591fb155	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.123
+vs_data.bin	10112	vertex	198617f33346ef2c	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.124
+vs_data.bin	10113	vertex	0ec2d751131865cc	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.125
+vs_data.bin	10114	vertex	8d34a06737375e87	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.126
+ps_data.bin	10098	pixel	cb91d42e099bae9c	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.127
+ps_data.bin	10099	pixel	d445f3f52a8e7df6	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.128
+ps_data.bin	10100	pixel	8baa6fa5a055c6f7	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.129
+ps_data.bin	10101	pixel	8d041c154540b9a5	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.13
+ps_data.bin	10102	pixel	4fb49f7487db44fc	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.130
+ps_data.bin	10103	pixel	fa3d904bc357b775	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.131
+ps_data.bin	10104	pixel	10111adfc53af9da	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.132
+ps_data.bin	10105	pixel	984a75cc0252f624	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.133
+ps_data.bin	10106	pixel	c9e3953bd5e1a447	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.14
+ps_data.bin	10107	pixel	d9d450226b65cb6b	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.15
+vs_data.bin	10115	vertex	f893c26e36ed2d9f	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.16
+vs_data.bin	10116	vertex	c04b884305a9b3ee	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.17
+vs_data.bin	10117	vertex	9f306b3c1dc81b4f	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.18
+vs_data.bin	10118	vertex	d3776f02c0a2dd8f	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.19
+vs_data.bin	10119	vertex	8dba84c473af6724	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.2
+vs_data.bin	10120	vertex	65d5a27f0f7c6832	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.20
+vs_data.bin	10121	vertex	2751f609f430eaa5	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.21
+vs_data.bin	10122	vertex	f58e54330a28a3c9	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.22
+vs_data.bin	10123	vertex	21e1b42dc6f0b372	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.23
+vs_data.bin	10124	vertex	28019a5903fb214b	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.24
+vs_data.bin	10125	vertex	2a8aceffee42f501	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.25
+vs_data.bin	10126	vertex	03aa17604c26214e	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.26
+vs_data.bin	10127	vertex	426bb991568c7bf0	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.27
+vs_data.bin	10128	vertex	17f2b845ebd2b825	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.28
+vs_data.bin	10129	vertex	53aacaf8473e20b1	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.29
+vs_data.bin	10130	vertex	2f99ed38caa5b963	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.3
+vs_data.bin	10131	vertex	179dc1ed70106edd	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.30
+vs_data.bin	10132	vertex	300c592103a3cbe5	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.31
+vs_data.bin	10133	vertex	4ce98ff7f32c636c	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.32
+vs_data.bin	10134	vertex	a547e38d46ed7881	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.33
+vs_data.bin	10135	vertex	f2c82491d60c6aba	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.34
+vs_data.bin	10136	vertex	7e8f25927d211998	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.35
+vs_data.bin	10137	vertex	fe09010de123b71c	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.36
+vs_data.bin	10138	vertex	6c136bcaae8813e1	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.37
+vs_data.bin	10139	vertex	5e1b0fa7988a71c4	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.38
+vs_data.bin	10140	vertex	20b799c0497a318b	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.39
+vs_data.bin	10141	vertex	924fd698fd3c05ca	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.4
+vs_data.bin	10142	vertex	f9f12b247c93afee	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.40
+vs_data.bin	10143	vertex	193bafb61a88c86f	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.41
+vs_data.bin	10144	vertex	71cde9db4fd3b5b7	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.42
+vs_data.bin	10145	vertex	dbcf8c36e1b181fd	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.43
+vs_data.bin	10146	vertex	901583314ce6f455	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.44
+vs_data.bin	10147	vertex	258042690709a6c6	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.45
+vs_data.bin	10148	vertex	287aefd23e27cdad	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.46
+vs_data.bin	10149	vertex	86b68332d83ec1c9	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.47
+vs_data.bin	10150	vertex	4ca195295a415701	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.48
+vs_data.bin	10151	vertex	57a1fd5136b1a2b1	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.49
+vs_data.bin	10152	vertex	eb8755740652fef9	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.5
+vs_data.bin	10153	vertex	dc8430a414f3ffd8	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.50
+vs_data.bin	10154	vertex	d4e22fbcb131c08f	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.51
+vs_data.bin	10155	vertex	ce7b066fa5aa7a63	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.52
+vs_data.bin	10156	vertex	6a0a8fc968709a99	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.53
+vs_data.bin	10157	vertex	feb0bd70a50cdfa8	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.54
+vs_data.bin	10158	vertex	ee58b32e0718e1ec	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.55
+vs_data.bin	10159	vertex	ca079f23e9ba1491	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.56
+vs_data.bin	10160	vertex	33c1bda93a8597ba	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.57
+vs_data.bin	10161	vertex	bb92084c7f18c1e6	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.58
+vs_data.bin	10162	vertex	e3bb2ad17e9631e6	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.59
+vs_data.bin	10163	vertex	4b93c825bb40eae4	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.6
+vs_data.bin	10164	vertex	9e8b7a5ab19e0847	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.60
+vs_data.bin	10165	vertex	652a1a410b7f3409	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.61
+vs_data.bin	10166	vertex	6b7b9ec3592afce5	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.62
+vs_data.bin	10167	vertex	5702c48430970b1e	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.63
+vs_data.bin	10168	vertex	bd87d02f8a07f9bb	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.64
+vs_data.bin	10169	vertex	2589e76c6654c0c4	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.65
+vs_data.bin	10170	vertex	60e5cf2d9098d6d1	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.66
+vs_data.bin	10171	vertex	4db64f0ca81cc773	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.67
+ps_data.bin	10108	pixel	82eb4404cc38b590	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.68
+ps_data.bin	10109	pixel	e8fdc3fdc58e2799	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.69
+vs_data.bin	10172	vertex	8395d224cc8bb852	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.7
+ps_data.bin	10110	pixel	12440777638e52b2	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.70
+ps_data.bin	10111	pixel	33b16222aa5f1eb3	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.71
+ps_data.bin	10112	pixel	995252a9930f770c	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.72
+ps_data.bin	10113	pixel	34adc78b6b52b4c5	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.73
+ps_data.bin	10114	pixel	57847f33d8ac0e32	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.74
+ps_data.bin	10115	pixel	e4905b4e15077851	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.75
+ps_data.bin	10116	pixel	f7086be684cd4fa8	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.76
+ps_data.bin	10117	pixel	5a7f4898140b8942	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.77
+ps_data.bin	10118	pixel	ecf51b3e6646e998	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.78
+ps_data.bin	10119	pixel	5d268f8ddcbbaeaf	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.79
+ps_data.bin	10120	pixel	38bf98066814b2c8	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.8
+ps_data.bin	10121	pixel	6544379993caf8ac	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.80
+ps_data.bin	10122	pixel	2443cac4bff30086	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.81
+ps_data.bin	10123	pixel	9c1fd965bd9f508d	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.82
+ps_data.bin	10124	pixel	d7185283267bf4ba	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.83
+ps_data.bin	10125	pixel	79ae6296ab4b2227	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.84
+ps_data.bin	10126	pixel	53dd8bb4faaccb4a	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.85
+ps_data.bin	10127	pixel	87c82df056b481cb	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.86
+ps_data.bin	10128	pixel	23dd68efafc3e605	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.87
+ps_data.bin	10129	pixel	9df6f8995afc6a02	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.88
+ps_data.bin	10130	pixel	e4ebbe1da63f8622	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.89
+ps_data.bin	10131	pixel	122312a51247e596	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.9
+ps_data.bin	10132	pixel	6b006a57671b6777	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.90
+ps_data.bin	10133	pixel	6f292b0118530a43	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.91
+ps_data.bin	10134	pixel	3a5acdc58ab5ca9b	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.92
+ps_data.bin	10135	pixel	d3dc1f66cee22be8	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.93
+ps_data.bin	10136	pixel	3a347db19d648679	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.94
+ps_data.bin	10137	pixel	44451634107d6df3	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.95
+ps_data.bin	10138	pixel	0f776db48c0f379b	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.96
+ps_data.bin	10139	pixel	628a822ba249bf57	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.97
+ps_data.bin	10140	pixel	03cb8ec954318aa5	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.98
+ps_data.bin	10141	pixel	4ba7384a12dd76c0	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Comet/Crust#var19.99
+vs_data.bin	10173	vertex	e82591e7a52b060f	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Eye of the Universe/Symbol#var19.0
+ps_data.bin	10142	pixel	0b9a44b20dfaa81e	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Eye of the Universe/Symbol#var19.1
+vs_data.bin	10174	vertex	af79d77f743e2e8e	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Eye of the Universe/Symbol#var19.2
+vs_data.bin	10175	vertex	92fc4d41663eb75f	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Eye of the Universe/Symbol#var19.3
+vs_data.bin	10176	vertex	45990b1a6151a2e2	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Eye of the Universe/Symbol#var19.4
+vs_data.bin	10177	vertex	529f7fea40bbc83c	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Eye of the Universe/Symbol#var19.5
+ps_data.bin	10143	pixel	b6e3b54fca6c3f1d	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Eye of the Universe/Symbol#var19.6
+ps_data.bin	10144	pixel	85cbb0e356f6d7d7	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Eye of the Universe/Symbol#var19.7
+ps_data.bin	10145	pixel	7d9203c139001a53	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Eye of the Universe/Symbol#var19.8
+ps_data.bin	10146	pixel	f81ddc7c87e0291c	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Eye of the Universe/Symbol#var19.9
+vs_data.bin	10178	vertex	14f296d9c64d4aa1	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Ship/Interior Decal#var19.0
+ps_data.bin	10147	pixel	34770e432c9cc98f	/v327680/Data/globalgamemanagers.assets#Outer Wilds/Environment/Ship/Interior Decal#var19.1
+vs_data.bin	10179	vertex	64dd8aa810b28e16	/v327680/Data/globalgamemanagers.assets#Standard#var19.1403
+vs_data.bin	10180	vertex	08c634632e352da9	/v327680/Data/globalgamemanagers.assets#Standard#var19.1469
+vs_data.bin	10181	vertex	4869ffdb959479d6	/v327680/Data/globalgamemanagers.assets#Standard#var19.1535
+vs_data.bin	10182	vertex	93323b7d1877a4f1	/v327680/Data/globalgamemanagers.assets#Standard#var19.1601
+vs_data.bin	10183	vertex	2d4086111cca7193	/v327680/Data/globalgamemanagers.assets#Standard#var19.1667
+vs_data.bin	10184	vertex	a333d3b5e3958576	/v327680/Data/globalgamemanagers.assets#Standard#var19.1733
+vs_data.bin	10185	vertex	284ec76f373cec3a	/v327680/Data/globalgamemanagers.assets#Standard#var19.1799
+vs_data.bin	10186	vertex	0f228598dba53814	/v327680/Data/globalgamemanagers.assets#Standard#var19.1865
+vs_data.bin	10187	vertex	412a7f4616fde292	/v327680/Data/globalgamemanagers.assets#Standard#var19.1931
+vs_data.bin	10188	vertex	bc87af1c54ee5d56	/v327680/Data/globalgamemanagers.assets#Standard#var19.1997
+vs_data.bin	10189	vertex	648b4305eead40ce	/v327680/Data/globalgamemanagers.assets#Standard#var19.2063
+vs_data.bin	10190	vertex	a336a79710394340	/v327680/Data/globalgamemanagers.assets#Standard#var19.2129
+vs_data.bin	10191	vertex	651e525c819561fc	/v327680/Data/globalgamemanagers.assets#Standard#var19.2195
+vs_data.bin	10192	vertex	83bcb8a69b06bc00	/v327680/Data/globalgamemanagers.assets#Standard#var19.2261
+vs_data.bin	10193	vertex	2199ea9564c86ae2	/v327680/Data/globalgamemanagers.assets#Standard#var19.2327
+vs_data.bin	10194	vertex	f7feb2a225f07ec8	/v327680/Data/globalgamemanagers.assets#Standard#var19.2393
+vs_data.bin	10195	vertex	6c5bb695c9fa0931	/v327680/Data/globalgamemanagers.assets#Standard#var19.2459
+vs_data.bin	10196	vertex	33bb0c375a906905	/v327680/Data/globalgamemanagers.assets#Standard#var19.251
+vs_data.bin	10197	vertex	37be440b8a8625da	/v327680/Data/globalgamemanagers.assets#Standard#var19.252
+vs_data.bin	10198	vertex	aeec97b65baee454	/v327680/Data/globalgamemanagers.assets#Standard#var19.2525
+vs_data.bin	10199	vertex	c0821563eb7933a2	/v327680/Data/globalgamemanagers.assets#Standard#var19.383
+vs_data.bin	10200	vertex	215822f2921ee08b	/v327680/Data/globalgamemanagers.assets#Standard#var19.384
+vs_data.bin	10201	vertex	6482fb246bb83cae	/v327680/Data/globalgamemanagers.assets#Standard#var19.4058
+vs_data.bin	10202	vertex	eb4c5e9bd73c30de	/v327680/Data/globalgamemanagers.assets#Standard#var19.4059
+vs_data.bin	10203	vertex	0ea0015c991d7c62	/v327680/Data/globalgamemanagers.assets#Standard#var19.4175
+vs_data.bin	10204	vertex	cf65d21cb0f8f22a	/v327680/Data/globalgamemanagers.assets#Standard#var19.4176
+vs_data.bin	10205	vertex	1007b69e46e09a86	/v327680/Data/globalgamemanagers.assets#Standard#var19.4526
+vs_data.bin	10206	vertex	5bed6159d09a5053	/v327680/Data/globalgamemanagers.assets#Standard#var19.4527
+vs_data.bin	10207	vertex	3f1c27dfe1705e63	/v327680/Data/globalgamemanagers.assets#Standard#var19.4643
+vs_data.bin	10208	vertex	9bb045b78592a48d	/v327680/Data/globalgamemanagers.assets#Standard#var19.4644
+vs_data.bin	10209	vertex	9b7d2c0d919ee8d7	/v327680/Data/globalgamemanagers.assets#Standard#var19.5
+vs_data.bin	10210	vertex	90e4c39d866d881c	/v327680/Data/globalgamemanagers.assets#Standard#var19.52
+vs_data.bin	10211	vertex	2c714090644bbd11	/v327680/Data/globalgamemanagers.assets#Standard#var19.53
+vs_data.bin	10212	vertex	b641c9f8590acd18	/v327680/Data/globalgamemanagers.assets#Standard#var19.6
+vs_data.bin	10213	vertex	41d08484a729f665	/v327680/Data/globalgamemanagers.assets#UI/Deferred Decal#var19.0
+ps_data.bin	10148	pixel	56bd027160ff0778	/v327680/Data/globalgamemanagers.assets#UI/Deferred Decal#var19.1
+vs_data.bin	10214	vertex	d6d46316c1ebceed	/v327680/Data/sharedassets2.assets#Outer Wilds/Effects/Tractor Beam (Dithered) (Switch Instanced)#var19.0
+vs_data.bin	10215	vertex	db45d2ab18495e40	/v327680/Data/sharedassets2.assets#Outer Wilds/Effects/Tractor Beam (Dithered) (Switch Instanced)#var19.1
+vs_data.bin	10216	vertex	4d2e4b69a6334511	/v327680/Data/sharedassets2.assets#Outer Wilds/Effects/Tractor Beam (Dithered) (Switch Instanced)#var19.2
+ps_data.bin	10149	pixel	e9ba23a51580cf50	/v327680/Data/sharedassets2.assets#Outer Wilds/Effects/Tractor Beam (Dithered) (Switch Instanced)#var19.3
+ps_data.bin	10150	pixel	6750fb7d72537bc4	/v327680/Data/sharedassets2.assets#Outer Wilds/Effects/Tractor Beam (Dithered) (Switch Instanced)#var19.4
+ps_data.bin	10151	pixel	6c3894716d36f792	/v327680/Data/sharedassets2.assets#Outer Wilds/Effects/Tractor Beam (Dithered) (Switch Instanced)#var19.5
+vs_data.bin	10217	vertex	e9f975a27394cf6f	/v327680/Data/sharedassets2.assets#Outer Wilds/Effects/Tractor Beam (Switch Instanced)#var19.0
+vs_data.bin	10218	vertex	67adb9db774a9b19	/v327680/Data/sharedassets2.assets#Outer Wilds/Effects/Tractor Beam (Switch Instanced)#var19.1
+vs_data.bin	10219	vertex	67c382286223cf74	/v327680/Data/sharedassets2.assets#Outer Wilds/Effects/Tractor Beam (Switch Instanced)#var19.2
+ps_data.bin	10152	pixel	d74809fc177dabec	/v327680/Data/sharedassets2.assets#Outer Wilds/Effects/Tractor Beam (Switch Instanced)#var19.3
+ps_data.bin	10153	pixel	a4eda7c226fbdf65	/v327680/Data/sharedassets2.assets#Outer Wilds/Effects/Tractor Beam (Switch Instanced)#var19.4
+ps_data.bin	10154	pixel	c351854f04f6e9af	/v327680/Data/sharedassets2.assets#Outer Wilds/Effects/Tractor Beam (Switch Instanced)#var19.5
+vs_data.bin	10220	vertex	7d9f61b1d28c7848	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Ship/Damage Decal#var19.0
+ps_data.bin	10155	pixel	6ff2f2a2f592ef7d	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Ship/Damage Decal#var19.1
+vs_data.bin	10221	vertex	9109043a68afbda9	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Ship/Damage Decal#var19.2
+ps_data.bin	10156	pixel	4eaf65fb3cdcf6f8	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Ship/Damage Decal#var19.3
+vs_data.bin	10222	vertex	e4438707f980b7e3	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Ship/Damage Decal#var19.4
+ps_data.bin	10157	pixel	bd34b8323bed23f9	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Ship/Damage Decal#var19.5
+vs_data.bin	10223	vertex	aac5d9b7ca52cb0b	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Ship/Glass Cracks Decal#var19.0
+ps_data.bin	10158	pixel	eeedc1fe0a943273	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Ship/Glass Cracks Decal#var19.1
+vs_data.bin	10224	vertex	fb092a53db08a069	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Ship/Glass Cracks Decal#var19.2
+ps_data.bin	10159	pixel	93c424a2d7a26039	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Ship/Glass Cracks Decal#var19.3
+vs_data.bin	10225	vertex	3d794a11af36c080	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Ship/Glass Cracks Decal#var19.4
+ps_data.bin	10160	pixel	3367d36f8eea2172	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Ship/Glass Cracks Decal#var19.5
+vs_data.bin	10226	vertex	d9e28bf2cbeea4c6	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.1
+vs_data.bin	10227	vertex	ad1cf60dadfec3d0	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.10
+vs_data.bin	10228	vertex	f732ea8ca19dbe1e	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.100
+vs_data.bin	10229	vertex	e034500e5a19b581	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.103
+vs_data.bin	10230	vertex	730d52f05064236a	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.106
+vs_data.bin	10231	vertex	6bd725f18633ed1c	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.109
+vs_data.bin	10232	vertex	a822a6aece677a16	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.112
+vs_data.bin	10233	vertex	a5c401ab5959ae05	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.115
+vs_data.bin	10234	vertex	a8210937591dad07	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.118
+vs_data.bin	10235	vertex	a434f80424381eee	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.121
+vs_data.bin	10236	vertex	959c8f7e499bc01d	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.124
+ps_data.bin	10161	pixel	883a7cf080d7f8fc	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.127
+vs_data.bin	10237	vertex	cfe4503c6d1d7c5b	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.13
+ps_data.bin	10162	pixel	37f03fdd6ff5e530	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.130
+ps_data.bin	10163	pixel	1d1133b42dadd1d9	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.133
+ps_data.bin	10164	pixel	bcfdf8b8caf676bd	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.136
+ps_data.bin	10165	pixel	e912101f1272e91e	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.139
+ps_data.bin	10166	pixel	77ba5cf710a939d4	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.142
+ps_data.bin	10167	pixel	2f1078a47941d9d2	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.145
+ps_data.bin	10168	pixel	e524ccbf22976f63	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.148
+ps_data.bin	10169	pixel	93788b1b1ca1acd2	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.151
+ps_data.bin	10170	pixel	7884f73ec3ab99ce	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.154
+ps_data.bin	10171	pixel	bb1f52bedce2adbf	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.157
+vs_data.bin	10238	vertex	217dc41ca67a05c2	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.16
+ps_data.bin	10172	pixel	a704c10dcca75b29	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.160
+ps_data.bin	10173	pixel	8cb130e0c79aca69	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.163
+ps_data.bin	10174	pixel	88c7bb45850c55c9	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.166
+ps_data.bin	10175	pixel	7ea7455c0cc66ea7	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.169
+ps_data.bin	10176	pixel	8b49f95b61b2937e	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.172
+ps_data.bin	10177	pixel	66b61fbb3ad0e187	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.175
+ps_data.bin	10178	pixel	ad46084d50fe495d	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.178
+ps_data.bin	10179	pixel	4bb734365d404b9f	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.181
+ps_data.bin	10180	pixel	9157f1cea8e55c0e	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.184
+ps_data.bin	10181	pixel	0fe0441b0eaf21f1	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.187
+vs_data.bin	10239	vertex	fabf30e5ed6d80fd	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.19
+ps_data.bin	10182	pixel	d50b60a611c53d24	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.190
+ps_data.bin	10183	pixel	0385c99fa8c74c6b	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.193
+ps_data.bin	10184	pixel	2b96f8c2d581acca	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.196
+ps_data.bin	10185	pixel	ace28599473e4408	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.199
+ps_data.bin	10186	pixel	6a4ccbad588e4d88	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.202
+vs_data.bin	10240	vertex	e66e54f67bbdb89d	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.208
+vs_data.bin	10241	vertex	17d3348e050fc267	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.211
+vs_data.bin	10242	vertex	a013645572a9fdcb	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.214
+vs_data.bin	10243	vertex	d72503362c7bb7fa	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.217
+vs_data.bin	10244	vertex	3325b83bc1b219a0	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.22
+ps_data.bin	10187	pixel	ff19d468d7eb0008	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.223
+ps_data.bin	10188	pixel	3ecbc6bb5c4e0169	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.226
+ps_data.bin	10189	pixel	9d2ac9eb1c3acda2	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.229
+ps_data.bin	10190	pixel	3896453dbebae954	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.232
+ps_data.bin	10191	pixel	83ffbf07900baf83	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.25
+ps_data.bin	10192	pixel	d81f6f6c3f82e2c4	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.28
+ps_data.bin	10193	pixel	58be6fc448097919	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.31
+ps_data.bin	10194	pixel	7d6c921f27437ea2	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.34
+ps_data.bin	10195	pixel	7f8d4ddb50c97564	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.37
+vs_data.bin	10245	vertex	5e42ce9fdfacc20f	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.4
+ps_data.bin	10196	pixel	04a71cd468219886	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.40
+ps_data.bin	10197	pixel	abc6ecc7bf11b93c	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.43
+ps_data.bin	10198	pixel	59c4396338148533	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.46
+vs_data.bin	10246	vertex	e988b0a7308b86f6	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.49
+vs_data.bin	10247	vertex	d10970ca8b64a27f	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.52
+vs_data.bin	10248	vertex	111a31e72441b4c9	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.55
+vs_data.bin	10249	vertex	308de3e20d5eece9	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.58
+vs_data.bin	10250	vertex	07276157368c6736	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.61
+vs_data.bin	10251	vertex	c5bc001048cb237a	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.64
+vs_data.bin	10252	vertex	0a7bcd7823176048	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.67
+vs_data.bin	10253	vertex	064e1af58697cdf0	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.7
+vs_data.bin	10254	vertex	84f95f6a3ed403c4	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.70
+vs_data.bin	10255	vertex	d51d04f16284fe2c	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.73
+vs_data.bin	10256	vertex	58b108779b6a3f5d	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.76
+vs_data.bin	10257	vertex	d5d789b640d6c2ae	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.79
+vs_data.bin	10258	vertex	a9343dccf3afd1fd	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.82
+vs_data.bin	10259	vertex	6b091dc479d7bbc6	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.85
+vs_data.bin	10260	vertex	216e3d2bd70ca539	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.88
+vs_data.bin	10261	vertex	925bc958f20a17df	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.91
+vs_data.bin	10262	vertex	ca99a3da9d16f911	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.94
+vs_data.bin	10263	vertex	4749700515c1a8a6	/v327680/Data/sharedassets2.assets#Outer Wilds/Environment/Standard Switch for Albedo Normals Metallic#var19.97
 vs_main.bin	0	vertex	24e4cd391d993137	main#GLSLC@0x3ba1a28
 vs_main.bin	1	vertex	d19b47f9ea5c3cfe	main#GLSLC@0x3ba25e8
 ps_main.bin	0	pixel	17b082dfef30eba9	main#GLSLC@0x3ba32a8

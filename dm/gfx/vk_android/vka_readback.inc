@@ -189,7 +189,7 @@ static vka_img *rb_pick(rb_slot *s, VkImage *img, int *scaled, int *later) {
     static vka_rb_cand c[VKA_RB_MAX_CAND]; static vka_img *ci[VKA_RB_MAX_CAND]; static uint8_t settled[VKA_RB_MAX_CAND];   // (present thread only)
     const vka_rb_request *rq = &s->rq; uint32_t n = 0; int over = 0; vka_img *im = NULL;
     uint64_t q = vka_fence_queued();
-    *later = 0;
+    *later = 0; s->res.block = 0;
     if (q < atomic_load(&g_rb_start)) { *later = 1; return NULL; }   // what was recorded before the notes began is not all on the queue yet
     pthread_mutex_lock(&g_tmu);
     for (int i = 0; i < g_nlive; i++) {
@@ -211,12 +211,13 @@ static vka_img *rb_pick(rb_slot *s, VkImage *img, int *scaled, int *later) {
     s->res.candidates = pk.candidates; s->res.status = pk.status;
     if (pk.status == VKA_RB_READY && pk.index < n) {
         im = ci[pk.index];
-        if (!vka_rb_copyable(c[pk.index].format, rq->format)) { s->res.status = VKA_RB_UNSUPPORTED; im = NULL; }
+        if (!vka_rb_copyable_as(c[pk.index].format, rq->format, rq->decode_blocks)) { s->res.status = VKA_RB_UNSUPPORTED; im = NULL; }
         else if (!settled[pk.index]) { *later = 1; im = NULL; }   // made or first written in a batch not on the queue yet: the next present asks again
         else {
             im->refs++; im->holds++; im->rb_holds++; im->last_frame = vka_frame(); im->last_fence = vka_fence_last();   // (as vka_tex_acquire, and counted as the readback's)
             *img = im->img; *scaled = im->rsc;
-            s->res.addr = c[pk.index].addr; s->res.generation = c[pk.index].generation; s->res.bgra = c[pk.index].format >= VKA_RB_F_BGRA8;
+            s->res.addr = c[pk.index].addr; s->res.generation = c[pk.index].generation; s->res.bgra = c[pk.index].format == VKA_RB_F_BGRA8 || c[pk.index].format == VKA_RB_F_BGRA8_SRGB;
+            s->res.block = vka_rb_is_block(c[pk.index].format) ? (uint8_t)c[pk.index].format : 0;
         }
         if (pk.candidates > 1) rb_list_locked(rq, "more than one image matches", pk.candidates);
     } else {
@@ -248,14 +249,16 @@ void vka_rb_record(VkCommandBuffer cb) {
         s->im = im;
         // A rescaled image (DM_RES_SCALE) is not the texture's pixels: it would need a blit to the texture's size first, which is not done here
         if (scaled) { RB_ONCE("readback: texture serial %llu is rescaled (DM_RES_SCALE): not read (first case)", (unsigned long long)im->serial); rb_fail(s, VKA_RB_UNSUPPORTED); continue; }
-        VkDeviceSize row = (VkDeviceSize)s->rq.width * vka_rb_bpp(s->rq.format), need = row * s->rq.height;
+        // A block-compressed image (a request that decodes blocks): its blocks as stored, tightly packed, (width + 3) / 4 of them a row; the callback decodes them. Else tight rows of pixels
+        VkDeviceSize row = s->res.block ? (VkDeviceSize)((s->rq.width + 3) / 4) * vka_rb_block_bytes(s->res.block) : (VkDeviceSize)s->rq.width * vka_rb_bpp(s->rq.format),
+                     need = (VkDeviceSize)vka_rb_copy_bytes(s->rq.width, s->rq.height, s->rq.format, s->res.block);
         if (!rb_buf(s, need)) { RB_ONCE("readback: no host-visible buffer of %llu bytes: not read (first case)", (unsigned long long)need); rb_fail(s, VKA_RB_FAILED); continue; }
         if (!any) { vka_barrier(cb); any = 1; }   // the replay's writes to the image (earlier submissions, in submission order)
         VkBufferImageCopy r = {0, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {s->rq.width, s->rq.height, 1}};   // tightly packed rows, the image's first row first
         vk.vkCmdCopyImageToBuffer(cb, img, VK_IMAGE_LAYOUT_GENERAL, s->buf, 1, &r);
         s->res.row_bytes = (size_t)row;
         RB_ONCE("readback: texture serial %llu %ux%u VkFormat %d%s at %#llx is copied for a companion (first copy)", (unsigned long long)im->serial, s->rq.width, s->rq.height, (int)im->f.vk,
-                s->res.bgra ? " (B, G, R, A)" : "", (unsigned long long)s->res.addr);
+                s->res.bgra ? " (B, G, R, A)" : s->res.block ? " (blocks, decoded for the companion)" : "", (unsigned long long)s->res.addr);
         atomic_store(&s->st, RB_RECORDED);
     }
     if (any) {

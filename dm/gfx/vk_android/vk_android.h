@@ -1,4 +1,4 @@
-// The NVN → Vulkan replay on Android: what the launcher calls (android/PORTING.md "NVN → Vulkan replay").
+// The NVN → Vulkan replay on Android: what the launcher calls (peanuts-docs/development/android/PORTING.md "NVN → Vulkan replay").
 #pragma once
 #include <stdint.h>
 

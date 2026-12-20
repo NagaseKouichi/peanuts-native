@@ -15,6 +15,8 @@ FEATURE = {   # SPIR-V capability -> the VkPhysicalDeviceFeatures member (or the
     'DrawParameters': 'feature.shaderDrawParameters',
     'StorageImageWriteWithoutFormat': 'feature.shaderStorageImageWriteWithoutFormat',
     'StorageImageReadWithoutFormat': 'feature.shaderStorageImageReadWithoutFormat',
+    # Int64: a device without shaderInt64 still takes a module whose 64-bit integers only carry buffer addresses (the translator's global memory form: the replay
+    # rewrites those at load, vka_spvpatch.c vka_spv_lower_addr64). index.json does not tell those from 64-bit arithmetic, so the count is an upper bound of what needs it
     'Int64': 'feature.shaderInt64',
     'PhysicalStorageBufferAddresses': 'feature.bufferDeviceAddress',
     'Float64': 'feature.shaderFloat64',

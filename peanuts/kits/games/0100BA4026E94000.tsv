@@ -1,5 +1,7 @@
 # kit notes	format 1
-version	1.1.3	2026-12-07	0.1.11
+version	1.2.0	2026-12-15	0.2.2	2fef1ef593afdd93c9f4d20895bfcd98e7f5d0b77f927bb88d5f2dd9ce295807
+new	The frame rate can be held at 45, 40 or 30 fps, for a cooler phone. It starts at 60 fps as before.	tapionallanaire	3186
+version	1.1.3	2026-12-07	0.2.0	1927377b81ee836d3a4b6af19632b220a235e17404515d3b4b40697d9bd2826c
 changed	The game now runs with the memory limit every game has, which the app sets to the console's own size, so this kit no longer turns it off. Nothing changes in play.	igawa6
 version	1.1.2	2026-11-28	0.1.10	8e8422364e4b7ee15cd745b05f8d73547dce389247a2476d2173395f2ecb430b
 shaders	Builds read only the files that hold shaders, so the shader step is faster.	igawa6

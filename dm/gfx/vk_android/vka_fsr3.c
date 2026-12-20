@@ -275,12 +275,12 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
     VkFormatProperties fp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, dst->f.vk, &fp);
     if (enc ? !vka_dlss_ready() : !(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)) { VRED_ONCE("FSR 3.1: output format %d is not a storage format (or no encoding copy for sRGB)", dst->f.vk); return 0; }
     const VkFormat out_fmt = enc ? VK_FORMAT_R16G16B16A16_SFLOAT : dst->f.vk;
-    // DM_VK_FSR3_OUT_W / _H: FSR scales to that size, and a linear blit takes it to the game's output rectangle. With the native 4:3 pack the
+    // DM_VK_FSR3_OUT=<w>x<h>: FSR scales to that size, and a linear blit takes it to the game's output rectangle. With the native 4:3 pack the
     // 1920x1080 frame is shown at 1280x960 on a 4:3 handheld's panel: 1280x960 saves 1.1 ms, but the blit and the present resize twice and the panel showed about half the
     // sharpness (Laplacian variance 298 vs 584 on Dagsion's facade), so Fire Emblem's play setup leaves it unset (2026-11-09)
     const uint32_t ow = uw, oh = uh;
     {
-        int fw = VKA_ENV("DM_VK_FSR3_OUT_W", 0), fh = VKA_ENV("DM_VK_FSR3_OUT_H", 0);
+        int fw = 0, fh = 0; { char eb[32]; if (vka_env_str("DM_VK_FSR3_OUT", eb, sizeof eb) && sscanf(eb, "%dx%d", &fw, &fh) != 2) fw = fh = 0; }
         const VkFormatFeatureFlags blit = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
         if (fw >= (int)rw && fh >= (int)rh && (uint32_t)fw <= ow && (uint32_t)fh <= oh && (enc || (fp.optimalTilingFeatures & blit) == blit)) { uw = (uint32_t)fw; uh = (uint32_t)fh; }
     }
@@ -307,11 +307,11 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
     struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
     float dt_ms = F.last.tv_sec ? (float)((now.tv_sec - F.last.tv_sec) * 1e3 + (now.tv_nsec - F.last.tv_nsec) / 1e6) : 1000.f / 30;
     F.last = now;
-    const int first = F.first, reset = first || o->reset || dt_ms > 250.f || VKA_ENV("DM_VK_FSR3_RESET", 0);
+    const int first = F.first, reset = first || o->reset || dt_ms > 250.f || (int)VKA_ENV_OPT("DM_VK_UPSCALE_DEBUG", "reset", 0);
     F.first = 0;
 
     // Constants as fsr3upscalerDispatch computes them. The jitter is the game's (input pixels), the motion vector scale the game's (DLSS's: to input pixels);
-    // DM_VK_FSR3_JX / _JY / _MX / _MY multiply them (sign checks)
+    // DM_VK_UPSCALE_DEBUG jx= / jy= / mx= / my= multiply them (sign checks)
     f3_consts k = {0};
     k.render_size[0] = (int32_t)rw; k.render_size[1] = (int32_t)rh; k.upscale_size[0] = (int32_t)uw; k.upscale_size[1] = (int32_t)uh;
     memcpy(k.previous_render_size, first ? k.render_size : F.prev_rs, 8); memcpy(k.previous_upscale_size, first ? k.upscale_size : F.prev_us, 8);
@@ -322,9 +322,9 @@ int vka_dlss_fsr3(VkCommandBuffer cb, vka_img *src, VkFormat sfmt, vka_img *dst,
         k.device_to_view_depth[2] = 1.f / (cot / aspect); k.device_to_view_depth[3] = 1.f / cot;
         k.tan_half_fov = tanf(atanf(tanf(fov * 0.5f) * aspect));
     }
-    k.jitter[0] = o->jitter[0] * VKA_ENVF("DM_VK_FSR3_JX", 1); k.jitter[1] = o->jitter[1] * VKA_ENVF("DM_VK_FSR3_JY", 1);
+    k.jitter[0] = o->jitter[0] * (float)VKA_ENV_OPT("DM_VK_UPSCALE_DEBUG", "jx", 1); k.jitter[1] = o->jitter[1] * (float)VKA_ENV_OPT("DM_VK_UPSCALE_DEBUG", "jy", 1);
     memcpy(k.previous_jitter, first ? k.jitter : F.prev_jitter, 8);
-    k.motion_vector_scale[0] = o->mv[0] * VKA_ENVF("DM_VK_FSR3_MX", 1) / rw; k.motion_vector_scale[1] = o->mv[1] * VKA_ENVF("DM_VK_FSR3_MY", 1) / rh;
+    k.motion_vector_scale[0] = o->mv[0] * (float)VKA_ENV_OPT("DM_VK_UPSCALE_DEBUG", "mx", 1) / rw; k.motion_vector_scale[1] = o->mv[1] * (float)VKA_ENV_OPT("DM_VK_UPSCALE_DEBUG", "my", 1) / rh;
     k.downscale_factor[0] = (float)rw / uw; k.downscale_factor[1] = (float)rh / uh;
     float ratio = (float)uw / rw, phases = (float)(int)(8.f * ratio * ratio);
     if (reset || F.phase_count == 0) F.phase_count = phases;

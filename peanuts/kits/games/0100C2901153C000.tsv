@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.1.3	2026-12-10	0.2.0	c74befc04ba8baa7415fc4f73b22a1a98cf23e96cdf94422d0d71ec6bd55f228
+changed	Display Fill's test status moved into the app's list of tested games. Nothing changes in play.	igawa6	1943
 version	1.1.2	2026-11-28	0.1.10	3f451673bfeccd4da818b0e35b12c4cdc3e741a91a09f19351076fa3ae581d40
 shaders	Builds read only the files that hold shaders, so the shader step is faster.	igawa6
 version	1.1.1	2026-11-25	0.1.8

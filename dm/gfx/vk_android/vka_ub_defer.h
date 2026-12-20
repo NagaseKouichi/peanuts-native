@@ -15,21 +15,28 @@ typedef struct {
 // PEANUTS: deferred uniform updates keep several shadows (vka_ub_defer.h)
 // Shadows already built for a uniform buffer binding (vka_draw.c ubo_desc keeps the scratch span of memo slot i in its own array): a slot stays good while no changed update
 // since it was made touched its range (the update log) and no other write to guest memory was recorded (the caller's `other` count)
-enum { VKA_UBM_N = 8, VKA_UBL_N = 128 };
+// m_hash (the caller sets it, DM_VK_UBM_HASH): the slot is a hash of the key, one probe (DOOM Eternal binds ~6,900 copied uniform ranges a frame; the 8 round-robin slots
+// missed most of them, and each miss is a scratch copy); 0: the first VKA_UBM_SCAN slots, scanned and reused oldest first. A slot is current only for the epoch it was made
+// in (valid == m_epoch + 1), so a flush is one increment instead of a sweep of every slot
+enum { VKA_UBM_N = 512, VKA_UBM_SCAN = 8, VKA_UBL_N = 128 };
 typedef struct {
     int n;
     uint64_t lo, hi;
     // PEANUTS: deferred uniform updates keep several shadows (vka_ub_defer.h)
     uint64_t seq;                                         // changed updates so far (never reset): the update log's clock
     struct { uint64_t lo, hi; } log[VKA_UBL_N];           // update number s (1 based) is log[s % VKA_UBL_N]
-    struct { uint64_t addr, size, seq, other; int valid; } m[VKA_UBM_N];
-    int m_next;
+    struct { uint64_t addr, size, seq, other, valid; int clean; } m[VKA_UBM_N];   // PEANUTS: clean: the shadow was read with every pending write known (vka_ub_memo_prev)
+    int m_next, m_hash;
+    uint64_t m_epoch;
     vka_ub_ent e[VKA_UB_MAX];
 } vka_ub_q;
 
 // PEANUTS: deferred uniform updates keep several shadows (vka_ub_defer.h)
 static inline void vka_ub_memo_clear(vka_ub_q *q) {
-    for (int i = 0; i < VKA_UBM_N; i++) q->m[i].valid = 0;
+    q->m_epoch++;
+}
+static inline int vka_ub_memo_slot(uint64_t addr, uint64_t size, uint64_t other) {
+    return (int)((addr ^ (size << 24 | size >> 40) ^ (other << 48 | other >> 16)) * 0x9E3779B97F4A7C15ull >> 55);   // (55: the top 9 bits, VKA_UBM_N slots)
 }
 
 static inline void vka_ub_reset(vka_ub_q *q) {
@@ -52,18 +59,32 @@ static inline int vka_ub_touched_since(const vka_ub_q *q, uint64_t since, uint64
 
 // The memo slot holding the shadow of exactly [addr, addr + size) that is still current, or -1
 static inline int vka_ub_memo_find(const vka_ub_q *q, uint64_t addr, uint64_t size, uint64_t other) {
-    for (int i = 0; i < VKA_UBM_N; i++) {
-        if (q->m[i].valid && q->m[i].addr == addr && q->m[i].size == size && q->m[i].other == other && !vka_ub_touched_since(q, q->m[i].seq, addr, size)) return i;
+    int i0 = q->m_hash ? vka_ub_memo_slot(addr, size, other) : 0, n = q->m_hash ? 1 : VKA_UBM_SCAN;
+    for (int i = i0; i < i0 + n; i++) {
+        if (q->m[i].valid == q->m_epoch + 1 && q->m[i].addr == addr && q->m[i].size == size && q->m[i].other == other && !vka_ub_touched_since(q, q->m[i].seq, addr, size)) return i;
     }
     return -1;
 }
 
-// A slot for a shadow made now (the oldest one's), already marked current
+// A slot for a shadow made now (the key's, or the oldest one's), already marked current
 static inline int vka_ub_memo_put(vka_ub_q *q, uint64_t addr, uint64_t size, uint64_t other) {
-    int i = q->m_next;
-    q->m_next = (i + 1) % VKA_UBM_N;
-    q->m[i].addr = addr; q->m[i].size = size; q->m[i].seq = q->seq; q->m[i].other = other; q->m[i].valid = 1;
+    int i = q->m_hash ? vka_ub_memo_slot(addr, size, other) : q->m_next;
+    if (!q->m_hash) q->m_next = (i + 1) % VKA_UBM_SCAN;
+    q->m[i].addr = addr; q->m[i].size = size; q->m[i].seq = q->seq; q->m[i].other = other; q->m[i].valid = q->m_epoch + 1; q->m[i].clean = 0;
     return i;
+}
+
+// PEANUTS: incremental shadows (vka_draw.c ubo_desc, DM_VK_UB_INC). The newest clean slot of exactly [addr, addr + size) made with this `other` count, whether or not an
+// update touched its range since, or -1. Its shadow plus the queue's updates over the range (vka_ub_apply) is the range as the GPU will see it now: since it was made no
+// other write was recorded, and every update since is in the queue, which holds each updated byte's newest value (the same assumption the memo makes: the CPU does not
+// write a range that inline updates are deferred over while the pass is open). A clean slot also says the range has no pending opaque write or copy over it (ub_hazard)
+static inline int vka_ub_memo_prev(const vka_ub_q *q, uint64_t addr, uint64_t size, uint64_t other) {
+    int best = -1, i0 = q->m_hash ? vka_ub_memo_slot(addr, size, other) : 0, n = q->m_hash ? 1 : VKA_UBM_SCAN;   // (hashed: the key's one slot)
+    for (int i = i0; i < i0 + n; i++) {
+        if (q->m[i].valid != q->m_epoch + 1 || !q->m[i].clean || q->m[i].addr != addr || q->m[i].size != size || q->m[i].other != other) continue;
+        if (best < 0 || q->m[i].seq > q->m[best].seq) best = i;
+    }
+    return best;
 }
 
 static inline void vka_ub_free(vka_ub_q *q) {

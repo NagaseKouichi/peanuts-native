@@ -35,7 +35,7 @@ class Jvm(unittest.TestCase):
 class Wiring(unittest.TestCase):
     def test_the_importer(self):
         c = read(IMPORT / 'nximport.c')
-        self.assertEqual(c.count('!taken(take, t)) continue;'), 2, 'both passes: what unpacking takes, and the packages')
+        self.assertEqual(c.count('!taken(take, t)) continue;'), 3, 'both passes: what unpacking takes, and the packages; and the other programs\' updates (peanuts-docs/development/android/NUP.md, Programs)')
         self.assertIn('nximport_write_nup_take(out_nup, inputs, n_inputs, base_title_id, NULL, progress, user)', c, 'without a choice: everything, as before')
         jni = read(IMPORT / 'nximport_jni.c')
         self.assertIn('jlong update, jobjectArray without, jobject cb)', jni)
@@ -44,9 +44,11 @@ class Wiring(unittest.TestCase):
 
     def test_the_build(self):
         svc = read(BUILD / 'BuildService.java')
-        self.assertIn('Importer.writeNup(tmp, inputs, r.titleId, r.take, (step, done, total)', svc)
-        self.assertIn('Importer.sizes(inputs, r.titleId, r.take)', svc, 'what stays out takes no room')
+        self.assertIn('Importer.writeNup(tmp, inputs, importId(r), r.take, (step, done, total)', svc)
+        self.assertIn('Importer.sizes(inputs, importId(r), r.take)', svc, 'what stays out takes no room')
         self.assertIn('out.lastModified() >= newest && holds(out, r, inputs))', svc, 'a .nup made with another choice is not taken for this one')
+        self.assertIn('for (File f : r.leftOut()) log("import: left out, a dump folder takes in only what it holds: " + f);', svc, 'a dump folder: the files it leaves out in the log (#2494)')
+        self.assertIn('shadersLeftOut(r, dump) + r.leftOutNote()', svc, 'and on the ready message')
         q = read(BUILD / 'BuildQueue.java')
         self.assertIn('r.take = FileChoice.parse(flag[1]);', q)
         self.assertIn('append(r.take.all() ? "" : " " + r.take)', q)

@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	146cf56bf0c8550c19b810a67c1da312e1b94c54cb6b451098d4f8bd3ccb4ce8
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-30	0.1.10	5e065e5079f4af58717584afa1d9bde6a283d73c0d1a849fb19237602d555546
 about	The profile comes from Banana Native.
 new	Builds update 1.25.0, at 60 fps.	rossmessing	1056

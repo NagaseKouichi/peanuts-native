@@ -16,7 +16,7 @@
 #   extract/v<version>/RomFS.img   its RomFS as one image (dm/tools/romfs_image.py: the host's DM_ROMFS, the IPA's romfs.img)
 #   aoc/<index>.img   each DLC's RomFS (index = DLC title ID − base title ID − 0x1000), the host's DM_AOC_DIR
 # A dump in the console's layout has its control data (control/ with control.nacp and the icons; the launcher shows them, Nacp.java), which is not packed here.
-# A NUP file (one file holding base, updates and add-ons, android/NUP.md) stands for such a folder: its base, update/<version> and addon/<title ID> packages are
+# A NUP file (one file holding base, updates and add-ons, peanuts-docs/development/android/NUP.md) stands for such a folder: its base, update/<version> and addon/<title ID> packages are
 # read in place (dm/tools/nup.py through romfs.py) as base/, updates/<version>/ and dlc/<title ID>/<n>/ are, and the build folder goes beside it.
 # The title ID is the program ID in main.npdm. A repeat run keeps code modules that are the same and an image whose source tree, packer and image are unchanged (romfs_image.py --reuse).
 # Usage: pack_dump.py <dump folder | .nup file> [--version N] [--work-dir DIR]   (exit 1 on error)
@@ -104,9 +104,13 @@ def program_dir(dump, n):
     package: the folder with exefs/ and romfs/) of the newest version that has its exefs/main.npdm (an update's, else the base's), or None. Where the dump tools
     keep it (github.com/a55uka/nup discover.py): program/<n>/ in the version folder in the console's layout (program/<n>/program/ when a data content shares the
     index), program<n>/ beside the version's own exefs/ and romfs/ in the flattened one (leading zeros allowed; scripts/dump_layout.py), and Yoink's switch2/base/
-    and switch2/updates/<version>/ (program 1, flattened); a one-version folder's own program<n>/ is the base's. A NUP file holds program 0 only (its packages have
-    no program index)"""
-    if nup.is_nup(dump): return None
+    and switch2/updates/<version>/ (program 1, flattened); a one-version folder's own program<n>/ is the base's. PEANUTS: in a NUP file, its program/<n>/ packages
+    (peanuts-docs/development/android/NUP.md, Programs: base and update packages of title ID + n), the newest that has exefs/main.npdm"""
+    if nup.is_nup(dump):
+        n_ = nup.open_nup(dump)
+        found = [(p.version if p.kind == nup.UPDATE else 0, romfs.Path(f'{n_.path}:{p.selector}')) for p in n_.packages if p.kind in (nup.BASE, nup.UPDATE) and p.program == n]
+        found = [(ver, r) for ver, r in found if (r / 'exefs/main.npdm').is_file()]
+        return max(found, key=lambda t: t[0]) if found else None
     def numbered(p): return sorted(((int(c.name), c) for c in p.iterdir() if c.is_dir() and c.name.isdigit()), key=lambda t: t[0]) if p.is_dir() else []
     def flat(v): return sorted(c for c in v.iterdir() if c.is_dir() and re.fullmatch(r'program0*([1-9]\d*)', c.name) and int(c.name[7:]) == n) if v.is_dir() else []
     found = [(ver, r) for ver, v in numbered(dump / 'updates') + [(0, dump / 'base'), (0, dump)]
@@ -136,24 +140,27 @@ def main_npdm(folder):   # the dump's main.npdm the title ID is read from: the b
 
 
 def nup_scan(path):
-    """scan() of a NUP file: its packages as romfs.Path folders named as android/NUP.md names them (`<file>.nup:update/<version>`, `<file>.nup:addon/<tid>/romfs`)"""
+    """scan() of a NUP file: its packages as romfs.Path folders named as peanuts-docs/development/android/NUP.md names them (`<file>.nup:update/<version>`, `<file>.nup:addon/<tid>/romfs`)"""
     try: n = nup.open_nup(path)
     except nup.Error as e: raise Error(str(e)) from None
     pkg = lambda p, sub='': romfs.Path(f'{n.path}:{p.selector}{sub}')
-    base = [p for p in n.packages if p.kind == nup.BASE]
+    base = [p for p in n.packages if p.kind == nup.BASE and not p.program]   # PEANUTS: program 0's (another program's are program_dir's)
     # the title ID: the base's main.npdm, else the newest update's (a NUP file with only an update package that carries the whole game)
-    code = [p for p in base + sorted((p for p in n.packages if p.kind == nup.UPDATE), key=lambda p: -p.version) if p.exefs != nup.NONE and (pkg(p) / 'exefs/main.npdm').is_file()]
+    code = [p for p in base + sorted((p for p in n.packages if p.kind == nup.UPDATE and not p.program), key=lambda p: -p.version) if p.exefs != nup.NONE and (pkg(p) / 'exefs/main.npdm').is_file()]
     if not code: raise Error(f'{path}: no package with exefs/main.npdm (neither the base nor an update)')
     app = program_id(pkg(code[0]) / 'exefs/main.npdm')
-    if app & 0xFFF: raise Error(f'{path}: base program ID {app:016X} is not a base title ID')   # a NUP file holds program 0 only (no program index in its packages)
-    vers = {p.version: pkg(p) for p in n.packages if p.kind == nup.UPDATE}
+    # a NUP file holds one program: the game (program 0), or one program of a multi-program application (nximport_cli nup --program n, Hotline Miami
+    # Collection's games), whose main.npdm carries the program ID (the application's with n in its low byte), as a dump folder's program n does
+    if app & 0xF00: raise Error(f'{path}: base program ID {app:016X} is not a base title ID')
+    app0 = app & ~0xFF   # PEANUTS: the application: its add-ons' title IDs are the application's
+    vers = {p.version: pkg(p) for p in n.packages if p.kind == nup.UPDATE and not p.program}   # PEANUTS: program 0's (another program's are program_dir's)
     if not any(p.romfs != nup.NONE for p in n.packages if p.kind in (nup.BASE, nup.UPDATE)): raise Error(f'{path}: no RomFS in the base or an update')
     dlc = {}
     for p in n.packages:
         if p.kind != nup.ADDON: continue
         if not 0 < (index := dlc_index(p.title_id, app)) <= 2000: raise Error(f'{path}: add-on {p.title_id:016X} is not a DLC of {app:016X}')
         if p.romfs == nup.NONE: raise Error(f'{path}: add-on {p.title_id:016X} has no RomFS')
-        dlc[app + 0x1000 + index] = pkg(p, '/romfs')
+        dlc[app0 + 0x1000 + index] = pkg(p, '/romfs')   # PEANUTS: app0, the application's (program N's add-ons are the application's)
     if str(n.path).endswith('.nsp'):   # NSP Box writes each DLC, and each version of the game, as an NSP of its own: the ones beside the game's that are of it (found by their content, whatever they are called)
         for f in sorted(Path(n.path).parent.glob('*.nsp')):
             if str(f) == n.path: continue
@@ -161,7 +168,7 @@ def nup_scan(path):
             except (nup.Error, OSError): continue
             for p in m.packages:
                 if p.kind == nup.ADDON and 0 < (index := dlc_index(p.title_id, app)) <= 2000 and p.romfs != nup.NONE:
-                    dlc.setdefault(app + 0x1000 + index, romfs.Path(f'{m.path}:{p.selector}/romfs'))
+                    dlc.setdefault(app0 + 0x1000 + index, romfs.Path(f'{m.path}:{p.selector}/romfs'))   # PEANUTS: app0
                 elif p.kind == nup.UPDATE and p.title_id == app and p.exefs != nup.NONE and p.romfs != nup.NONE:   # another version of the game, a snapshot of its own
                     vers.setdefault(p.version, romfs.Path(f'{m.path}:{p.selector}'))
     return app, vers, dlc

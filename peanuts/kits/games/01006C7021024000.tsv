@@ -1,3 +1,5 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	ac37d2271e47db2c6ae5b1de463823fd53d2234b6204fdf03e08fe4ed59bddae
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-29	0.1.10	172e6747a9b54e7b6fc58d0393fdd1cec2f7a0391a90b0ef667c5d522c0bfe41
 new	Builds update 1.0.4. The riders' wearpacks draw right.	ridhanwara	824,841

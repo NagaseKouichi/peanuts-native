@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	4357549779d3f8a5908ba881c2c573d162e7f38862ebf9e5b16c4dbadc5ce90a
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-30	0.1.10	37dd4b424580c3c9807bc686a324598acef8a32c8a3a0f58e90b8480c09a74b3
 about	The profile comes from Banana Native.
 new	Builds update 1.5.12620, with frame rate caps from 30 to 120 fps. 60 fps is the default.	rossmessing,igawa6	1125,1208

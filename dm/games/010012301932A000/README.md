@@ -40,11 +40,11 @@ Game owned. The host logs `present cap 60 fps not applied`: this `main` has neit
 ## Memory
 
 - `sys_resource 0x1000000`: the NPDM's 16 MB of system resource. `app_pool 0xCD500000` and `mem_stack 0x10000000` are the survey's guess.
-- `mem_reserve 0x200000000`, `mem_alias 0x1d8000000` (8 GiB block, 7.375 GiB alias region), as [STAR OCEAN THE SECOND STORY R](../010065301A2E0000/README.md): `nninitStartup` takes a 3.14 GB address region at alias +0.06 GB (returning to `main+0x61c440`), and Unity's 16 MB blocks fill the alias region above it. Run 2's high-water mark: +5.02 GB of 7.38 GB after 6 minutes, with at most 1.02 GB mapped; it was still climbing by 0.25 GB steps at the end. Run 3's: +6.01 GB after 9 minutes, with about 1.03 GB mapped, still climbing by the same steps. Per [An alias high-water mark near the top is not exhaustion](../../../docs/reference/memory.md#an-alias-high-water-mark-near-the-top-is-not-exhaustion), new regions go above the highest one and the holes serve once the top is reached, so this is not yet a fault; a run past the top would show it.
+- `mem_reserve 0x200000000`, `mem_alias 0x1d8000000` (8 GiB block, 7.375 GiB alias region), as [STAR OCEAN THE SECOND STORY R](../010065301A2E0000/README.md): `nninitStartup` takes a 3.14 GB address region at alias +0.06 GB (returning to `main+0x61c440`), and Unity's 16 MB blocks fill the alias region above it. Run 2's high-water mark: +5.02 GB of 7.38 GB after 6 minutes, with at most 1.02 GB mapped; it was still climbing by 0.25 GB steps at the end. Run 3's: +6.01 GB after 9 minutes, with about 1.03 GB mapped, still climbing by the same steps. Per [An alias high-water mark near the top is not exhaustion](../../../peanuts-docs/reference/memory.md#an-alias-high-water-mark-near-the-top-is-not-exhaustion), new regions go above the highest one and the holes serve once the top is reached, so this is not yet a fault; a run past the top would show it.
 
 ## Found on this game
 
-- **Resolved: a write at NULL + 0xffffe0 after the tutorial** (`SIGSEGV`, `main+0x20807c`, main thread, `ALLOC_DEFAULT_MAIN` in x19 and `x8 = 0x1000000`): Unity's allocator got an empty 16 MB region and wrote its header at its end. The `[mem]` high-water mark had reached +4.25 GB of the survey's 4.375 GiB alias region while 1.0 GB was mapped. The same as [Size-class alignment doubles Unity's regions](../../../docs/reference/memory.md#size-class-alignment-doubles-unitys-regions) and STAR OCEAN THE SECOND STORY R; the larger alias region of [Memory](#memory) is the fix: run 2 played past the same point to the end of level 1.
+- **Resolved: a write at NULL + 0xffffe0 after the tutorial** (`SIGSEGV`, `main+0x20807c`, main thread, `ALLOC_DEFAULT_MAIN` in x19 and `x8 = 0x1000000`): Unity's allocator got an empty 16 MB region and wrote its header at its end. The `[mem]` high-water mark had reached +4.25 GB of the survey's 4.375 GiB alias region while 1.0 GB was mapped. The same as [Size-class alignment doubles Unity's regions](../../../peanuts-docs/reference/memory.md#size-class-alignment-doubles-unitys-regions) and STAR OCEAN THE SECOND STORY R; the larger alias region of [Memory](#memory) is the fix: run 2 played past the same point to the end of level 1.
 
 ## Open
 
@@ -52,3 +52,5 @@ Game owned. The host logs `present cap 60 fps not applied`: this `main` has neit
 - A run on a Qualcomm system driver with Vulkan 1.3 (another phone).
 - Memory beyond run 3 (footprint up to 1.32 GB in 9 minutes): `app_pool` and `mem_stack` are still the survey's guess.
 - The smoke route (`smoke.tsv`) was written from run 3's recording and checked against the route rules, but not replayed with `scripts/regress.py` (the harness runs on a Mac).
+
+On the release list from 0.2.0 (`peanuts/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->

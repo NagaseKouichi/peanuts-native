@@ -57,7 +57,7 @@ final class Overlay {
     static final String[][] ITEMS = {
             {"fps", "Frame rate and frame time"},
             {"throttle", "Throttle dot (green / yellow / red)"},
-            {"gpu", "GPU time a frame"},
+            {"gpu", "GPU load, clock and time a frame"},
             {"cpu", "CPU clock caps"},
             {"battery", "Battery temperature and level"},
             {"soc", "SoC temperature (hottest CPU / GPU zone)"},   // PEANUTS: SoC temperature (dev.peanuts.overlay.SocTemp)
@@ -230,11 +230,19 @@ final class Overlay {
         if (fps && fresh) line(s, String.format(Locale.ROOT, "%.1f ms", rate[2]));
         if (fps && (rate[3] == 1 || rate[3] == 2)) line(s, "LSFG");
         if (fps && rate[3] < 0) line(s, "no LSFG");
-        if (gpu && fresh && rate[5] >= 0) line(s, String.format(Locale.ROOT, "GPU %.1f ms", rate[5]));
+        if (gpu && dev.peanuts.overlay.Hud.classic(ctx)) {   // PEANUTS: GPU load % and clock (Hud.gpuText)
+            String gpuVal = dev.peanuts.overlay.Hud.gpuText(rate[5], fresh);   // PEANUTS
+            if (!gpuVal.isEmpty()) line(s, "GPU " + gpuVal);
+        } else if (gpu && fresh && rate[5] >= 0) {
+            line(s, String.format(Locale.ROOT, "GPU %.1f ms", rate[5]));
+        }
         if (cpu) caps(s);
         if (soc) dev.peanuts.overlay.SocTemp.append(s);   // PEANUTS: SoC temperature line (SocTemp)
-        if (bat && batLevel >= 0)
-            line(s, (Float.isNaN(batTemp) ? "" : String.format(Locale.ROOT, "%.0f°C ", batTemp)) + batLevel + (charging ? "% ⚡\uFE0E" : "%"));
+        if (bat && batLevel >= 0) {
+            float w = Prefs.overlayItem(ctx, "power") && dev.peanuts.overlay.Hud.classic(ctx) ? dev.peanuts.overlay.Hud.power(ctx, charging) : Float.NaN;   // PEANUTS: one power reading (Hud.power)
+            line(s, (Float.isNaN(batTemp) ? "" : String.format(Locale.ROOT, "%.0f°C ", batTemp)) + batLevel + (charging ? "% ⚡\uFE0E" : "%")
+                    + dev.peanuts.overlay.FrameStats.powerText(w, charging));
+        }
         if (mem && memTotal > 0) {   // two short lines, as the others: the game process's resident set, then the phone's RAM in use / total, "low" in red when Android says so
             line(s, MemText.app(rss));
             line(s, MemText.system(memTotal, memAvail));

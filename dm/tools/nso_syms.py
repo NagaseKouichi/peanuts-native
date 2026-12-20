@@ -46,7 +46,16 @@ def defined(img):   # {name: (offset, size)} of the module's defined dynamic sym
     except (KeyError, ValueError, IndexError, struct.error): return {}
 
 def imports(exefs, mod='main'): return {s for s, defined, _ in dynsyms(load(os.path.join(exefs, mod))) if not defined}
-def exports(exefs, mod='sdk'): return {s for s, defined, bind in dynsyms(load(os.path.join(exefs, mod))) if defined and bind in (1, 2)}
+def exports(exefs, mod='sdk'):
+    p = os.path.join(exefs, mod)
+    if os.path.isfile(p): return {s for s, defined, bind in dynsyms(load(p)) if defined and bind in (1, 2)}
+    if mod != 'sdk' or not os.path.isdir(exefs): return set()
+    out = set()
+    for m in sorted(os.listdir(exefs)):
+        if m.startswith('subsdk') or m == 'main':
+            mp = os.path.join(exefs, m)
+            if os.path.isfile(mp): out |= {s for s, defined, bind in dynsyms(load(mp)) if defined and bind in (1, 2)}
+    return out
 
 def area(s):
     m = re.match(r'_ZN(?:K)?2nn(\d+)(\w+)', s)

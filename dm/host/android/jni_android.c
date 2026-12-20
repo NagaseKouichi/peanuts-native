@@ -1,4 +1,4 @@
-// JNI bindings of input_android.h and nxhost_main for the launcher's Kotlin class (android/PORTING.md, "Launcher interface"). JNI_OnLoad registers them on
+// JNI bindings of input_android.h and nxhost_main for the launcher's Kotlin class (peanuts-docs/development/android/PORTING.md, "Launcher interface"). JNI_OnLoad registers them on
 // NXHOST_JNI_CLASS when the APK has that class; without it nothing is bound and the C functions stay callable from another JNI library
 #include "../dm.h"
 #include "input_android.h"
@@ -40,6 +40,8 @@ static jboolean j_axes(JNIEnv *env, jclass c, jint dev, jintArray axes, jfloatAr
 }
 static void j_deadzone(JNIEnv *env, jclass c, jfloat dz) { (void)env; (void)c; nxhost_input_deadzone(dz); }
 static void j_touch(JNIEnv *env, jclass c, jint action, jint id, jfloat x, jfloat y) { (void)env; (void)c; nxhost_input_touch(action, id, x, y); }
+static void j_touch2(JNIEnv *env, jclass c, jint action, jint id, jfloat x, jfloat y, jfloat size) { (void)env; (void)c; nxhost_input_touch2(action, id, x, y, size); }
+static void j_touch_tune(JNIEnv *env, jclass c, jint pair, jint diagonal, jboolean slide, jint method, jint contact) { (void)env; (void)c; nxhost_touch_tune(pair, diagonal, slide, method, contact); }
 static void j_touch_layout(JNIEnv *env, jclass c, jfloat vw, jfloat vh, jfloat px, jfloat py, jfloat pw, jfloat ph) { (void)env; (void)c; nxhost_touch_layout(vw, vh, px, py, pw, ph); }
 static void j_touch_enable(JNIEnv *env, jclass c, jboolean on) { (void)env; (void)c; nxhost_touch_controls_enable(on); }
 // Six floats per control: kind, buttons (DM_BTN_* bits, at most bit 15: exact in a float), stick, x, y, r
@@ -109,6 +111,8 @@ static const JNINativeMethod k_methods[] = {
     {"axes", "(I[I[F)Z", (void *)j_axes},
     {"deadzone", "(F)V", (void *)j_deadzone},
     {"touch", "(IIFF)V", (void *)j_touch},
+    {"touch2", "(IIFFF)V", (void *)j_touch2},
+    {"touchTune", "(IIZII)V", (void *)j_touch_tune},
     {"touchLayout", "(FFFFFF)V", (void *)j_touch_layout},
     {"touchControlsEnable", "(Z)V", (void *)j_touch_enable},
     {"touchControls", "()[F", (void *)j_touch_controls},

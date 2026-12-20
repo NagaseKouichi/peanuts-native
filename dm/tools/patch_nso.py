@@ -9,6 +9,10 @@
 #   ldxr rt,[rn]; cbnz rt,<it>; stxr ws,rk,[rn]; cbnz ws,<it> with no dmb after it (a test-and-set lock acquire with no acquire ordering) → ldaxr (acquire_lock_sites; the games ran on the Switch's Cortex-A57 without the ordering, Apple cores need it)
 #   Unity 2018's ThreadedStreamBuffer, in every module with the Unity 2018 version string and UnityGfxDeviceWorker: the plain ldr of one side's partner word after its stlr → ldar
 #     (unity_tsb_sites, unity_tsb_on; any other module is left as it is; a profile's `rule unity_tsb` row only makes a module where nothing has the shape a [RED] line, or with a count one where fewer change)
+#   a task ring of Batman: Arkham Knight's Unreal Engine 3 shape (items at [q], tail +0x18, head +0x1c, 16-bit indices), in a module where both its push and its pop are proven: dmb ishst / dmb ishld
+#     in the place of a reload of the tail / the head (ue3_ring_sites; a profile's `rule ue3_task_ring <count>` row makes a module where fewer sites change a [RED] line)
+#   Unreal Engine 3's GMalloc setup in main (the allocator's inlined constructor, 37 GB of pools) → b to its static guard's release, the host's allocator in the object (ue3_gmalloc_sites;
+#     exactly one proven setup, or no change; a profile's `rule ue3_gmalloc` row makes a main where none is cut a [RED] line)
 #   the completer of Trinity's per-frame rendezvous: dmb ish between its flag store and its load of the state word (trinity_completer_sites; exactly one such function in a module, or no change)
 #   spin wait loops     → a copy whose back-edges pass a spin gate (the host yields there; a busy poll costs nothing on the Switch, see "Spin waits")
 #   Registered cuts (CUTS of the patch files, restricted by NSO build ID, see "Registered patches"): before rewriting, the original bytes are asserted one by one and any mismatch aborts; results are listed in <name>.cuts.tsv
@@ -179,7 +183,9 @@ def load_patches():
     return tables, where
 PATCHES, PATCH_WHERE = load_patches()
 BUILD_ID = MOD.build_id[:0x10].hex()
-if not globals().get('FAR', True) and NAME == 'main' and BUILD_ID in PATCHES['FRAME_STEP'] and KEY_PAGE_OFF + 0x8000 > PATCH_OFF:
+# a main whose frame step reads the state page; step_* rows that never read it (nso_match.py frame_step_program reads_state) are stubs without a clock: no state page
+FS_CLOCK = NAME == 'main' and BUILD_ID in PATCHES['FRAME_STEP'] and getattr(PATCHES['FRAME_STEP'][BUILD_ID], 'reads_state', True)
+if not globals().get('FAR', True) and FS_CLOCK and KEY_PAGE_OFF + 0x8000 > PATCH_OFF:
     # PEANUTS(upstream-candidate): reserve the frame-step state page when KEY_PAGE_OFF lands 16K before a 64K boundary
     PATCH_OFF = (KEY_PAGE_OFF + 0x8000 + 0xFFFF) & ~0xFFFF
 cuts = list(PATCHES['CUTS'].get(BUILD_ID, []))
@@ -245,12 +251,140 @@ elif fps_target_why.startswith('[RED] '): print(f'[RED] {NAME}: {fps_target_why[
 # the object its own allocator's vtable there (dm/host/hle_uemalloc.c), whose place and slot layout the fixups table names (UE_MALLOC_VT, UE_MALLOC_SLOT)
 import ue_malloc
 UE_CALLS, UE_VT, UE_SLOT, ue_why = ue_malloc.find(bytes(IMG), TEXT_END, RO_OFF, DATA_OFF)   # PEANUTS: every constructor call (#290)
+UE_TLS = ue_malloc.tls_pair(bytes(IMG), TEXT_END, UE_CALLS) if UE_CALLS else None   # the thread-local allocator pair over the cut object (UE 5.8.1; hle_uemalloc.c)
+UE_SELF = ue_malloc.self_stores(bytes(IMG), TEXT_END, UE_CALLS)   # GMalloc and the GOT slot of its fixed-location pointer, which the cut constructor would have set (UE 5.8.1)
 if UE_CALLS:
     for call_off in UE_CALLS:
         cuts.append((call_off, bytes(IMG[call_off:call_off + 4]).hex(), struct.pack('<I', NOP).hex(), f'{ue_why}: the constructor call at {call_off:#x} → nop, gate OBS_UE_MALLOC on it (ue_malloc.py)'))
         struct.pack_into('<I', IMG, call_off, NOP)
     print(f'{NAME}: {ue_why}')
 elif ue_why.startswith('[RED] '): print(f'[RED] {NAME}: {ue_why[6:]}: Unreal\'s own allocator runs')
+
+# ---- Unreal Engine 3's GMalloc setup (main: ue3_gmalloc_sites finds it by its own code, without a build ID; rule ue3_gmalloc) ----
+# Unreal Engine 3 with a backported binned allocator (Batman: Arkham Knight) makes its allocator once, under a static guard, in place in the bss, in the function behind GMalloc, which
+# inlines the allocator's constructor: that reserves 1 GB for its tables and 37 GB for its pools (0x940000000), which a phone or an iPhone cannot give. There is no name to find
+# (FMallocBinned3 above), so the setup is found by its code, each link proven or nothing is cut:
+#   the guard's fast check  adrp xG; add (G); ldarb wK, [xG]; adrp xO; add (O, the object; or the object's pair first); tbz wK, #0, P   then F
+#   its acquire          P: adrp x0; add (G); bl ACQ; adrp xO; add (O); cbz w0, F                                              then S, the construction
+#   its release          R: adrp x0; add (G); bl REL; b F   (REL is not ACQ; the first such words after the 37 GB, which lies between S and R)
+#   the construction     S: adrp xV; add (V); at most four words that neither jump, store nor write xV or xO; str xV, [xO]   (its first store: the vtable)
+#   the 37 GB            movz xN, #0x4000, lsl #16; movk xN, #9, lsl #32, a bl within eight words
+#   the vtable V         offset to top 0, exactly 25 slots of code (the next word 0), slot 0 the destructor (adrp; add of V; str to [x0]), slot 14 IsInternallyThreadSafe: mov w0, #1; ret
+#                        and the slots the host replaces (QuantizeSize 3, Malloc 4, Realloc 5, Free 6, GetAllocationSize 20) five different functions, none a stub (ret, mov then ret) or a jump
+#   F                    ldr xT, [xO]; adrp xA; str xO, [xA, #..] (GMalloc); ldr xT, [xT, #0x70] (slot 14); mov x0, xO; blr xT
+# with xO one of x19-x28 (a call keeps it) and no direct branch to S. The cut is S → b R: past the construction and its __cxa_atexit destructor straight to the guard's
+# release. F is the code every later call runs (the fast check falls through to it), and the cut reaches it with what the fast path has there: xO = O (set before the cbz, kept
+# by the release call), the same sp and the same callee-saved registers (nothing between P and S writes them); a caller-saved register means nothing after the release call.
+# The host puts its own allocator's vtable in the object before any guest code runs (dm/host/hle_uemalloc.c, layout UE3), from the fixups table (UE3_GMALLOC_OBJ, UE3_GMALLOC_VT,
+# UE3_GMALLOC_CUT) or a profile's ue_malloc row; F then stores the object in GMalloc and asks slot 14 whether to wrap it in a thread-safe proxy, as on hardware. Exactly one setup
+# in main is cut; two give a [RED] line and no cut, as does one beside an FMallocBinned3 (above). A profile's `rule ue3_gmalloc <count> <reason>` row makes a main where fewer
+# are cut a [RED] line (ue3_gmalloc_red). Found in Batman: Arkham Knight 1.0.5's main at main+0x192ec14 (b main+0x192fea4), the cut its patches.tsv had until 2026-12-09
+UE3_POOLS = (0xD2A80000, 0xF2C00120)   # movz xN, #0x4000, lsl #16; movk xN, #9, lsl #32 (| N): 0x940000000, the 37 GB UE3's allocator reserves for its pools
+UE3_NSLOT = 25   # the slots of UE3's FMalloc vtable (dm/host/hle_uemalloc.c k_lay[UE3])
+UE3_HOST_SLOTS = (3, 4, 5, 6, 20)   # QuantizeSize, Malloc, Realloc, Free, GetAllocationSize: the slots of the UE3 layout the host fills with its own functions (k_lay[UE3])
+def ue3_gmalloc_sites(img, text_end, ro_off, data_off):
+    """[(cut offset, b word, object, vtable, release)] of every UE3 GMalloc setup proven as the comment above says, by offset; the caller cuts only when there is exactly one"""
+    from ue_malloc import adrp_page, is_adrp, relocated
+    word = lambda a: struct.unpack_from('<I', img, a)[0] if 0 <= a and a + 4 <= text_end else None
+    rel_ = []
+    def q(a):   # the 64-bit value at a, its relative relocation applied
+        if not rel_: rel_.append(relocated(img))
+        return rel_[0].get(a, struct.unpack_from('<Q', img, a)[0]) if 0 <= a and a + 8 <= len(img) else None
+    def addr(a, d):   # adrp xd at a and add xd, xd, #lo at a + 4: the address they make, else None
+        w0, w1 = word(a), word(a + 4)
+        if w0 is None or w1 is None or not is_adrp(w0, d) or w1 & 0xFFC003FF != 0x91000000 | d << 5 | d: return None
+        return adrp_page(w0, a) + (w1 >> 10 & 0xFFF)
+    def to(a, w, bits, shift):   # the target of the pc-relative branch w at a, its offset bits wide from bit shift
+        d = w >> shift & (1 << bits) - 1
+        return a + 4 * (d - ((d >> (bits - 1)) << bits))
+    def bl_to(a):
+        w = word(a); return to(a, w, 26, 0) if w is not None and w >> 26 == 0x25 else None
+    def b_to(a):
+        w = word(a); return to(a, w, 26, 0) if w is not None and w >> 26 == 0x05 else None
+    targets_ = []
+    def targeted(t):   # whether a direct branch or call of the text jumps to t (data in the text read as a branch can only refuse a site)
+        if not targets_:
+            out = set(); table = bytes(int(0x14 <= x <= 0x17 or 0x94 <= x <= 0x97 or x in (0x54, 0x34, 0x35, 0xB4, 0xB5, 0x36, 0x37, 0xB6, 0xB7)) for x in range(256))
+            for k in re.finditer(b'\x01', bytes(img[3:text_end:4]).translate(table)):
+                a = 4 * k.start(); w = word(a); b3 = w >> 24
+                out.add(to(a, w, 26, 0) if b3 & 0x7C == 0x14 else to(a, w, 14, 5) if b3 & 0x7E == 0x36 else to(a, w, 19, 5))
+            targets_.append(out)
+        return t in targets_[0]
+    from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM, CS_GRP_JUMP, CS_GRP_CALL, CS_GRP_RET, CS_GRP_INT
+    cs = Cs(CS_ARCH_ARM64, CS_MODE_ARM); cs.detail = True
+    def plain(a, keep):   # the word at a neither jumps, calls, returns nor stores, and writes none of the registers keep (x numbers)
+        i = next(cs.disasm(bytes(img[a:a + 4]), a), None)
+        if i is None or any(i.group(g) for g in (CS_GRP_JUMP, CS_GRP_CALL, CS_GRP_RET, CS_GRP_INT)) or i.mnemonic.startswith(('st', 'cas', 'swp', 'ld', 'dc', 'b', 'msr', 'sys')): return False
+        try: wr = {i.reg_name(r) for r in i.regs_access()[1]}
+        except Exception: return False
+        return not wr & {f'{p}{k}' for k in keep for p in 'xw'}
+    def real(fn):   # the function at fn starts as a function of its own: not a stub that returns a constant, not a jump elsewhere
+        w0, w1 = word(fn), word(fn + 4)
+        if w0 is None or w0 == 0xD65F03C0 or w1 == 0xD65F03C0 and (w0 & 0x7F800000 == 0x52800000 or w0 & 0x7FE0FFE0 == 0x2A0003E0): return False   # ret; movz / mov wzr then ret
+        i = next(cs.disasm(bytes(img[fn:fn + 4]), fn), None)
+        return i is not None and i.mnemonic not in ('udf', 'brk', 'hlt') and not any(i.group(g) for g in (CS_GRP_JUMP, CS_GRP_CALL, CS_GRP_RET, CS_GRP_INT))
+    def site(p):
+        # the guard's release after the reservation: adrp x0, G; add x0, x0, #g; bl REL; b F (the first such words after it)
+        r = next((a for a in range(p + 8, min(p + 0x10000, text_end - 16), 4) if addr(a, 0) is not None and bl_to(a + 8) is not None and b_to(a + 12) is not None), None)
+        if r is None: return None
+        g, rel_fn, f = addr(r, 0), bl_to(r + 8), b_to(r + 12)
+        w = word(f - 4)   # tbz wK, #0, P: the guard's fast check falls through to F
+        if w is None or w & 0xFFF80000 != 0x36000000: return None
+        k, pa = w & 31, to(f - 4, w, 14, 5)
+        ldarb = lambda a, n: word(a) is not None and word(a) & 0xFFFFFC00 == 0x08DFFC00 and word(a) >> 5 & 31 == n and word(a) & 31 == k
+        for ga, la, oa in ((f - 24, f - 16, f - 12), (f - 16, f - 8, f - 24)):   # adrp xG; add; ldarb wK, [xG]; adrp xO; add; tbz, or the object's adrp and add first
+            xg, xo = word(ga) & 31, word(oa) & 31
+            if addr(ga, xg) == g and ldarb(la, xg) and addr(oa, xo) is not None: o = addr(oa, xo); break
+        else: return None
+        if not 19 <= xo <= 28 or xo in (xg, k): return None
+        # the acquire: adrp x0, G; add x0, x0, #g; bl ACQ; adrp xO, O; add xO, xO, #o; cbz w0, F; the construction from S on
+        acq, s = bl_to(pa + 8), pa + 24
+        if addr(pa, 0) != g or acq is None or acq == rel_fn or addr(pa + 12, xo) != o or word(pa + 20) is None or word(pa + 20) & 0xFF00001F != 0x34000000 \
+                or to(pa + 20, word(pa + 20), 19, 5) != f or not s < p < r or targeted(s): return None
+        # the construction's first store: the vtable V into [xO] (adrp xV; add; at most four words that only compute; str xV, [xO])
+        xv = word(s) & 31; v = addr(s, xv)
+        if v is None or xv in (xo, 31): return None
+        at = next((a for a in range(s + 8, s + 28, 4) if word(a) == 0xF9000000 | xo << 5 | xv), None)
+        if at is None or not all(plain(a, (xv, xo)) for a in range(s + 8, at, 4)): return None
+        # V: an address point with offset to top 0 and exactly UE3_NSLOT slots of code, slot 0 the destructor that stores V into [x0], slot 14 IsInternallyThreadSafe (mov w0, #1; ret)
+        if v % 8 or o % 8 or v - 16 < ro_off or o < data_off or q(v - 16) != 0 or q(v + 8 * UE3_NSLOT) != 0: return None
+        slots = [q(v + 8 * n) for n in range(UE3_NSLOT)]
+        if not all(x and x % 4 == 0 and x < text_end for x in slots) or (word(slots[14]), word(slots[14] + 4)) != (0x52800020, 0xD65F03C0): return None
+        if not any(addr(slots[0], d) == v and word(slots[0] + 8) == 0xF9000000 | d for d in range(31)): return None
+        # the slots the host replaces (UE3_HOST_SLOTS: QuantizeSize, Malloc, Realloc, Free, GetAllocationSize) are the allocator's own functions: each its own, and none a stub
+        # (ret, or mov w0 / x0, then ret: what the slots the host leaves hold), a branch or an undecodable word
+        own = [slots[n] for n in UE3_HOST_SLOTS]
+        if len(set(own)) != len(own) or not all(real(x) for x in own): return None
+        # F: ldr xT, [xO]; adrp xA; str xO, [xA, #gm] (GMalloc); ldr xT, [xT, #0x70] (slot 14); mov x0, xO; blr xT
+        t, a_ = word(f) & 31, word(f + 4) & 31
+        if word(f) != 0xF9400000 | xo << 5 | t or not is_adrp(word(f + 4), a_) or word(f + 8) & 0xFFC003FF != 0xF9000000 | a_ << 5 | xo or len({t, a_, xo}) != 3 \
+                or word(f + 12) != 0xF9400000 | 14 << 10 | t << 5 | t or word(f + 16) != 0xAA0003E0 | xo << 16 or word(f + 20) != 0xD63F0000 | t << 5: return None
+        return s, 0x14000000 | (r - s) >> 2 & 0x3FFFFFF, o, v, r
+    found = {}
+    for n in range(31):
+        needle = struct.pack('<II', UE3_POOLS[0] | n, UE3_POOLS[1] | n); p = img.find(needle, 0, text_end)
+        while p >= 0:
+            if p % 4 == 0 and any(bl_to(p + 8 + 4 * j) is not None for j in range(8)):   # the reservation: the size in xN, a call within eight words
+                c = site(p)
+                if c: found[c[0]] = c
+            p = img.find(needle, p + 1, text_end)
+    return sorted(found.values())
+def ue3_gmalloc_red(changed, found, named, want=None):
+    """What a [RED] line says for `found` setups proven and `changed` cut, when the profile names rule ue3_gmalloc (named) with its row's count (want); None when nothing is wrong"""
+    if found > 1: return f'{found} GMalloc setups have the shape: none cut'
+    if named and changed < (want or 1): return f'the profile asks for {want or 1} GMalloc setup cut, {changed} cut' if changed or found else 'no GMalloc setup has the shape it knows: none cut'
+    return None
+UE3_GMALLOC = None   # (object, vtable, cut) of the setup cut, for the fixups table
+if NAME == 'main':
+    g3 = ue3_gmalloc_sites(bytes(IMG), TEXT_END, RO_OFF, DATA_OFF) if re.search(rb'[\x00-\x1e]\x00\xa8\xd2[\x20-\x3e]\x01\xc0\xf2', bytes(IMG[:TEXT_END])) else []
+    if len(g3) == 1 and not UE_CALLS:
+        s3, w3, o3, v3, r3 = g3[0]
+        cuts.append((s3, bytes(IMG[s3:s3 + 4]).hex(), struct.pack('<I', w3).hex(), f'UE3 GMalloc setup (rule ue3_gmalloc): the inlined allocator constructor at {s3:#x} → b {r3:#x} (the guard\'s release); object {o3:#x}, vtable {v3:#x}'))
+        struct.pack_into('<I', IMG, s3, w3); UE3_GMALLOC = (o3, v3, s3)
+        print(f'{NAME}: UE3 GMalloc setup (rule ue3_gmalloc): {s3:#x} → b {r3:#x}, the host allocator in the object at {o3:#x} (vtable {v3:#x})')
+    red = ue3_gmalloc_red(1 if UE3_GMALLOC else 0, len(g3), 'ue3_gmalloc' in PATCHES['RULES'], PATCHES['RULE_COUNTS'].get('ue3_gmalloc'))
+    if g3 and UE_CALLS: red = 'a GMalloc setup beside an FMallocBinned3: none cut'
+    if red: print(f'[RED] {NAME}: rule ue3_gmalloc: {red}: Unreal\'s own allocator runs')
 
 # ---- Unreal's engine address region (main: dm/tools/ue_region.py finds the store of its size right before nninitStartup reserves it, without a build ID) ----
 # Observation gate OBS_UE_REGION goes on that store (below), the size register in the gate number's upper bits: the host gives the region what the alias region has room for there
@@ -1005,6 +1139,178 @@ if UNITY_2018:
     red = unity_tsb_red(len(tsb) if tsb_on else 0, len(tsb_ordered), tsb_named, PATCHES['RULE_COUNTS'].get('unity_tsb'))
     if red: print(f'[RED] {NAME}: Unity {UNITY_2018}: rule unity_tsb: {red}')
     else: print(f'{NAME}: Unity {UNITY_2018} ThreadedStreamBuffer: {len(tsb)} plain loads after a store-release → ldar (rule unity_tsb), {len(tsb_ordered)} ldar already')
+# The task ring of Batman: Arkham Knight's Unreal Engine 3 (rule ue3_task_ring; docs/reference/threads.md "Lock-free queues published without barriers"): items in 8-byte slots at [q],
+# the tail at q+0x18, the head at q+0x1c, 16-bit indices. The push stores the item, then the new tail, with plain stores (no lock on that side when the queue's +0x10 is set); the pop
+# (under the queue's mutex) reads the tail, then the item, with no barrier between. Apple's and the phones' cores make the stores visible, and satisfy the loads, out of order where the
+# Switch's Cortex-A57 practically never does, so a worker can see the new tail with the slot's old null and drop the item: the task never runs and its waiter waits for good.
+# The fix is pull request #340's, as the profile's cut rows had it until 2026-12-09 (dm/tools/tests/ue3_task_ring_listed.tsv): a store barrier between the push's two stores and a load
+# barrier between the pop's two loads, each in the place of a reload of the tail or the head whose value a register still holds:
+#   push  and xT, xT, #0xffff; str xI, [xR, xT, lsl #3]; ldr wC, [xQ, #0x18]; add wC, wC, #1; str wC, [xQ, #0x18]
+#      →  and xS, xT, #0xffff; str xI, [xR, xS, lsl #3]; dmb ishst;           add wC, wT, #1; (the same)
+#   pop   ldr xB, [xQ]; X; ldr wH, [xQ, #0x1c]; and xH, xH, #0xffff; ldr xD, [xB, xH, lsl #3]
+#      →  dmb ishld;    X; and xH, xB, #0xffff; ldr xB, [xQ];        (the same)
+# Each site is taken only where the rewrite is proven to compute what the code did, in the module itself (ue3_ring_sites): the register that replaces the reload was loaded from that
+# same field of xQ (ldr or ldp) on a straight path with no store, no write of xQ and no jump into it from elsewhere; in the push, xT and the scratch xS (the lowest free of x9-x15,
+# registers no call keeps) are not read again on any path before they are written, a call or a return; in the pop, X neither reads nor writes xB nor writes xH or xQ, and stores
+# nothing. A module where both halves are proven (at least one push and one pop: the ring itself is the fingerprint, as no Unreal Engine 3 string of the game's main is recorded)
+# gets every proven site; any other module is left as it is. A profile's `rule ue3_task_ring <count> <reason>` row makes a module where fewer sites change a [RED] line (ue3_ring_red)
+RING_TAIL = 0x18   # the tail's field; the head's is RING_HEAD
+RING_HEAD = 0x1C
+DMB_ISHST = 0xD5033ABF   # dmb ishst; DMB_ISHLD: dmb ishld
+DMB_ISHLD = 0xD50339BF
+def ring_and(d, n): return 0x92403C00 | n << 5 | d   # and xd, xn, #0xffff
+def ring_ldr_w(t, n, off): return 0xB9400000 | off // 4 << 10 | n << 5 | t   # ldr wt, [xn, #off]
+def ring_str_w(t, n, off): return 0xB9000000 | off // 4 << 10 | n << 5 | t   # str wt, [xn, #off]
+def ring_add1(d, n): return 0x11000400 | n << 5 | d   # add wd, wn, #1
+def ring_str_x(t, n, m): return 0xF8207800 | m << 16 | n << 5 | t   # str xt, [xn, xm, lsl #3]
+def ring_ldr_x(t, n, m): return 0xF8607800 | m << 16 | n << 5 | t   # ldr xt, [xn, xm, lsl #3]
+def ring_ldr_q(t, n): return 0xF9400000 | n << 5 | t   # ldr xt, [xn]
+def ue3_ring_sites(img, ranges):
+    """[(kind 'push' or 'pop', offset of its first word, [(offset, new word), ...])] of the task ring's proven sites (the comment above), or [] when the module does not have both halves"""
+    from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM, CS_GRP_JUMP, CS_GRP_CALL, CS_GRP_RET, CS_GRP_INT
+    from capstone.arm64 import ARM64_OP_MEM, ARM64_OP_REG
+    cs = Cs(CS_ARCH_ARM64, CS_MODE_ARM); cs.detail = True
+    word = lambda o: struct.unpack_from('<I', img, o)[0]
+    within = lambda o: any(s <= o and o + 4 <= e for s, e in ranges)
+    def look(o):
+        """(mnemonic, kind: 'flow' / 'cond' / 'call' / 'ret' / 'jump' / 'store' / '', registers read, registers written) of the word at o; None when it does not decode"""
+        i = next(cs.disasm(bytes(img[o:o + 4]), o), None)
+        if i is None: return None
+        try: rd, wr = i.regs_access()
+        except Exception: return None
+        nums = lambda rs: {int(n[1:]) for n in (i.reg_name(r) for r in rs) if n and n[0] in 'xw' and n[1:].isdigit()}
+        m = i.mnemonic
+        # Capstone 5's access lists are not to be trusted alone (cmp w8, w9 gives w8 as written and not read): every register an operand names after the first, and every address
+        # register, is read too; the first is read as well by a compare, a test, a conditional branch, a store and the instructions that keep part of it, and a compare writes none
+        ops = list(i.operands); rd, wr = nums(rd), nums(wr)
+        regs = lambda o: [o.reg] if o.type == ARM64_OP_REG else [r for r in (o.mem.base, o.mem.index) if r] if o.type == ARM64_OP_MEM else []
+        rd |= nums([r for o in ops[1:] for r in regs(o)] + [r for o in ops[:1] if o.type == ARM64_OP_MEM for r in regs(o)])
+        keeps = m in ('cmp', 'cmn', 'tst', 'ccmp', 'ccmn', 'movk', 'bfi', 'bfxil', 'bfm', 'bfc', 'cbz', 'cbnz', 'tbz', 'tbnz')
+        if ops and (keeps or m.startswith(('st', 'cas', 'swp'))): rd |= nums(regs(ops[0]))
+        if m in ('cmp', 'cmn', 'tst', 'ccmp', 'ccmn'): wr -= nums(regs(ops[0])) if ops else set()
+        if i.group(CS_GRP_RET): k = 'ret'
+        elif i.group(CS_GRP_CALL): k = 'call'
+        elif m.startswith('b.') or m in ('cbz', 'cbnz', 'tbz', 'tbnz'): k = 'cond'
+        elif m == 'b': k = 'jump'
+        elif i.group(CS_GRP_JUMP) or i.group(CS_GRP_INT) or m in ('brk', 'hlt', 'udf', 'eret'): k = 'flow'
+        elif m.startswith(('st', 'cas', 'swp', 'dc')) or re.match(r'ld(add|clr|eor|set|smax|smin|umax|umin)', m): k = 'store'
+        else: k = ''
+        return m, k, rd, wr
+    refs_ = []
+    def refs():
+        """{target: [(offset, a bl)]} of every direct branch and call in the code ranges (b, bl, b.cond, cbz / cbnz, tbz / tbnz), made once when first asked"""
+        if not refs_:
+            out = {}; table = bytes(int(v or 0x94 <= x <= 0x97) for x, v in enumerate(BRANCH_B3))
+            for s, e in ranges:
+                n = max(0, (e - s) // 4)
+                for k in re.finditer(b'\x01', bytes(img[s + 3:s + 4 * n:4]).translate(table)):
+                    a = s + 4 * k.start(); w = word(a); b3 = w >> 24
+                    if 0x14 <= b3 <= 0x17 or 0x94 <= b3 <= 0x97: d = w & 0x3FFFFFF; d -= (d >> 25) << 26
+                    elif b3 & 0x7E == 0x36: d = w >> 5 & 0x3FFF; d -= (d >> 13) << 14
+                    else: d = w >> 5 & 0x7FFFF; d -= (d >> 18) << 19
+                    out.setdefault(a + 4 * d, []).append((a, b3 >= 0x94))
+            refs_.append(out)
+        return refs_[0]
+    starts_ = []
+    def function_of(o):
+        """(start, end) around o between the words some bl calls (the function o is in, or a run of functions only called indirectly), at most 64 KB each way"""
+        if not starts_: starts_.append(sorted(t for t, r in refs().items() if any(c for _, c in r)))
+        import bisect
+        st = starts_[0]; k = bisect.bisect_right(st, o)
+        return max(st[k - 1] if k else 0, o - 0x10000), min(st[k] if k < len(st) else o + 0x10000, o + 0x10000)
+    def loaded(at, reg, q, off):
+        """(the offset of the load that put field q+off in wreg on the path before at (ldr, or ldp with wreg at off), the offsets of the path after it, the one jump
+        it takes as (branch, target) or None), or None. The path runs back through fall-throughs; where the word before has none (a b, a ret), it continues once from the
+        one direct branch that reaches the word, when nothing else jumps or calls there, the branch is in the same function (function_of) and that function has no
+        indirect jump (br: a jump table could reach the word)"""
+        path, hop, cur, a = [], None, at, at - 4
+        for _ in range(32):
+            if not within(a): return None
+            w = word(a)
+            if w == ring_ldr_w(reg, q, off): return a, path, hop
+            if w & 0xFFC00000 == 0x29400000 and w >> 5 & 31 == q:   # ldp wt, wt2, [xq, #imm]
+                imm = ((w >> 15 & 0x7F) ^ 0x40) - 0x40 << 2; t, t2 = w & 31, w >> 10 & 31
+                if t != t2 and q not in (t, t2) and (t == reg and imm == off or t2 == reg and imm + 4 == off): return a, path, hop
+            i = look(a)
+            if i is not None and i[1] in ('jump', 'ret') and hop is None and a + 4 == cur:   # cur is reached only by a branch
+                r = refs().get(cur, [])
+                lo, hi = function_of(cur)
+                if len(r) != 1 or r[0][1] or not lo <= r[0][0] < hi or any(word(o) & 0xFFFFFC1F == 0xD61F0000 for o in range(lo - lo % 4, hi, 4) if within(o)): return None
+                hop = (r[0][0], cur); a = r[0][0]; i = look(a)
+                if i is None or i[1] not in ('cond', 'jump'): return None
+                path.append(a); cur = a; a -= 4; continue
+            if i is None or i[1] not in ('', 'cond') or reg in i[3] or q in i[3]: return None
+            path.append(a); cur = a; a -= 4
+        return None
+    def dead(start, regs, budget=256):
+        """Whether none of regs (of x9-x15) is read on any path from start before it is written, a call or a return; a b to a word some bl calls is a tail call"""
+        todo, seen = [(start, frozenset(regs))], set()
+        while todo:
+            a, live = todo.pop()
+            if not live or (a, live) in seen: continue
+            seen.add((a, live))
+            if len(seen) > budget or not within(a): return False
+            i = look(a)
+            if i is None or live & i[2] or i[1] == 'flow': return False
+            if i[1] in ('call', 'ret'): continue
+            live = live - i[3]
+            if i[1] in ('jump', 'cond'):
+                w = word(a)
+                if i[1] == 'jump' or w >> 24 in range(0x14, 0x18): d = w & 0x3FFFFFF; d -= (d >> 25) << 26
+                elif w >> 25 & 0x3F == 0x1B: d = w >> 5 & 0x3FFF; d -= (d >> 13) << 14   # tbz / tbnz
+                else: d = w >> 5 & 0x7FFFF; d -= (d >> 18) << 19   # b.cond, cbz / cbnz
+                if i[1] == 'jump' and any(c for _, c in refs().get(a + 4 * d, [])): continue   # a tail call: a function start, which no call keeps x9-x15 for
+                todo.append((a + 4 * d, live))
+                if i[1] == 'jump': continue
+            todo.append((a + 4, live))
+        return True
+    found = []   # (kind, first word, the window's offsets, the one jump into it that is allowed or None, [(offset, new word)])
+    for s, e in ranges:
+        for t in range(9, 16):   # the push: and xT, xT, #0xffff with xT one of x9-x15
+            needle = struct.pack('<I', ring_and(t, t)); p = img.find(needle, s, e - 20)
+            while p >= 0:
+                if p % 4 == 0:
+                    st, ld, ad, st2 = word(p + 4), word(p + 8), word(p + 12), word(p + 16)
+                    i_, r, q, c = st & 31, st >> 5 & 31, ld >> 5 & 31, ld & 31
+                    if st == ring_str_x(i_, r, t) and ld == ring_ldr_w(c, q, RING_TAIL) and ad == ring_add1(c, c) and st2 == ring_str_w(c, q, RING_TAIL) \
+                            and 31 not in (i_, r, q, c) and len({t, r, q}) == 3 and t != i_ and c not in (q, t, r):
+                        sx = next((x for x in range(9, 16) if x not in (t, i_, r, q, c)), None)
+                        src = loaded(p, t, q, RING_TAIL)
+                        if sx is not None and src is not None and dead(p + 20, (t, sx)):
+                            found.append(('push', p, set(src[1]) | set(range(p, p + 20, 4)), src[2], [(p, ring_and(sx, t)), (p + 4, ring_str_x(i_, r, sx)), (p + 8, DMB_ISHST), (p + 12, ring_add1(c, t))]))
+                p = img.find(needle, p + 1, e - 20)
+        for h in range(0, 31):   # the pop: ldr wH, [xQ, #0x1c]; and xH, xH, #0xffff
+            needle = struct.pack('<I', ring_and(h, h)); p = img.find(needle, max(s, 12), e - 8)
+            while p >= 0:
+                a = p - 12   # the pop's first word: ldr xB, [xQ]
+                if p % 4 == 0:
+                    lq, ld, li = word(a), word(p - 4), word(p + 4)
+                    b_, q, x = lq & 31, lq >> 5 & 31, look(a + 4)
+                    if lq == ring_ldr_q(b_, q) and ld == ring_ldr_w(h, q, RING_HEAD) and li & 0xFFFFFFE0 == ring_ldr_x(0, b_, h) and 31 not in (b_, q) and len({b_, q, h}) == 3 \
+                            and x is not None and x[1] == '' and b_ not in x[2] | x[3] and not {h, q} & x[3]:
+                        src = loaded(a, b_, q, RING_HEAD)
+                        if src is not None:
+                            found.append(('pop', a, set(src[1]) | set(range(a, a + 16, 4)), src[2], [(a, DMB_ISHLD), (a + 8, ring_and(h, b_)), (a + 12, ring_ldr_q(b_, q))]))
+                p = img.find(needle, p + 1, e - 8)
+    if not {'push', 'pop'} <= {f[0] for f in found}: return []
+    # another path that jumps into a window (between the load that gave the register and the last rewritten word, the one jump the path takes aside) did not load it:
+    # such a site is left
+    found = [f for f in found if all(f[3] is not None and o == f[3][1] and [x for x, _ in refs()[o]] == [f[3][0]] for o in f[2] if o in refs())]
+    if not {'push', 'pop'} <= {f[0] for f in found}: return []
+    return [(k, a, words) for k, a, _, _, words in sorted(found, key=lambda f: f[1])]
+def ue3_ring_red(changed, named, want=None):
+    """What a [RED] line says when the profile names rule ue3_task_ring (named) with the count its row asks for (want) and `changed` sites changed; None when nothing is wrong"""
+    if not named: return None
+    if want is not None and changed < want: return f'the profile asks for {want} sites changed, {changed} changed: {want - changed} short'
+    if want is None and not changed: return 'no push and pop of the task ring have the shape it knows: none changed'
+    return None
+ring = ue3_ring_sites(IMG, CODE_RANGES)
+for kind, at, words in ring:
+    for o, w in words: struct.pack_into('<I', IMG, o, w)
+    stat('ue3_task_ring')
+red = ue3_ring_red(len(ring), 'ue3_task_ring' in PATCHES['RULES'], PATCHES['RULE_COUNTS'].get('ue3_task_ring'))
+if red: print(f'[RED] {NAME}: rule ue3_task_ring: {red}')
+elif ring: print(f'{NAME}: task ring (rule ue3_task_ring): ' + ', '.join(f'{k} at {a:#x}' for k, a, _ in ring) + ': dmb ishst / dmb ishld in the place of a reload')
 def trinity_completer_sites(img, ranges):
     """Offsets of the completer of Trinity's per-frame rendezvous (Game Freak; Pokémon Scarlet 1.0.0 main+0x28f872c, 4.0.0 main+0x2d0010c):
       stp x29,x30,[sp,#-0x20]!; stp x20,x19,[sp,#0x10]; mov x29,sp; ldr x8,[x0,#imm]; mov w9,#1; strb w9,[x8,#A]; ldrb w9,[x8,#A+1]; cbz w9,..;
@@ -1296,10 +1602,17 @@ def jump_scheduled_offsets(insl, j, image, ro, function):
     if not add: return None
     ent, base = add.groups()
     kl = writer(ent, ka)
+    base_end = ka
+    # PEANUTS(upstream-candidate): allow a register copy of the table base (mov xB2, xB) between ldrsw and add (Persona 5 Strikers 1.0.0 main+0x496f20).
+    if kl >= 0 and ctx[kl].mnemonic == 'ldrsw':
+        kbc = writer(base, ka)
+        mc = re.fullmatch(rf'{base}, (x\d+)', ctx[kbc].op_str) if kbc > kl and ctx[kbc].mnemonic == 'mov' else None
+        if mc:
+            base, base_end = mc.group(1), kbc
     load = re.fullmatch(rf'{ent}, \[{base}, (x\d+), lsl #2\]', ctx[kl].op_str) if kl >= 0 and ctx[kl].mnemonic == 'ldrsw' else None
     if not load: return None
     idx = load.group(1)
-    kb = writer(base, ka)
+    kb = writer(base, base_end)  # PEANUTS: stop before the table-base register copy when present
     if not 0 <= kb < kl: return None
     low = re.fullmatch(rf'{base}, {base}, #(0x[0-9a-f]+|\d+)', ctx[kb].op_str) if ctx[kb].mnemonic == 'add' else None
     kp = writer(base, kb)
@@ -1577,6 +1890,40 @@ def table_cands(insl, rb):
         m = re.fullmatch(rf'{rb}, {rb}, #(0x[0-9a-f]+|\d+)', q.op_str) if q is not None and q.mnemonic == 'add' else None
         if m: cands.add(p.operands[1].imm + int(m.group(1), 0))
     return sorted(cands)
+def masked_table(insl, j, fa, fb):
+    """An offset table whose bound is checked on a masked copy of the index and whose index is masked again from the source (DRAGON BALL FighterZ main+0x252b78,
+    Unreal Engine 4 on SDK 4.5: and w18,w8,#0xffff; cmp w18,#0x10; b.hi L; and x18,x8,#0xffff; ldrsw x18,[x14,x18,lsl #2]; add x18,x18,x14; br x18). jump_solver
+    keeps the bound on w18 only, so the re-masked x18 reads as 65,536 entries. → the targets, or None: the same register and mask on both, the b.hi right after the
+    cmp, the table base an adrp + add in the 16 instructions before, every target an instruction of [fa, fb)"""
+    ctx = insl[max(0, j - 16):j]
+    if len(ctx) < 4: return None
+    ld, ad = ctx[-2], ctx[-1]
+    m = re.fullmatch(r'x18, \[(x\d+), x18, lsl #2\]', ld.op_str) if ld.mnemonic == 'ldrsw' else None
+    if not m or ad.mnemonic != 'add' or ad.op_str != f'x18, x18, {m[1]}': return None
+    tb_reg = m[1]
+    mk = next((p for p in reversed(ctx[:-2]) if p.mnemonic == 'and' and p.op_str.startswith('x18, x')), None)
+    mm = re.fullmatch(r'x18, x(\d+), #(0x[0-9a-f]+|\d+)', mk.op_str) if mk else None
+    if not mm: return None
+    src, mask = mm[1], int(mm[2], 0)
+    k = ctx.index(mk); n = None
+    for a, b, c in zip(ctx[:k], ctx[1:k], ctx[2:k]):
+        ma = re.fullmatch(r'(w\d+), w(\d+), #(0x[0-9a-f]+|\d+)', a.op_str) if a.mnemonic == 'and' else None
+        if not ma or ma[2] != src or int(ma[3], 0) != mask: continue
+        mc = re.fullmatch(rf'{ma[1]}, #(0x[0-9a-f]+|\d+)', b.op_str) if b.mnemonic == 'cmp' else None
+        if mc and c.mnemonic == 'b.hi': n = int(mc[1], 0) + 1
+    if not n or n > 4096: return None
+    page = lo = None
+    for p in reversed(ctx[:-2]):
+        if lo is None and p.mnemonic == 'add' and p.op_str.startswith(f'{tb_reg}, {tb_reg}, #'): lo = p.operands[2].imm
+        elif lo is not None and p.mnemonic == 'adrp' and p.op_str.startswith(f'{tb_reg}, '): page = p.operands[1].imm; break
+    if page is None: return None
+    tb = page + lo
+    if tb < 0 or tb + 4 * n > len(IMG): return None
+    tgt = [tb + struct.unpack_from('<i', IMG, tb + 4 * i)[0] for i in range(n)]
+    at = {p.address for p in insl}
+    if not all(fa <= t < fb and t in at for t in tgt): return None
+    print(f'jump table {insl[j].address:x}: {n} entries from a masked index (masked_table)')
+    return tgt
 def jump_masked_pred(insl, j):
     """The offset-table form whose bounds check is on a masked copy of the index made in the block itself, while the index register was masked in the one block that branches here
     (FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition 1.0.0 main+0x2d103cc: and x6,x17,#0x7ff; ubfx w18,w17,#0xb,#2; cbz w18,#0x2d103b8 at main+0x2d1024c, then at main+0x2d103b8
@@ -1888,6 +2235,7 @@ def analyse_fn(fa, fb):
                     if scheduled := jump_scheduled_offsets(insl, j, IMG, MOD.segments[1], bounds):
                         tgt, scheduled_dispatches[ins.address] = scheduled
                 if not tgt: tgt = jump_guarded_paths(insl, j)   # PEANUTS(upstream-candidate): the same bounds check on each path into the load, the index copied before them all
+                if not tgt: tgt = masked_table(insl, j, 0, len(IMG))   # DRAGON BALL FighterZ 1.33 main+0x252b78: the bound on a masked copy, the index masked again from the source
                 assert tgt, f'jump table {ins.address:x}'
                 tabjumps[ins.address] = tgt; continue
             jumps[ins.address] = (base, width)
@@ -2068,32 +2416,49 @@ obs += region_obs
 # and +0x40 for the previous guest tick. Stub bodies assembled with clang
 # A build's stubs are FRAME_STEP[build ID](ctx), from its patches.tsv step rows or its patches.py: ctx.here() / ctx.emit(word) assemble into the patch area, ctx.site(offset, original bytes) asserts a site and that it is
 # no rewrite site, ctx.put(offset, words, reason) writes it (listed with the cuts), ctx.state is the state page's offset, and ctx.render_scale = 1 marks a render-scale stub
+# step_* rows that never read the state page (no step_adrp of it, step_render_scale or step_reloc_site) are stubs without a frame clock: the same sites, puts and
+# patch area, but no state page is reserved and the fixups name none (no FPS_STATE_OFF), so a build-gated code fix that does not fit at its site can be rows too
 FRAME_STEP = PATCHES['FRAME_STEP']
 FS_STATE_OFF = 0
 RENDER_SCALE = 0   # 1 = the build has a render-scale stub (state +0x10): the fixups table says so (RENDER_SCALE), and the iOS launcher offers the setting (dm/games/settings.tsv)
 OOT_PATCHES = 0
 LIMIT_STATE = 0    # expose the selected host limit without enabling whole-vsync pacing
-if BUILD_ID in FRAME_STEP and NAME == 'main':
+USE_FS_STATE = 0   # 1 = a stub reads ctx.state (or sets render_scale / limit_only); omit FPS_STATE_OFF for helper-only stubs
+if FS_CLOCK:
     FS_STATE_OFF = KEY_PAGE_OFF + 0x4000
     if FAR:
         # The loader supplies zero-filled BSS/key pages for a front patch area.
         # Reserve the frame state after the key page there too; stubs reach it by ADRP.
         IMAGE_SIZE = FS_STATE_OFF + 0x4000
     assert FS_STATE_OFF % 0x1000 == 0 and (FAR or FS_STATE_OFF + 0x48 <= PATCH_OFF) and not any(IMG[FS_STATE_OFF:]), 'frame step state page'
-    def fs_site(off, orig):
-        ob = bytes.fromhex(orig)
-        assert IMG[off:off + len(ob)] == ob, f'frame step original bytes mismatch {off:#x}: {bytes(IMG[off:off + len(ob)]).hex()}'
-        for o in range(off, off + len(ob), 4):
-            assert o not in kinds and not any(seg[0].address <= o < seg[-1].address + 4 for seg in windows), f'frame step site is a rewrite site {o:#x}'
-    def fs_put(off, words, why):
-        old = bytes(IMG[off:off + 4 * len(words)])
-        for i, w in enumerate(words): struct.pack_into('<I', IMG, off + 4 * i, w)
-        cuts.append((off, old.hex(), bytes(IMG[off:off + 4 * len(words)]).hex(), why)); stat('frame_step')
+def fs_site(off, orig):
+    ob = bytes.fromhex(orig)
+    assert IMG[off:off + len(ob)] == ob, f'frame step original bytes mismatch {off:#x}: {bytes(IMG[off:off + len(ob)]).hex()}'
+    for o in range(off, off + len(ob), 4):
+        assert o not in kinds and not any(seg[0].address <= o < seg[-1].address + 4 for seg in windows), f'frame step site is a rewrite site {o:#x}'
+def fs_put(off, words, why, kind='frame_step'):
+    old = bytes(IMG[off:off + 4 * len(words)])
+    for i, w in enumerate(words): struct.pack_into('<I', IMG, off + 4 * i, w)
+    cuts.append((off, old.hex(), bytes(IMG[off:off + 4 * len(words)]).hex(), why)); stat(kind)
+class _FsCtx:   # tracks whether a build's FRAME_STEP stubs read the frame-step state page
+    def __init__(self):
+        self.here, self.emit, self.site, self.put = here, emit, fs_site, fs_put
+        self.render_scale = self.oot_patches = self.limit_only = self.used_state = 0
+        self.counter = lambda reg, off: emit_registered_gate('cntpct', reg, off)
+        self.build_id = MOD.build_id.hex()
+    @property
+    def state(self):
+        self.used_state = 1
+        return FS_STATE_OFF
 if FS_STATE_OFF:   # the build's stubs (FRAME_STEP of its patch file)
-    use_area(0); fs = types.SimpleNamespace(here=here, emit=emit, site=fs_site, put=fs_put, state=FS_STATE_OFF, render_scale=0,
-                                           counter=lambda reg, off: emit_registered_gate('cntpct', reg, off),
-                                           build_id=MOD.build_id.hex(), oot_patches=0, limit_only=0)
+    use_area(0); fs = _FsCtx()
     FRAME_STEP[BUILD_ID](fs); RENDER_SCALE = fs.render_scale; OOT_PATCHES = fs.oot_patches; LIMIT_STATE = fs.limit_only
+    USE_FS_STATE = fs.used_state or RENDER_SCALE or LIMIT_STATE   # a patches.py FRAME_STEP may still never read the page: no FPS_STATE_OFF for it
+    # step_* rows: reserving the page (FS_CLOCK, from nso_match.py reads_state) and naming it to the host (USE_FS_STATE, from what the stubs did) agree
+    assert not hasattr(FRAME_STEP[BUILD_ID], 'reads_state') or FRAME_STEP[BUILD_ID].reads_state == bool(USE_FS_STATE), 'frame step reads_state'
+elif NAME == 'main' and BUILD_ID in FRAME_STEP:   # stubs without a clock: the same sites and patch area, no state page, nothing for the host's frame step (ctx.state is None)
+    use_area(0); FRAME_STEP[BUILD_ID](types.SimpleNamespace(here=here, emit=emit, site=fs_site, put=lambda off, words, why: fs_put(off, words, why, 'stub'), state=None,
+                                                            render_scale=0, build_id=MOD.build_id.hex()))
 
 # ---- Spin waits (every module) ----
 # A guest loop that polls memory until another thread changes it fills only its own core on the Switch, where any higher-priority thread pinned there preempts it, so the
@@ -2662,11 +3027,14 @@ with open(P('fixups.tsv'), 'w', encoding='utf-8', newline='\n') as f:
     for k in KEY_INDEX: f.write(f'# KEY_{k}_IDX\t{KEY_INDEX[k]}\n')
     if TARGET == 'android': f.write('# TARGET_ANDROID\t1\n')   # the slot base of Targets above: an Apple host refuses this module, an Android host every other
     if TARGET == 'windows': f.write('# TARGET_WINDOWS\t1\n')
-    if FS_STATE_OFF:
+    if FS_STATE_OFF and USE_FS_STATE:
         key = 'FPS_LIMIT_STATE_OFF' if LIMIT_STATE else 'FPS_STATE_OFF'
         f.write(f'# {key}\t{FS_STATE_OFF:#x}\n')
     if OOT_PATCHES: f.write('# OOT_PATCHES\t1\n')
+    if UE_SELF[0]: f.write(f'# UE_MALLOC_SELF\t{UE_SELF[0]:#x}\n# UE_MALLOC_SELF_PTR\t{UE_SELF[1]:#x}\n')   # what the cut constructor would have published (ue_malloc.self_stores)
+    if UE_TLS: f.write(f'# UE_TLS_ALLOC\t{UE_TLS[0]:#x}\n# UE_TLS_FREE\t{UE_TLS[1]:#x}\n')   # the thread-local allocator pair over the cut object (ue_malloc.tls_pair)
     if UE_CALLS: f.write(f'# UE_MALLOC_VT\t{UE_VT:#x}\n# UE_MALLOC_SLOT\t{UE_SLOT:#x}\n')   # PEANUTS: UE_CALLS. Unreal's FMallocBinned3 (ue_malloc.py): its vtable and the slot of its name getter, which names the slot layout
+    if UE3_GMALLOC: f.write(f'# UE3_GMALLOC_OBJ\t{UE3_GMALLOC[0]:#x}\n# UE3_GMALLOC_VT\t{UE3_GMALLOC[1]:#x}\n# UE3_GMALLOC_CUT\t{UE3_GMALLOC[2]:#x}\n')   # UE3's GMalloc setup cut (rule ue3_gmalloc): the object, its vtable and the cut, for the host's allocator (hle_uemalloc.c)
     if FPS_TARGET_PTR is not None: f.write(f'# FPS_TARGET_PTR\t{FPS_TARGET_PTR:#x}\n# FPS_TARGET_FIELD\t{FPS_TARGET_FIELD:#x}\n')   # a target frame rate the game steps by (fps_target.py)
     for n, o in UE_CVARS.items(): f.write(f'# UE_CVAR:{n}\t{o:#x}\n')   # Unreal console variables (ue_cvar.py): the TAutoConsoleVariable registered under each name
     if RENDER_SCALE: f.write('# RENDER_SCALE\t1\n')   # a render-scale stub reads state +0x10 (the loader ignores the key; dm/games/settings.py offers the setting by it)

@@ -85,9 +85,15 @@ public final class BuildService extends Service {
     private volatile String lastMessage = "";
     // The game's build log (BuildLog, Share build log): what this run did, in <app files>/build-logs/<title ID>.log beside logcat
     private volatile String logId;
+    private int notCaptured;   // PEANUTS: run-time shaders the capture start did not reach, left out of this build's pack (stepRuntimeShaders)
     private long runStart;
     private String logKey = "";
     private volatile boolean afterFailedPrepare;   // the companion installs after Prepare failed: the build stopped in Prepare, so its step stays Prepare's (#1442)
+    // #2603: this run imports a .nup in place of playing the NSP/XCI directly because the game holds other programs this app runs (directTakes), with the .nup's
+    // size for the card's words; and the direct folder the .nup replaces, which goes only once this build has ended ready
+    private String nupForPrograms;
+    private long nupForProgramsBytes;
+    private File directToDrop;
     private int logBucket = -1;
     // The wait between two games: the readings PackPolicy decides on, what the queue waits for now
     private final Object waitLock = new Object();
@@ -520,8 +526,8 @@ public final class BuildService extends Service {
     private File importPart(BuildRequest r) {
         if (r == null || !r.needsImport()) return null;
         File buildGameDir = destination(r), replace = r.replaceNup;
-        File out = replace != null ? replace.getAbsoluteFile() : buildGameDir != null ? new File(buildGameDir, r.fileName() + ".nup")
-                : r.gameDir == null ? null : new File(new File(r.gameDir, r.fileName()), r.fileName() + ".nup");
+        File out = replace != null ? replace.getAbsoluteFile() : buildGameDir != null ? new File(buildGameDir, nupName(r) + ".nup")
+                : r.gameDir == null ? null : new File(new File(r.gameDir, nupName(r)), nupName(r) + ".nup");
         return out == null ? null : new File(out.getParentFile(), out.getName() + ".part");
     }
 
@@ -571,6 +577,7 @@ public final class BuildService extends Service {
     /** The run's first lines: what was asked, from what files, into which folders, with how much memory and space */
     private void logStart(BuildRequest r) {
         runStart = System.currentTimeMillis();
+        notCaptured = 0;   // PEANUTS
         logKey = "";
         logBucket = -1;
         log(BuildLog.START + "build of " + name + " (" + r.titleId + "), " + Upstream.buildTag(this) + ", engine " + dev.nxnative.android.BuildConfig.NX_PACK_ENGINE
@@ -600,9 +607,14 @@ public final class BuildService extends Service {
     /**
      * What the ready message adds when the shader library was written without some shaders (they did not translate or validate, and the build went on with Try
      * anyway): the count, so a build that ends as ready does not hide them. Final Fantasy Resonance was "ready" with 115 of 73,496 left out, Octopath Traveler 0
-     * with 2,142 of 10,324, and only ondevice/logs/shaders.log said so. Empty when all were built
+     * with 2,142 of 10,324, and only ondevice/logs/shaders.log said so. Empty when all were built.
+     * PEANUTS: the run-time shaders the capture start did not reach too (notCaptured)
      */
     private String shadersLeftOut(BuildRequest r, File dump) {
+        return shadersNotMade(r, dump) + (notCaptured > 0 ? String.format(Locale.ROOT, " %,d of the shaders it makes while it runs were not made in the build, so some effects may not show.", notCaptured) : "");
+    }
+
+    private String shadersNotMade(BuildRequest r, File dump) {
         try {
             File work = Upstream.workOf(dump, r.titleId);
             long[] f = RuntimeShaders.failed(Upstream.jobFileOf(work));
@@ -636,7 +648,7 @@ public final class BuildService extends Service {
     }
 
     /**
-     * What the ready message adds when the build took part of its work from earlier builds (issue #120, peanuts/docs/INCREMENTAL-BUILD.md): how long it took and what
+     * What the ready message adds when the build took part of its work from earlier builds (issue #120, peanuts-docs/development/INCREMENTAL-BUILD.md): how long it took and what
      * came from them, read from this build's step logs (BuildReuse). Empty for a build that kept nothing, or when the logs cannot be found
      */
     private String reused(BuildRequest r, File dump) {
@@ -670,6 +682,9 @@ public final class BuildService extends Service {
         String message;
         String code = BuildListener.OTHER;
         logId = r.titleId;
+        nupForPrograms = null;
+        nupForProgramsBytes = 0;
+        directToDrop = null;
         logStart(r);
         if (!place.isEmpty()) log("queue: " + place);
         BuildHistory h = BuildPipeline.history(this);   // this device's own times (BuildTime.measured), the fallback's where it timed none
@@ -705,7 +720,7 @@ public final class BuildService extends Service {
                 prepareFailed = e;   // the companion is still installed (it goes beside the dump's work folder, which Prepare made): the next Build has only the pack left to do
             }
             if (cancelled) throw new BuildListener.Failure("Build cancelled.", BuildListener.CANCELLED);
-            GameEnv.ensureFonts(this, r.titleId);
+            GameEnv.ensureDefaults(this, r.titleId);
             GameEnv.ensureBuildId(this, r.titleId, dump);
             afterFailedPrepare = prepareFailed != null;
             try {
@@ -721,12 +736,18 @@ public final class BuildService extends Service {
             if (prepareFailed != null) throw prepareFailed;
             if (!Kits.remote()) GenericProfile.forget(pack);
             try { Kits.keep(this, r.titleId, pack); } catch (IOException e) { log("build kit: its play files were not kept in the pack (" + e.getMessage() + ")"); }   // play takes them from the APK then
+            String nupNote = nupForPrograms == null ? "" : " It plays from one .nup" + (nupForProgramsBytes > 0 ? " of about " + Reimport.size(nupForProgramsBytes) : "")
+                    + " because it holds other games too, which playing its NSP directly leaves out.";   // #2603: why it is not played directly
             ok = true;
-            message = name + " is ready to play." + reused(r, dump) + shadersLeftOut(r, dump) + Kits.builtWith(this, r.titleId);
+            message = name + " is ready to play." + reused(r, dump) + shadersLeftOut(r, dump) + r.leftOutNote() + Kits.builtWith(this, r.titleId) + nupNote;
             progress("done", 100, message);
             dev.peanuts.ui.CrackedCount.never(() -> cracked(r, dump, startedAt), e -> Log.w(TAG, "peanuts cracked: the build is not counted: " + e));   // after done; a failure in it is logged, never the build's
             startCheck(r, dump);
             dev.peanuts.launch.FrontendFolder.changed(this);   // the game is on Home now: its entry in the Frontend folder
+            if (directToDrop != null) {   // the .nup build has ended ready: the direct folder it replaces is no longer needed
+                NspDirect.deleteDirectDir(directToDrop);
+                log("import: the direct NSP/XCI folder the .nup replaces is deleted now that the build is ready: " + directToDrop);
+            }
         } catch (IOException e) {
             message = e.getMessage() == null ? e.toString() : e.getMessage();
             code = category(e);
@@ -762,9 +783,23 @@ public final class BuildService extends Service {
         CompressedDumpFallback(String msg) { super(msg); }
     }
 
+    /** The title the import takes from the files: r.titleId, or a collection's game's application (Upstream.collectionApp), whose one .nup holds every game of it */
+    static String importId(BuildRequest r) {
+        String app = Upstream.collectionApp(r.titleId);
+        return app != null ? app : r.titleId;
+    }
+
+    /** The imported .nup's file and folder name: BuildRequest.fileName, or a collection's application ID, so its games share one .nup */
+    static String nupName(BuildRequest r) {
+        String id = importId(r);
+        return id.equals(r.titleId) ? r.fileName() : id;
+    }
+
     /** (a) the .nup or direct NSP/XCI ExeFS folder from an NSP/XCI, or the base as it is */
     private File stepImport(BuildRequest r) throws IOException {
         if (r.base == null || !r.base.exists()) throw new BuildListener.Failure("The game's base file is missing." + (r.base == null ? "" : "\n" + r.base), BuildListener.FILE_MISSING);
+        if (r.plainNsp && (r.update != null || !r.dlcs.isEmpty()))
+            throw new BuildListener.Failure("This plaintext NSP uses its own game version. Open the game's page and start a new build.", BuildListener.INVALID_DUMP);
         if (r.update != null && !r.update.exists()) throw new BuildListener.Failure("The game's update file is missing.\n" + r.update, BuildListener.FILE_MISSING);
         if (NspDirect.isDirect(r.base)) {
             NspDirect.Manifest cur = NspDirect.read(r.base);
@@ -797,13 +832,14 @@ public final class BuildService extends Service {
             File buildGameDir = destination(r);
             File dir = buildGameDir != null ? buildGameDir : r.base.getParentFile();
             if (dir == null) throw new IOException("The app cannot tell where to save the imported game. " + Prepare.RETRY_SHARE);
-            File out = new File(dir, r.fileName() + ".nup");
+            File out = new File(dir, nupName(r) + ".nup");
             File packVolume = buildGameDir != null ? new File(buildGameDir, "pack") : getExternalFilesDir(null);
             File nup = runNupImport(r, desired, dir, out, false, dir, packVolume);
-            NspDirect.deleteDirectDir(r.base);
+            directToDrop = r.base;   // it still plays the game as it was built: it goes only once the build of the .nup has ended ready (run)
+            log("import: the direct NSP/XCI folder stays until the build of the .nup is ready: " + r.base);
             return nup;
         }
-        if (!r.needsImport()) { log("import: not needed, the base is a .nup or a dump"); progress("import", percent.skip(BuildPercent.IMPORT, SystemClock.elapsedRealtime()), "Game files ready"); return r.base; }
+        if (!r.needsImport()) { log("import: not needed, the base is a .nup, a dump or a plaintext NSP, used in place"); for (File f : r.leftOut()) log("import: left out, a dump folder takes in only what it holds: " + f); progress("import", percent.skip(BuildPercent.IMPORT, SystemClock.elapsedRealtime()), "Game files ready"); return r.base; }
         // PEANUTS: a build folder (Settings - Library - Build folder), when set, is where this title's .nup and pack both go (<build folder>/<title ID>/),
         // instead of beside the game and in the app's own storage; PeanutsPrefs.buildGameDir validates the title ID and returns null without one set
         File buildGameDir = destination(r);
@@ -816,10 +852,11 @@ public final class BuildService extends Service {
         // PEANUTS: both volumes move to the build folder when it is set (the .nup and the pack land under the same <title ID> folder there)
         File importDest = again ? replace.getAbsoluteFile().getParentFile() : buildGameDir != null ? buildGameDir : r.gameDir;
         File packVolume = buildGameDir != null ? new File(buildGameDir, "pack") : getExternalFilesDir(null);
-        File dir = again ? importDest : buildGameDir != null ? buildGameDir : new File(r.gameDir, r.fileName()), out = again ? replace : new File(dir, r.fileName() + ".nup");
+        File dir = again ? importDest : buildGameDir != null ? buildGameDir : new File(r.gameDir, nupName(r)), out = again ? replace : new File(dir, nupName(r) + ".nup");
         if (dir == null) throw new IOException("The app cannot tell where to save the imported game. " + Prepare.RETRY_SHARE + "\n" + out);
-        // Direct NSP/XCI mode (zero RomFS copy): extracts only ExeFS + control + nsp-direct.tsv into <dir>/direct/
-        if (!again && dev.peanuts.PeanutsPrefs.directNsp(this) && NspDirect.canDirect(inputs) && directTakes(r, inputs)) {
+        // Direct NSP/XCI mode (zero RomFS copy): extracts only ExeFS + control + nsp-direct.tsv into <dir>/direct/. Not for a collection's game: its
+        // program's job reads program/<n>/ of a .nup (DumpCheck.checkProgram)
+        if (!again && importId(r).equals(r.titleId) && dev.peanuts.PeanutsPrefs.directNsp(this) && NspDirect.canDirect(inputs) && directTakes(r, inputs)) {
             File directDir = new File(dir, "direct");
             if (NspDirect.upToDate(directDir, inputs)) {
                 log("import: direct NSP/XCI already up to date: " + directDir);
@@ -871,7 +908,7 @@ public final class BuildService extends Service {
     /** Whether the .nup that is there has what this build takes in (a choice of the game page changed since, issue #867); true when the files cannot be read */
     private boolean holds(File nup, BuildRequest r, List<File> inputs) {
         if (!Importer.available() || !dev.peanuts.ui.ImporterPort.ensureKeys(this)) return true;
-        boolean same = r.take.holds(Upstream.nupParts(nup), Importer.parts(inputs, r.titleId));
+        boolean same = r.take.holds(Upstream.nupParts(nup), Importer.parts(inputs, importId(r)));
         if (!same) log("import: the .nup that is there does not hold what was chosen, so the game is imported again: " + nup);
         return same;
     }
@@ -881,9 +918,17 @@ public final class BuildService extends Service {
      * cannot be read with a choice, so the build imports a .nup that honours it
      */
     private boolean directTakes(BuildRequest r, List<File> inputs) {
+        // a game with other programs this app runs (SONIC X SHADOW GENERATIONS' Sonic Generations, #2603): direct reads only program 0's code and RomFS, so the
+        // others would never be built or found; a .nup holds every program, and the packer builds each after the game's own (PackService.nextProgram)
+        String others = BuildPipeline.otherPrograms(r.titleId);
+        if (!others.isEmpty()) {
+            log("import: " + r.titleId + " holds other programs this app runs (" + others + "): playing its NSP/XCI directly reads program 0 only, so a .nup holds them all");
+            nupForPrograms = others;
+            return false;
+        }
         if (r.take.all()) return true;
         if (!Importer.available() || !dev.peanuts.ui.ImporterPort.ensureKeys(this)) return false;
-        boolean ok = r.take.asAll(Importer.parts(inputs, r.titleId));
+        boolean ok = r.take.asAll(Importer.parts(inputs, importId(r)));
         if (!ok) log("import: the update/DLC choice needs a .nup (direct takes the newest update and every DLC)");
         return ok;
     }
@@ -982,7 +1027,7 @@ public final class BuildService extends Service {
             if (Importer.keys(keys) != 0) throw new IOException("The app could not read your keys. Add them again in Settings › Console, then tap Retry.\n" + Importer.lastError());
             log("import: keys loaded");
             iw.heard();
-            sized = Importer.sizes(inputs, r.titleId, r.take);
+            sized = Importer.sizes(inputs, importId(r), r.take);
             iw.heard();
         } catch (ReflectiveOperationException e) {
             throw new IOException("The import could not start because of a problem in the app. " + Prepare.RETRY_SHARE + "\n" + e.getMessage());
@@ -990,6 +1035,8 @@ public final class BuildService extends Service {
         final long nupBytes = sized[0], unpackBytes = sized[1], checkBytes = sized[2];
         percent.importSize(nupBytes + unpackBytes + checkBytes);   // what the importer reads and writes: the import's planned time (BuildPercent)
         long importNeed = nupBytes + unpackBytes;   // on the .nup's volume while it imports
+        if (nupForPrograms != null) nupForProgramsBytes = nupBytes;
+        final String forAll = nupForPrograms == null ? "" : "One .nup for all of its games, about " + Reimport.size(nupBytes) + ". ";   // #2603: why it is not played directly
         // SpaceEstimate's pre-flight (P4): warn-only (found in review — the multiplier is uncalibrated, so it never blocks Build; a real
         // ENOSPC further down still fails with OUT_OF_SPACE through category()). getExternalFilesDir(null), not getFilesDir(): AppStorage puts the pack there
         // (found in review). Importing: the pack's basis is the merged .nup's own size, the game-folder check's need that and the unpacking
@@ -1013,7 +1060,8 @@ public final class BuildService extends Service {
                 log("space: " + BuildLogBundle.size(free + left) + " free in " + dir + ", the import needs " + BuildLogBundle.size(importNeed) + ": not started");
                 throw new BuildListener.Failure("Not enough free space to import " + name + ": its game file needs about " + Reimport.size(importNeed)
                         + (unpackBytes > 0 ? " while the compressed files are unpacked" : "") + ", and " + Reimport.size(free + left) + " is free"
-                        + ". Nothing was written. Free up some space, then tap Retry.\n" + dir, BuildListener.OUT_OF_SPACE);
+                        + ". Nothing was written." + (nupForPrograms == null ? "" : " It needs a .nup because it holds other games too, which playing its NSP directly leaves out.")
+                        + " Free up some space, then tap Retry.\n" + dir, BuildListener.OUT_OF_SPACE);
             }
         }
         long importStart = System.currentTimeMillis();
@@ -1037,7 +1085,7 @@ public final class BuildService extends Service {
             final long[] last = {0};
             final String[] lastStep = {""};
             if (cancelled) throw new BuildListener.Failure("Build cancelled." + kept, BuildListener.CANCELLED);
-            int rc = Importer.writeNup(tmp, inputs, r.titleId, r.take, (step, done, total) -> {
+            int rc = Importer.writeNup(tmp, inputs, importId(r), r.take, (step, done, total) -> {
                 iw.heard();
                 long now = System.currentTimeMillis();
                 boolean newStep = !step.equals(lastStep[0]) && (step.startsWith("unpack/") || step.startsWith("check/"));
@@ -1046,7 +1094,7 @@ public final class BuildService extends Service {
                 if (now - last[0] < 250 && done < total && !newStep) return;
                 last[0] = now;
                 progress("import", percent.at(BuildPercent.IMPORT, Compressed.percent(step, done, total, unpackBytes + checkBytes, nupBytes, 1001) / 1000.0, SystemClock.elapsedRealtime()),
-                        Compressed.stepText(step, done, total));
+                        forAll + Compressed.stepText(step, done, total));
             });
             if (cancelled) { tmp.delete(); deleteUnpacked(tmp); throw new BuildListener.Failure("Build cancelled." + kept, BuildListener.CANCELLED); }
             // the watchdog asked it to stop, and it did (an import that finished meanwhile is kept): Retry, since a stopped import starts over and what it
@@ -1106,11 +1154,15 @@ public final class BuildService extends Service {
     /** The packs made from this game file get PackNote's stale row: the pack of the job beside it, and the pack the launcher would start it with */
     private void markPacksStale(BuildRequest r, File nup) {
         java.util.Set<File> packs = new java.util.LinkedHashSet<>();
-        try {
-            File jf = Upstream.jobFileOf(Upstream.workOf(nup, r.titleId));
-            if (jf.isFile()) packs.add(Upstream.jobPack(Upstream.jobRead(jf)));
-        } catch (ReflectiveOperationException | RuntimeException e) { /* no job, or one of another format: the pack below is enough */ }
-        try { packs.add(Upstream.packFor(this, nup, r.titleId)); } catch (ReflectiveOperationException | RuntimeException e) { /* no pack found */ }
+        java.util.List<String> ids = importId(r).equals(r.titleId) ? java.util.Collections.singletonList(r.titleId) : Upstream.collectionGames(nup);   // a collection's .nup: every game's pack
+        if (!ids.contains(r.titleId)) { ids = new java.util.ArrayList<>(ids); ids.add(r.titleId); }
+        for (String id : ids) {
+            try {
+                File jf = Upstream.jobFileOf(Upstream.workOf(nup, id));
+                if (jf.isFile()) packs.add(Upstream.jobPack(Upstream.jobRead(jf)));
+            } catch (ReflectiveOperationException | RuntimeException e) { /* no job, or one of another format: the pack below is enough */ }
+            try { packs.add(Upstream.packFor(this, nup, id)); } catch (ReflectiveOperationException | RuntimeException e) { /* no pack found */ }
+        }
         for (File p : packs) {
             try { if (p != null && PackNote.markStale(p)) log("import: the pack " + p + " is of the old game file: its shaders are made again"); }
             catch (IOException e) { log("import: cannot mark " + p + ": " + e.getMessage()); }
@@ -1165,12 +1217,14 @@ public final class BuildService extends Service {
         File rebuilt = stepPrepare(r, dump);
         int left = RuntimeShaders.missing(jobFile);
         int runtimeLeft = RuntimeShaders.missingInPack(this, r.titleId, rebuilt);
-        if (runtimeLeft > 0) throw new IOException(String.format(Locale.ROOT, "Finishing graphics setup stopped with %,d shaders still missing, so some text or graphics may not show. ", runtimeLeft) + Prepare.RETRY_SHARE);
         // Shaders still missing after the capture: when the capture made a difference (fewer missing), or its captures were already there from an earlier
-        // build, the rest are not run-time shaders (no game run makes them, as Mario Kart 8 Deluxe's 135 of another version): the pack is kept, with a log
-        // line, instead of asking for a Build again that could never get further. Only a capture that changed nothing on its first try is an error.
-        if (left > 0 && (left < need || before >= need)) { log("runtime shaders: " + left + " of " + name + "'s shaders are still missing after the capture; they are not made at run time, the pack is kept"); return rebuilt; }
-        if (left > 0) throw new IOException(String.format(Locale.ROOT, "Finishing graphics setup stopped with %,d shaders still missing, so some text or graphics may not show. ", left) + Prepare.RETRY_SHARE);
+        // build, no Build again could get further: the pack is kept, with a log line. Only a capture that changed nothing on its first try is an error.
+        // PEANUTS: run-time shaders too, when a Retry would start no new capture (RuntimeShaderMap.stillMissing, issue #1764): a start of 150 s can miss some
+        int stop = RuntimeShaderMap.stillMissing(need, before, RuntimeShaders.captured(RuntimeShaders.captureDir(work)), left, runtimeLeft);
+        if (stop > 0) throw new IOException(String.format(Locale.ROOT, "Finishing graphics setup stopped with %,d shaders still missing, so some text or graphics may not show. ", stop) + Prepare.RETRY_SHARE);
+        notCaptured = runtimeLeft;
+        if (runtimeLeft > 0) log("runtime shaders: " + runtimeLeft + " of " + name + "'s run-time shaders were not compiled in the capture start; the host skips their draws where the game uses them. The pack is kept");
+        else if (left > 0) log("runtime shaders: " + left + " of " + name + "'s shaders are still missing after the capture; they are not made at run time, the pack is kept");
         return rebuilt;
     }
 
@@ -1195,6 +1249,13 @@ public final class BuildService extends Service {
         if (!Kits.remote()) return;
         progress("import", percent.hold(SystemClock.elapsedRealtime()), "Getting the build kit");
         Kits.fetch(this, r.titleId, name, (done, total) -> progress("import", percent.hold(SystemClock.elapsedRealtime()), "Getting the build kit, " + BuildLogBundle.size(done) + " of " + BuildLogBundle.size(total)), this::log);
+        // PEANUTS: the kits of the game's other programs (Kits.programs), now, while downloads are allowed: program n's build runs after this one in the packer's
+        // process, which asks no one. One that cannot be had now is logged; that program's build gets it then, or says why it cannot
+        for (String id : Kits.programs(this, r.titleId)) {
+            String program = name + " (program " + (Long.parseUnsignedLong(id, 16) & 0xF) + ", " + id + ")";
+            try { Kits.fetch(this, id, program, (done, total) -> { }, this::log); }
+            catch (IOException e) { log("build kit: " + program + ": not downloaded now: " + e.getMessage()); }
+        }
     }
 
     private void stepCompanion(BuildRequest r, File pack) throws IOException {

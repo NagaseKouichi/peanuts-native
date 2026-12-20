@@ -35,12 +35,12 @@ class RuntimeProfileRegions(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
 
     def test_layout_guards(self):
-        # today's layout packs; a key inserted before rt_pool, an appended string, or an appended field without a SCALAR row is refused before generating
+        # today's layout packs; a key inserted before drs_ctl, an appended string, or an appended field without a SCALAR row is refused before generating
         self.assertEqual(gen.layout_problems(), [])
         keep = (list(gen.LAYOUT), dict(gen.SCALAR), dict(gen.FIELD_MACRO))
         try:
             gen.LAYOUT.insert(5, ('early_key', 'u32')); gen.FIELD_MACRO['early_key'] = 'EARLY_KEY'
-            self.assertIn('inserted before rt_pool', ' '.join(gen.layout_problems()))
+            self.assertIn('inserted before drs_ctl', ' '.join(gen.layout_problems()))
             gen.LAYOUT[:] = keep[0] + [('text_key', 'char[16]')]; gen.FIELD_MACRO['text_key'] = 'TEXT_KEY'
             self.assertIn('is a number (u32 or u64)', ' '.join(gen.layout_problems()))
             gen.LAYOUT[:] = keep[0] + [('lonely_key', 'u32')]

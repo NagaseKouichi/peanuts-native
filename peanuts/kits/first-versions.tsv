@@ -36,4 +36,6 @@ binding_key	purpose	0.2.0
 binding_key	what	0.2.0
 binding_key	why	0.2.0
 patch_rule	unity_tsb	0.2.0
-profile_schema	52504e506434e3b5	0.2.0
+patch_rule	ue3_task_ring	0.2.0
+patch_rule	ue3_gmalloc	0.2.0
+profile_schema	52504e50828b4e5c	0.2.0

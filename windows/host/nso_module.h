@@ -48,7 +48,7 @@ public:
     std::optional<int64_t> code_offset(uint64_t address) const noexcept;
     const GuestGate *gate_at(const void *pc) const noexcept;
     const auto &regions() const noexcept { return regions_; }
-    bool uses_frame_clock() const noexcept { return bool(frame_clock_); }
+    unsigned present_interval(unsigned requested) noexcept;
     void record_presented_frame() noexcept;
 
 private:
@@ -64,6 +64,7 @@ private:
     std::unique_ptr<FrameClock> frame_clock_;
     std::unique_ptr<ElapsedTrace> elapsed_trace_;
     uint32_t *movie_flag_ = nullptr;
+    uint32_t *fixed_step_ = nullptr;
     std::vector<uint16_t *> frame_limits_;
     uint16_t frame_limit_value_ = 0;
     std::array<GuestRegion, 3> regions_{};

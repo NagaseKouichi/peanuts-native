@@ -1,0 +1,33 @@
+# Game profile of Is This Seat Taken? (Switch, update v65536 = 1.0.1), Unity 2022.3.58f1 (IL2CPP), SDK 19.3.9, NVN.
+# Made from the survey with dm/games/profile_guess.py; README.md beside this file.
+
+# ---- Identity ----
+title_id	0100B1F023E08000
+program_id	0100B1F023E08000
+
+# ---- App ----
+name	Is This Seat Taken?
+ipa	IsThisSeatTaken.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v65536	1.0.1	main=a9510b2544751edb00bbee2fe7c164b7	subsdk0=e2970aa61f198ea32fbb247932d90406	sdk=d83a56a5558798414c78ec722867a7da
+package	v65536
+shader_versions	v65536
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 sdk
+romfs_marker	Data/sharedassets0.resource
+zip_store	.assets:.dat:.json:.png:.resource:.ress
+
+# ---- Memory ----
+# the NPDM declares 16 MB of system resource (virtual address memory) and main sets a heap: a 5 GB block with a large alias region; the heap check sizes the heap region from the heap the game asks for
+mem_reserve	0x140000000
+mem_alias	0x118000000
+# the NPDM declares 16 MB of system resource
+sys_resource	0x1000000
+
+# ---- Shader split ----
+shader_groups	/Data/=data
+shader_note	Is This Seat Taken? shaders

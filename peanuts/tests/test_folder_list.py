@@ -69,7 +69,7 @@ class Keep(unittest.TestCase):
     def test_pickers_keep_their_request_codes(self):
         kinds = (FOLDERS / 'FolderKinds.java').read_text(encoding='utf-8')
         codes = dict(re.findall(r'new FolderKind\("(\w+)",[^;]*?"Pick [^"]+", (\d+),', kinds, re.S))
-        self.assertEqual(codes, {'games': '61', 'addons': '62', 'builds': '68', 'media': '75', 'frontend': '74'})
+        self.assertEqual(codes, {'games': '61', 'addons': '62', 'builds': '68', 'saves': '76', 'media': '75', 'frontend': '74'})
         lib = src('ui/LibrarySettings.java')
         self.assertIn('FolderKinds.ofRequest(request)', lib)
         self.assertNotRegex(lib, r'\bREQ_(GAME|UPDATE_DIR|DLC_DIR|BUILD_DIR)\b')
@@ -88,12 +88,15 @@ class Keep(unittest.TestCase):
 
 class Text(unittest.TestCase):
     def test_ui_rules(self):
-        for f in (PEANUTS / 'ui/LibraryFolders.java', FOLDERS / 'FolderKinds.java', FOLDERS / 'FolderKind.java'):
+        saves = APP / 'main/java/dev/nxnative/android/DefaultSaves.java'   # the saves folder's dialogs (#1770)
+        for f in (PEANUTS / 'ui/LibraryFolders.java', FOLDERS / 'FolderKinds.java', FOLDERS / 'FolderKind.java', saves):
             text = f.read_text(encoding='utf-8')
-            strings = ''.join(re.findall(r'"((?:[^"\\]|\\.)*)"', text))
+            strings = ' '.join(re.findall(r'"((?:[^"\\]|\\.)*)"', text))
             for bad in ('·', '•', ' - ', '–', '—', '!', '…'):
                 self.assertNotIn(bad, strings, f'{f.name}: {bad!r} in its text')
             self.assertIsNone(re.search('[\U0001F300-\U0001FAFF☀-➿]', strings), f'{f.name}: an emoji in its text')
+            if f == saves:   # no word in capitals for stress (an acronym such as DLC is fine elsewhere)
+                self.assertIsNone(re.search(r'\b[A-Z]{3,}\b', strings.replace('d MMM yyyy, HH:mm', '')), f'{f.name}: a word in capitals in its text')
 
 
 if __name__ == '__main__':

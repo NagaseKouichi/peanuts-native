@@ -1,5 +1,5 @@
 #!/bin/sh
-# Peanuts Native: builds libdmsh_rwspin (rwspin.c: patch_nso.py's spin wait search in C, which patch_nso.py loads through ctypes; docs/reference/rewriter.md,
+# Peanuts Native: builds libdmsh_rwspin (rwspin.c: patch_nso.py's spin wait search in C, which patch_nso.py loads through ctypes; peanuts-docs/reference/rewriter.md,
 # "The spin wait search in C"). The library carries rwspin.c's SHA-256 (rws_source), which patch_nso.py (RWSPIN_SHA) and build.gradle check.
 # Usage: build.sh <output .so / .dylib> [compiler and its flags...]   (default: cc, the host's; the phone's: android/ondevice/build.sh passes
 #        <NDK>/clang --target=aarch64-linux-android33). A computer needs no build: patch_nso.py compiles rwspin.c into its cache folder itself.

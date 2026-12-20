@@ -90,7 +90,8 @@ static inline int fpw_parse(const char *spec, const char *build,
                            "elapsed_fps_f32", "flag_cap_u32_gt", "step_ticks_u32", // PEANUTS: integer fixed step
                            "target_offset_f32", "frame_offset_ms_f32", // PEANUTS: (fps + a) * b and b * 1000 / (fps + a)
                            "vsync_index_u32", // PEANUTS: 60 / fps - 1, a vsync count's index (Kirby Star Allies: 0 for 60, 1 for 30, 3 for 15)
-                           "vsync_floor_u32"}; // PEANUTS: Use a 60 Hz integer engine interval of at least one.
+                           "vsync_floor_u32", // PEANUTS: Use a 60 Hz integer engine interval of at least one.
+                           "zero_u8"}; // PEANUTS: one byte cleared, at any alignment (fpw_apply_bytes): INAZUMA ELEVEN: Victory Road's FPS lock flag
     for (unsigned i = 0; i < sizeof kinds / sizeof *kinds; i++)
       if (!strcmp(f[1], kinds[i]))
         r.kind = i + 1;
@@ -105,7 +106,7 @@ static inline int fpw_parse(const char *spec, const char *build,
     if (slash)
       *slash = 0;
     if (!fpw_hex(path, &r.offset) || (!r.aux && !r.offset) ||
-        (r.offset & (r.direct ? 3 : 7)))
+        (r.offset & (r.direct ? (r.kind == 22 ? 0 : 3) : 7)))   // PEANUTS: a zero_u8 field at any byte
       return -1;
     if (r.direct && slash)
       return -1;
@@ -138,7 +139,7 @@ static inline int fpw_parse(const char *spec, const char *build,
         return -1;
       r.ticks = (uint32_t)ticks;
       r.ticks_max = (uint32_t)ceiling;
-    } else if ((r.kind >= 6 && r.kind <= 10) || (r.kind >= 13 && r.kind != 20 && r.kind != 21)) { // PEANUTS: Integer vsync rows take no factors
+    } else if ((r.kind >= 6 && r.kind <= 10) || (r.kind >= 13 && r.kind != 20 && r.kind != 21 && r.kind != 22)) { // PEANUTS: Integer vsync rows take no factors
       if (!fpw_factors(f[4], &r.a, &r.b) ||
           (r.kind != 10 && r.kind != 14 && r.kind != 16 && r.a == 0))
         return -1;
@@ -193,13 +194,16 @@ typedef void (*fpw_write64_fn)(uint64_t, uint64_t);
  */
 struct fpw_step_filter {
   double sample[5];
+  double carry;
   unsigned count, next;
 };
+#define FPW_STEP_SNAP 0.1   // PEANUTS: fpw_step_whole: a pair step within 10 % of 1/fps is published in whole frames, with the difference carried
 // A pause or an invalid interval clears history and leaves the current pair.
 static inline int fpw_step_filter_push(struct fpw_step_filter *filter,
                                        double elapsed, double *step) {
   if (!isfinite(elapsed) || elapsed < .001 || elapsed > .25) {
     filter->count = filter->next = 0;
+    filter->carry = 0;
     return 0;
   }
   filter->sample[filter->next] = elapsed;
@@ -212,6 +216,24 @@ static inline int fpw_step_filter_push(struct fpw_step_filter *filter,
   *step = total / filter->count;
   return 1;
 }
+// PEANUTS: Wonder truncates the ratio to whole frames, so 0.98 becomes 0 (#533).
+// Carry the rounding difference so a phone holding about 55 fps at a 60 fps target
+// still advances the game clock in real time. Bound the debt from fast frames.
+static inline void fpw_step_whole(struct fpw_step_filter *filter, int fps,
+                                  double *step) {
+  if (fps < 15 || fps > 120) {
+    filter->carry = 0;
+    return;
+  }
+  double nominal = 1.0 / fps;
+  if (fabs(*step - nominal) > nominal * FPW_STEP_SNAP) {
+    filter->carry = 0;
+    return;
+  }
+  double total = *step + filter->carry;
+  *step = fmax(1.0, round(total / nominal)) * nominal;
+  filter->carry = fmax(-nominal, fmin(nominal, total - *step));
+}
 static inline int fpw_rate_ok(const struct fpw_rows *rows, int fps) {
   if (fps < 15 || fps > 120)
     return 0;
@@ -219,6 +241,16 @@ static inline int fpw_rate_ok(const struct fpw_rows *rows, int fps) {
     if ((rows->row[i].kind == 5 || rows->row[i].kind == 20) && 60 % fps) // PEANUTS: vsync_index_u32
       return 0;
   return 1;
+}
+// PEANUTS: the seconds a time_step_pair_f32 row publishes for this frame (fpw_apply_context_storage); 0 without such a row, or with no step to publish.
+static inline double fpw_pair_seconds(const struct fpw_rows *rows, int fps,
+                                      double pair_elapsed) {
+  if (!fpw_rate_ok(rows, fps) || !isfinite(pair_elapsed) || pair_elapsed <= 0)
+    return 0;
+  for (unsigned i = 0; i < rows->n; i++)
+    if (rows->row[i].kind == 13)
+      return pair_elapsed > rows->row[i].b ? rows->row[i].b : pair_elapsed;
+  return 0;
 }
 // PEANUTS: Apply the time-step ceiling even if the nominal floor exceeds it.
 static inline double fpw_clamp_step(double elapsed, double floor, double ceiling) {
@@ -269,7 +301,7 @@ static inline unsigned fpw_apply_context_storage(const struct fpw_rows *rows,
   unsigned applied = 0;
   for (unsigned i = 0; i < rows->n; i++) {
     const struct fpw_row *r = &rows->row[i];
-    if (r->kind == 10 || r->kind == 16)
+    if (r->kind == 10 || r->kind == 16 || r->kind == 22)   // PEANUTS: zero_u8: fpw_apply_bytes
       continue;
     uint64_t ptr = fpw_address(r, base, aux, read);
     if (r->kind == 13) {
@@ -277,8 +309,9 @@ static inline unsigned fpw_apply_context_storage(const struct fpw_rows *rows,
       if (!write64 || !ptr || (ptr & 7) || ptr > UINT64_MAX - 8 ||
           !isfinite(pair_elapsed) || pair_elapsed <= 0 || !read(ptr, &cur, 8))
         continue;
-      float seconds = (float)(pair_elapsed > r->b ? r->b : pair_elapsed);
-      float ratio = seconds * r->a;
+      double held = pair_elapsed > r->b ? r->b : pair_elapsed;
+      float seconds = (float)held;
+      float ratio = (float)(held * r->a);
       if (!isfinite(seconds) || !isfinite(ratio))
         continue;
       uint32_t lo, hi;
@@ -348,6 +381,27 @@ static inline unsigned fpw_apply_context_storage(const struct fpw_rows *rows,
         write(ptr + c * 4, value);
         applied++;
       }
+  }
+  return applied;
+}
+// PEANUTS: the zero_u8 rows, a byte each cleared through write8 (an atomic byte store: the neighbouring bytes are the game's), at any address; the
+// other kinds are fpw_apply_context_storage's. Returns how many bytes were written
+typedef void (*fpw_write8_fn)(uint64_t, uint8_t);
+static inline unsigned fpw_apply_bytes(const struct fpw_rows *rows, uint64_t base, uint64_t aux, int fps, fpw_read_fn read, fpw_write8_fn write8) {
+  if (!write8 || !fpw_rate_ok(rows, fps))
+    return 0;
+  unsigned applied = 0;
+  for (unsigned i = 0; i < rows->n; i++) {
+    const struct fpw_row *r = &rows->row[i];
+    if (r->kind != 22)
+      continue;
+    uint64_t ptr = fpw_address(r, base, aux, read);
+    if (!ptr || ptr > UINT64_MAX - r->copies)
+      continue;
+    for (unsigned c = 0; c < r->copies; c++) {
+      uint8_t cur;
+      if (read(ptr + c, &cur, 1) && cur) { write8(ptr + c, 0); applied++; }
+    }
   }
   return applied;
 }

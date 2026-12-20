@@ -17,14 +17,14 @@ Nothing beyond the profile the NSP script's survey guessed and the depth mode: n
 
 - RomFS: 1,718 files, 2.6 GB. Most of it is 1,674 UnityFS bundles (2.21 GB) under `Data/StreamingAssets/aa` (Addressables, `catalog.bin`), plus three FMOD banks and the player's `Data/*.assets` / `.resource` files.
 - The split finds 56,386 stage shaders: 27,834 vertex, 27,838 pixel, 713 compute and one geometry shader. All 56,386 build for the Mac. `c1_guard.py` lists 13,372 whose c1 reads are not proven bounded.
-- **Resolved by [integer entry points](../../../docs/reference/shaders.md#integer-entry-points-for-integer-colour-outputs): the street and the diner drew only fog.** URP writes its rendering-layers mask into an R8Uint target beside the float colour outputs: colour 1 in the forward pass, colours 4 and 5 in the deferred G-buffer. The 9,720 pixel shaders that do so write it from integer bits (`as_type<float>`). On an earlier nxnative (11be43d), Metal refused every one of their pipelines (float output into an R8Uint attachment), so only the fog layer reached the screen. That checkout needed a hand-written `shader_facts_manual.tsv` with 9,720 `{"fout": {...: "uint"}}` rows. `fs_uint`'s mixed entry point, `main0_m`, now covers exactly those 9,720 shaders by itself; 19,351 shaders also get `main0_u`.
+- **Resolved by [integer entry points](../../../peanuts-docs/reference/shaders.md#integer-entry-points-for-integer-colour-outputs): the street and the diner drew only fog.** URP writes its rendering-layers mask into an R8Uint target beside the float colour outputs: colour 1 in the forward pass, colours 4 and 5 in the deferred G-buffer. The 9,720 pixel shaders that do so write it from integer bits (`as_type<float>`). On an earlier nxnative (11be43d), Metal refused every one of their pipelines (float output into an R8Uint attachment), so only the fog layer reached the screen. That checkout needed a hand-written `shader_facts_manual.tsv` with 9,720 `{"fout": {...: "uint"}}` rows. `fs_uint`'s mixed entry point, `main0_m`, now covers exactly those 9,720 shaders by itself; 19,351 shaders also get `main0_u`.
 - Movies: the Team17 logo and the title screen's animated background are 1920x1080 VP8, decoded by libvpx.
 - A first `--platform mac` build on an M5 (10 cores) takes 45 minutes. The shader stage takes 35 of them: 18,221 Metal compiles, with the rest of the 56,386 shaders' MSL identical to one already compiled. The pipeline prebuild of 27,834 vertex / pixel pairs takes 8.
 - A first `--platform mac-app` build on the same M5 takes 47 minutes: the shader stage 37, the pipeline archive for its GPU 7 (`applegpu_g17g`: 27,091 bases from the 27,834 pairs, 1.0 GB; metal-tt peaked at about 4.9 GB of memory), the Mac host and the app (5.9 GB) the rest.
 
 ## Pipeline archive
 
-**Resolved by `depth_mode zero`.** The first `--platform mac-app` build made the app's archive for NVN's default depth mode (near = -w). The game sets near = 0, so its first start reported `made for ... depth near=-w ..., this run needs ... depth near=0 ...: the device builds` and prebuilt all 27,834 pairs before presenting a frame (no frame within 110 s on the M5). With `depth_mode zero` the archive is made for near = 0, and the first start reports `holds the bases of every shader pair (16 of 16 probed bases found)` and compiles no base on the device: from a save, the title and its menu, then the motel street. The shader input digest is unchanged. Same mechanism as [Pokémon Scarlet](../0100A3D008C5C000/README.md#pipeline-preparation-depth); see [Depth mode near = 0](../../../docs/reference/shaders.md#depth-mode-near--0-needs-the-per-mode-entry-points).
+**Resolved by `depth_mode zero`.** The first `--platform mac-app` build made the app's archive for NVN's default depth mode (near = -w). The game sets near = 0, so its first start reported `made for ... depth near=-w ..., this run needs ... depth near=0 ...: the device builds` and prebuilt all 27,834 pairs before presenting a frame (no frame within 110 s on the M5). With `depth_mode zero` the archive is made for near = 0, and the first start reports `holds the bases of every shader pair (16 of 16 probed bases found)` and compiles no base on the device: from a save, the title and its menu, then the motel street. The shader input digest is unchanged. Same mechanism as [Pokémon Scarlet](../0100A3D008C5C000/README.md#pipeline-preparation-depth); see [Depth mode near = 0](../../../peanuts-docs/reference/shaders.md#depth-mode-near--0-needs-the-per-mode-entry-points).
 
 ## Frame rate and memory
 
@@ -47,9 +47,9 @@ Build with `scripts/build_ipa_from_nsp.py <dump folder> --platform mac`; its fin
 
 ## Found on this game
 
-- [Unity 6 Shader objects](../../../docs/reference/shaders.md#unity-6-shader-objects) (6000.3.15f1): 56,386 stage shaders, read with no change.
-- [Integer entry points for integer colour outputs](../../../docs/reference/shaders.md#integer-entry-points-for-integer-colour-outputs): `main0_m` for URP's rendering-layers mask, in 9,720 pixel shaders.
-- [VP8 uses the same libvpx worker and output paths](../../../docs/reference/movies.md#vp8-uses-the-same-libvpx-worker-and-output-paths): the logo and the title background.
+- [Unity 6 Shader objects](../../../peanuts-docs/reference/shaders.md#unity-6-shader-objects) (6000.3.15f1): 56,386 stage shaders, read with no change.
+- [Integer entry points for integer colour outputs](../../../peanuts-docs/reference/shaders.md#integer-entry-points-for-integer-colour-outputs): `main0_m` for URP's rendering-layers mask, in 9,720 pixel shaders.
+- [VP8 uses the same libvpx worker and output paths](../../../peanuts-docs/reference/movies.md#vp8-uses-the-same-libvpx-worker-and-output-paths): the logo and the title background.
 
 ## Open
 

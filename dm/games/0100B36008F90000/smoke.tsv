@@ -1,0 +1,9 @@
+# Boot smoke route for peanuts/scripts/device_smoke.py (a phone's route only; the Mac harness skips it): key <TAB> value
+# An empty save through the boot to the autosave notice, no presses. AYN Thor, Turnip 27.0.0-R2, 7.0.0: about 1,290 frames presented 70 s after Play,
+# 57-59 fps once the notice is up (README.md, Tested on)
+android_save	new
+android_secs	90
+android_reach	1200@75
+android_window	45	20
+android_shots	60,80
+android_hang	20

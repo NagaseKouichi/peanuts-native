@@ -9,6 +9,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 SRC = REPO / 'android/app/src/main/java/dev/nxnative/android/PadOrder.java'
+KIND = REPO / 'android/app/src/main/java/dev/peanuts/controllers/PadKind.java'   # PadKind.aynOwn: the Thor's own controls by name
 TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/PadOrderJvmTest.java'
 ACTIVITY = REPO / 'android/app/src/main/java/dev/nxnative/android/GameActivity.java'
 
@@ -29,7 +30,7 @@ class Wiring(unittest.TestCase):
 class PadOrderJvm(unittest.TestCase):
     def test_jvm(self):
         with tempfile.TemporaryDirectory() as d:
-            c = subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(SRC), str(TEST)], capture_output=True, text=True)
+            c = subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, str(SRC), str(KIND), str(TEST)], capture_output=True, text=True)
             self.assertEqual(c.returncode, 0, c.stderr)
             r = subprocess.run(['java', '-cp', d, 'dev.nxnative.android.PadOrderJvmTest'], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)

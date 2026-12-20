@@ -1,4 +1,4 @@
-"""The app's own update (dev.peanuts.update, peanuts/docs/UPDATES.md): the download that goes on where it stopped and hands out only the release's bytes, what an
+"""The app's own update (dev.peanuts.update, peanuts-docs/development/UPDATES.md): the download that goes on where it stopped and hands out only the release's bytes, what an
 APK must be before Android's installer gets it, and the words of every failure (UpdateJvmTest on the JVM, no Android classes). Skipped without a JDK."""
 import shutil
 import subprocess
@@ -33,8 +33,8 @@ class Wiring(unittest.TestCase):
 
     def test_the_release_takes_no_test_source(self):
         """update.txt and a release in a folder name where an update comes from: never in the release"""
-        self.assertIn('if (BuildConfig.NX_LIVE || BuildConfig.NX_RELEASE) return m;', read(self.UPDATER))
-        self.assertIn('on = BuildConfig.NX_RELEASE || BuildConfig.NX_LIVE || !o.containsKey("dir") ? null', read(UPDATE / 'TestRelease.java'))
+        self.assertIn('if (BuildConfig.NX_RELEASE) return m;', read(self.UPDATER))
+        self.assertIn('on = BuildConfig.NX_RELEASE || !o.containsKey("dir") ? null', read(UPDATE / 'TestRelease.java'))
         self.assertIn('if (BuildConfig.NX_RELEASE) return true;', read(self.UI / 'UpdatePage.java'))
         self.assertIn('!BuildConfig.NX_RELEASE', [l for l in read(APP / 'main/java/dev/nxnative/android/MainActivity.java').splitlines() if 'release_page_sample' in l][0])
         self.assertIn('HttpWeb() { this("https"); }', read(UPDATE / 'HttpWeb.java'))

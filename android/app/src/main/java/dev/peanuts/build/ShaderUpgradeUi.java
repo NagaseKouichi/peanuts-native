@@ -15,7 +15,6 @@ import android.os.Message;
 import android.os.Messenger;
 import android.os.RemoteException;
 import android.util.Log;
-import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
@@ -27,6 +26,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import dev.peanuts.ui.PUi;
+import dev.peanuts.ui.Sheet;
 
 /**
  * The launcher's side of the in-place shader upgrade (ShaderUpgrade): before a game starts (MainActivity.launch) whose build has an older app version's shaders
@@ -75,16 +75,15 @@ public final class ShaderUpgradeUi {
         Handler ui = new Handler(Looper.getMainLooper());
         AtomicBoolean ended = new AtomicBoolean();
 
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        TextView text = PUi.add(box, PUi.body(a, ShaderUpgrade.progressText(null)), 0);
+        Sheet.Body box = new Sheet.Body(a);
+        TextView text = box.text(ShaderUpgrade.progressText(null));
         long biggest = 0;
         for (File l : ask) biggest = Math.max(biggest, l.length());
-        PUi.add(box, PUi.small(a, ShaderUpgrade.waitText(biggest, play)), 6);
+        box.note(ShaderUpgrade.waitText(biggest, play));
         ProgressBar bar = PUi.progress(a);
         bar.setIndeterminate(true);
         bar.setMax(1000);
-        PUi.add(box, bar, 14, PUi.fill());
+        box.group(bar);
         AlertDialog wait = PUi.sheet(a, "Updating shaders", box).setCancelable(false).create();
 
         ServiceConnection[] conn = new ServiceConnection[1];

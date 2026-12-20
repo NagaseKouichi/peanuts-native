@@ -403,6 +403,17 @@ public final class BuildWatchJvmTest {
         same("peanuts-import", BuildWatch.crashThread(new ByteArrayInputStream(t), 1 << 20), "from a stream");
         same(null, BuildWatch.crashThread(new ByteArrayInputStream(t), 16), "longer than allowed");
         same(null, BuildWatch.crashThread(null, 1 << 20), "no trace");
+        // abort_message (field 14): Scudo OOM abort
+        ByteArrayOutputStream withAbort = new ByteArrayOutputStream();
+        withAbort.write(t, 0, t.length);
+        String scudo = "Scudo ERROR: internal map failure (error desc=Out of memory)";
+        bytes(withAbort, 14, scudo.getBytes(StandardCharsets.UTF_8));
+        byte[] ta = withAbort.toByteArray();
+        same(scudo, BuildWatch.abortMessage(ta), "abort_message from bytes");
+        same(scudo, BuildWatch.abortMessage(new ByteArrayInputStream(ta), 1 << 20), "abort_message from stream");
+        same(null, BuildWatch.abortMessage(t), "no abort_message field");
+        same(null, BuildWatch.abortMessage(new ByteArrayInputStream(ta), 16), "abort_message longer than allowed");
+        same(null, BuildWatch.abortMessage(null, 1 << 20), "abort_message no trace");
         // which ends stop a game at once
         check(BuildWatch.stopsAtOnce(BuildWatch.CRASH_NATIVE, "import", "peanuts-import"), "the importer crashed on the files");
         check(BuildWatch.stopsAtOnce(BuildWatch.CRASH_NATIVE, "import", null), "a crash while importing that the record does not name: the step decides");

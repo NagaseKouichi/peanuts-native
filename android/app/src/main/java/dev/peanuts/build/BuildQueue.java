@@ -416,7 +416,9 @@ public final class BuildQueue {
             r.companionPackage = textOrNull(f[15]);
             r.replaceNup = file(f[16]);
             String[] flag = f[8].split(" ", 2);
-            r.deleteOldFirst = "1".equals(flag[0]);
+            int flags = Integer.parseInt(flag[0]);
+            r.deleteOldFirst = (flags & 1) != 0;
+            r.plainNsp = (flags & 2) != 0;
             if (flag.length > 1) r.take = FileChoice.parse(flag[1]);
             for (int k = 20; k < f.length; k++) if (!f[k].isEmpty()) r.dlcs.add(new File(text(f[k])));
             if (r.titleId.isEmpty()) return null;
@@ -441,7 +443,8 @@ public final class BuildQueue {
         BuildRequest r = i.request;
         StringBuilder s = new StringBuilder();
         s.append(i.id).append('\t').append(i.batch).append('\t').append(i.state).append('\t').append(i.added).append('\t').append(i.started).append('\t').append(i.ended)
-                .append('\t').append(i.tries).append('\t').append(i.buildAnyway ? 1 : 0).append('\t').append(r.deleteOldFirst ? 1 : 0).append(r.take.all() ? "" : " " + r.take);
+                .append('\t').append(i.tries).append('\t').append(i.buildAnyway ? 1 : 0).append('\t')
+                .append((r.deleteOldFirst ? 1 : 0) | (r.plainNsp ? 2 : 0)).append(r.take.all() ? "" : " " + r.take);
         for (String v : new String[] {r.titleId, r.name, path(r.base), path(r.update), path(r.gameDir), r.buildDestination, r.companionPackage, path(r.replaceNup), i.code, i.message, i.step})
             s.append('\t').append(esc(v));
         for (File d : r.dlcs) if (d != null) s.append('\t').append(esc(d.getPath()));

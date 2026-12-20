@@ -1,0 +1,9 @@
+# Boot smoke route for peanuts/scripts/device_smoke.py (a phone's route only; the Mac harness skips it): key <TAB> value
+# An empty save through the boot to the title screen, no presses. AYN Thor, Turnip 27.0.0-R2, 1.1.0: the title holds 59.3 fps at the default 60 cap
+# (README.md, Frame rate); about 3,500 frames were presented 60 s after the shaders were prepared
+android_save	new
+android_secs	90
+android_reach	1500@75
+android_window	45	20
+android_shots	60,80
+android_hang	20

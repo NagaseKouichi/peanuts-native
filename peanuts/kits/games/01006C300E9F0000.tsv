@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	1e3fce732d8ef96d8701692f03a22d197d156ca7d800f31b6577d2a0164c9f2f
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-30	0.1.10	5bf2aa0172aefd28b4a294a4636d5f93405822c31a59936cde6957e78225e412
 about	The profile comes from Banana Native.
 about	The frame rate data comes from the FPSLocker Warehouse.

@@ -1,0 +1,49 @@
+# Batman: Arkham Asylum (Switch, base game 1.0.0 = v0)
+# Format: see dm/games/README.md; what was found and what is open in README.md beside this file
+# Rocksteady's Unreal Engine 3 (package version 579, licensee 0x15) with FMOD sound and Bink movies, SDK 14.3.0 (the same sdk build as Batman: Arkham Knight's).
+# The shaders are the global shader cache (GlobalShaderCache-Switch.bin) and the ones inside the cooked packages (Oodle Leviathan chunks; shader_split.py ue3_shaders).
+
+# ---- Identity ----
+title_id	0100E870163CA000
+program_id	0100E870163CA000
+
+# ---- App ----
+name	Batman: Arkham Asylum
+ipa	BatmanArkhamAsylum.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v0	1.0.0	main=adc8fed84d846ee84f174351c9584d52	sdk=2aef2cffb104ee7c9e212fd2f4c731e9
+package	v0
+shader_versions	v0
+
+# ---- Files ----
+# every module main imports from
+modules	main sdk
+romfs_marker	BmGame/CookedSwitch/Textures.tfc
+zip_store	.bik:.tfc:.upk:.xxx
+
+# ---- Memory ----
+# The survey's keys (mem_stack and app_pool at the defaults, their values); the game boots and plays with them (README.md, Memory). main sets a heap of at most the pool − 64 MB: a 3328 MB heap region
+mem_reserve	0x100000000
+mem_alias	0x10000000
+# main sizes its heap as pool − used memory: 68 MB of rewritten modules, more than the default 64 MB reported, made SetHeapSize fail and the game abort at boot
+# (Retroid Pocket G2, 2026-12-03); profile_guess.py mem_used and heap_signals both give 72 MB
+mem_used	0x4800000
+# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon (Batman: Arkham Knight declares 32 MB)
+sys_resource	0x0
+
+# ---- Frame rate ----
+# 30 fps on the Switch: Switch-BmEngine.ini sets bSmoothFrameRate TRUE and MaxSmoothedFrameRate 30. UGameEngine::GetMaxTickRate (main+0x71f104) returns the float at GEngine+0x758
+# (GEngine: main+0x249f530), and the game steps by the time that really passed, cut to MaxDeltaTime at GEngine+0x760 (0.0417 s in the INI). The host writes the frame limit's
+# rate there and MaxDeltaTime as 4.4 / (fps + 60) s (49 ms at 30, 44 ms at 40, 37 ms at 60), above each cap's frame time. The game presents at interval 2 (its
+# RHISetPresentInterval is empty in this build), which display ignores. Measured on a Retroid Pocket G2 (README.md, Frame rate): 40 holds at 720p, 60 in light areas
+present_interval	display
+fps_limit	30
+fps_modes	30,40,60
+fps_memory	adc8fed84d846ee84f174351c9584d52	target_f32	0x249f530/0x758	1	0
+fps_memory	adc8fed84d846ee84f174351c9584d52	frame_offset_ms_f32	0x249f530/0x760	1	60:0.0044
+
+# ---- Shader split ----
+shader_groups	/BmGame/=bmgame
+shader_note	Batman: Arkham Asylum shaders (Unreal Engine 3 global shader cache and the shaders inside the cooked packages)

@@ -241,6 +241,14 @@ int main(void) {
       CHECK(vkpanel_tick(SIXTY, odin3, 1, 1) == SIXTY && vkpanel_tick(SIXTY, odin2, 1, 1) == SIXTY, "local play: the host's clock on both");
       CHECK(vkpanel_tick(SIXTY, odin3, 0, 0) == SIXTY && vkpanel_tick(SIXTY, 0, 1, 0) == SIXTY, "switch off, or no panel measured: the period as given"); }
 
+    // the vote for an fps cap: one the panel has no mode for (45 at 240 / 60 / 120 Hz) votes 120 Hz while the game runs at it; a cap the panel can show, or a game slower
+    // than its cap, votes the period
+    { const uint64_t hz240 = 4166667, hz120 = 8333333, hz60 = 16666667;
+      CHECK(vkpanel_cap_vote(1.0 / 45, 45, hz240) == 1.0 / 120 && vkpanel_cap_vote(1.0 / 45, 45, hz60) == 1.0 / 120 && vkpanel_cap_vote(1.0 / 45, 45, hz120) == 1.0 / 120, "45 votes 120 Hz");
+      CHECK(vkpanel_cap_vote(1.0 / 40, 40, hz240) == 1.0 / 40 && vkpanel_cap_vote(1.0 / 48, 48, hz240) == 1.0 / 48 && vkpanel_cap_vote(1.0 / 30, 30, hz60) == 1.0 / 30, "whole refreshes: the cap");
+      CHECK(vkpanel_cap_vote(1.0 / 30, 45, hz240) == 1.0 / 30, "slower than the cap: the period");
+      CHECK(vkpanel_cap_vote(1.0 / 45, 45, 0) == 1.0 / 45 && vkpanel_cap_vote(1.0 / 60, 0, hz240) == 1.0 / 60, "no refresh known, or no cap: the period"); }
+
     // PEANUTS: the measured Thor grids and Android-reported queue deadlines at nominal 120/60 Hz.
     deadline_grid_cases(8437500, 11333333, "Thor 118.52 Hz");
     deadline_grid_cases(16710000, 16666666, "Thor 59.84 Hz");

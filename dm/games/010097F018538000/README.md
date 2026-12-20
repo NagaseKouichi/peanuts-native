@@ -36,4 +36,4 @@ The Peanuts Android profile targets update 1.0.6.1267 (`v3080192`). Its main bui
 
 <!-- PEANUTS end -->
 
-- <!-- PEANUTS --> The [targeted shader split](../../../android/SHADERS.md#targeted-split) uses [88 observed RomFS files](shader_files.tsv) out of 4,004 on 1.0.6.1267. A full split took 8.4 s and the targeted one 4.2 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- <!-- PEANUTS --> The [targeted shader split](../../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [88 observed RomFS files](shader_files.tsv) out of 4,004 on 1.0.6.1267. A full split took 8.4 s and the targeted one 4.2 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.

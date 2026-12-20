@@ -18,6 +18,17 @@ HLE_FORCE("_ZNK2nn7friends12AsyncContext9GetResultEv", "async result always fail
 HLE_FORCE("_ZN2nn7friends13GetFriendListEPiPNS0_6FriendEiiRKNS0_12FriendFilterE", "friend list is empty (cut)", Result, h_fr_GetFriendList, int *count, void *out, int off, int n, const void *filt) {
     (void)out; (void)off; (void)n; (void)filt; if (count) *count = 0; return RES_FAIL;
 }
+// the overload listing friends' account IDs for a user: an empty list and success (the Friend overload above fails; success is what Dying Light ran with, failure not tried). Dying Light (SDK 12.3, Chrome Engine 6) asks for it while
+// starting (main+0x1e1ce94); without the hook the SDK connected to friend:u itself, which the host does not serve, and aborted with Result 0xe15
+HLE_FORCE("_ZN2nn7friends13GetFriendListEPiPNS_7account23NetworkServiceAccountIdERKNS2_3UidEiiRKNS0_12FriendFilterE", "friend account ID list is empty (cut)",
+          Result, h_fr_GetFriendIds, int *count, void *out, const void *uid, int off, int n, const void *filt) {
+    (void)out; (void)uid; (void)off; (void)n; (void)filt; if (count) *count = 0; return RES_OK;
+}
+// the same without a Uid: an empty list and a failure, as the Friend overload. Tomb Raider: Definitive Edition (#1831) asks for it while starting and did not boot without it
+HLE_FORCE("_ZN2nn7friends13GetFriendListEPiPNS_7account23NetworkServiceAccountIdEiiRKNS0_12FriendFilterE", "friend account ID list is empty (cut)",
+          Result, h_fr_GetFriendListNsa, int *count, void *out, int off, int n, const void *filt) {
+    (void)out; (void)off; (void)n; (void)filt; if (count) *count = 0; return RES_FAIL;
+}
 // Blocked users, SDK 4's overload without a Uid: an empty list and success. Dark Souls Remastered asks after the opening movie and turns a failure into an error for the error applet
 // (main+0x8ff9f0). The Uid overload below reports a failure, which DRAGON QUEST XI S takes as it is
 HLE_FORCE("_ZN2nn7friends18GetBlockedUserListEPiPNS_7account23NetworkServiceAccountIdEii", "blocked user list is empty (cut)", Result, h_fr_GetBlocked4, int *count, void *out, int off, int n) {
@@ -51,6 +62,11 @@ HLE_FORCE("_ZN2nn7friends14AddPlayHistoryERKNS0_26PlayHistoryRegistrationKeyERKN
 HLE_FORCE("_ZN2nn7friends29GetPlayHistoryRegistrationKeyEPNS0_26PlayHistoryRegistrationKeyERKNS_7account3UidEb", "play history key: a local one while a co-op node exists, else cut",
           Result, h_fr_GetPHKey, void *k, const void *uid, int local) { return fr_play_history_key(k, uid, local); }
 // PEANUTS(upstream-candidate) end
+// The overload with no Uid (SDK 12: Hotline Miami Collection calls it at start), for the user the game starts with; unhooked, the SDK connects to friend:u itself
+// and aborts (Result 0xe15). hle_account.c dm_account_start_uid; without it (a build with no account HLE) no user, so it is cut
+__attribute__((weak)) int dm_account_start_uid(void *out) { (void)out; return 0; }
+HLE_FORCE("_ZN2nn7friends29GetPlayHistoryRegistrationKeyEPNS0_26PlayHistoryRegistrationKeyEb", "play history key for the starting user: a local one while a co-op node exists, else cut",
+          Result, h_fr_GetPHKey2, void *k, int local) { uint8_t uid[16] = {0}; return dm_account_start_uid(uid) ? fr_play_history_key(k, uid, local) : RES_FAIL; }
 // Notification queue
 HLE_FORCE("_ZN2nn7friends17NotificationQueueC1Ev", "notification queue creates no session (cut)", void, h_fr_NqCtor, void *self) { (void)self; }
 HLE_FORCE("_ZN2nn7friends17NotificationQueueD1Ev", "notification queue has no session to close (cut)", void, h_fr_NqDtor, void *self) { (void)self; }

@@ -87,6 +87,32 @@ final class Folders {
         return GameFile.saveGone(s, s != null && new File(s).isDirectory(), readable) ? new File(s) : null;
     }
 
+    /** PEANUTS: why the saves folder of Settings › Library cannot be used for this game now (AppStorage.saveFolderProblem), null when it can or the game has
+     *  a save folder of its own: the card says it before Play, as for a picked save folder that is gone */
+    static String savesFolderProblem(Context a, Game g) {
+        if (g == null || Prefs.folder(a, "save_" + g.titleId) != null) return null;
+        return AppStorage.saveFolderProblem(a, g.titleId);
+    }
+
+    /** PEANUTS: the saves folder out of reach (savesFolderProblem): try again once it is back; for a game whose own folder in it is gone, the app's own copy
+     *  (or a new save) put there instead, the player's choice */
+    static void savesFolderDialog(MainActivity a, Game g, String why) {
+        String root = dev.peanuts.PeanutsPrefs.saveDir(a);
+        if (DefaultSaves.unreachable(a, root) != null) {
+            Ui.explain(a, "Saves folder out of reach", why, root).setPositiveButton("Try again", (x, w) -> a.refresh()).setNegativeButton("Cancel", null).show();
+            return;
+        }
+        File app = AppStorage.appSave(a, g.titleId);
+        boolean has = SavesFolder.holds(app);
+        String more = has ? "Or play the app's own copy, saved " + DefaultSaves.when(SaveCompare.newest(app)) + ", from before the saves folder was set or last "
+                + "turned off: it is copied into the saves folder, and the game plays it from there. The copy in the app stays as it is."
+                : "Or start a new save there: the game starts with no save.";
+        Ui.explain(a, "Game's save folder gone", why + "\n\n" + more, root)
+                .setPositiveButton("Try again", (x, w) -> a.refresh())
+                .setNeutralButton(has ? "Use the app's copy" : "Start a new save", (x, w) -> DefaultSaves.refill(a, g.titleId, a::refresh))
+                .setNegativeButton("Cancel", null).show();
+    }
+
     /** The picked save folder that is gone: the app's own save from now on (the picked one is forgotten), or the folder picker */
     static void saveGoneDialog(MainActivity a, Game g, File gone) {
         Ui.explain(a, "Save folder gone", GameFile.saveGoneText(gone.getName()), gone.getPath())
@@ -143,7 +169,12 @@ final class Folders {
         File app = AppStorage.save(a, g.titleId);
         if (!SaveStore.same(save, app)) return " (default: your save from an earlier version, beside the game. The game's next start copies it into the app's storage, "
                 + app + ", and plays it from there; this folder is never changed)";
+        if (!SaveStore.same(app, AppStorage.appSave(a, g.titleId)))   // PEANUTS: Settings › Library › Saves folder (DefaultSaves)
+            return " (default: in the saves folder set in Settings › Library)";
         String from = Prefs.migratedFrom(a, g.titleId);
+        if (dev.peanuts.PeanutsPrefs.saveDir(a) != null)
+            return " (default: in the app's storage. A saves folder is set in Settings › Library, but this game's save stays here until it is copied there: "
+                    + "Settings › Library › Saves folder › Pick another, and pick the same folder, copies it.)";
         return " (default: in the app's storage" + (from != null ? "; copied from " + from + ", which is kept as it was" : "")
                 + ")." + (SaveUi.exports(a, g) ? " Back up saves makes a .zip in a place you pick, so it stays when the app is uninstalled."
                 : " Back up saves puts copies in " + SaveUi.backups(g) + ", on shared storage: they stay when the app is uninstalled.");
@@ -156,13 +187,12 @@ final class Folders {
         if (list.size() == 1) { dialog(a, list.get(0)); return; }
         String[] names = new String[list.size()];
         for (int i = 0; i < names.length; i++) names[i] = list.get(i).name + "  (" + list.get(i).titleId + ")";
-        new PadFocus.Builder(a).setTitle("Folders of which game?").setItems(names, (d, w) -> dialog(a, list.get(w))).setNegativeButton("Cancel", null).show();
+        new dev.peanuts.ui.Sheet(a).setTitle("Folders of which game?").setItems(names, (d, w) -> dialog(a, list.get(w))).setNegativeButton("Cancel", null).show();
     }
 
     static void dialog(MainActivity a, Game g) {
         current = g;
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
+        dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(a);
         AlertDialog[] d = new AlertDialog[1];
 
         String pack = pickedPack(a, g.titleId);
@@ -187,12 +217,12 @@ final class Folders {
         row(a, box, "Save folder", save.getPath() + (savePicked ? " (picked)" : saveState(a, g, save)),
                 "Pick…", v -> { d[0].dismiss(); a.pickFolder(PICK_SAVE, "Pick the folder for " + g.name + "'s save"); },
                 savePicked ? "Default" : null, v -> { d[0].dismiss(); Prefs.folder(a, saveKey, null); dialog(a, g); });
-        Ui.add(box, Ui.small(a, "These are kept when the app is updated. Picking a folder never moves, copies or deletes anything without asking."), 16);
+        box.note("These are kept when the app is updated. Picking a folder never moves, copies or deletes anything without asking.");
         d[0] = Ui.sheet(a, "Folders · " + g.name, box).setPositiveButton("Done", null).show();
     }
 
     /** One folder: a soft card with its name, its path (selectable) and its buttons */
-    private static void row(MainActivity a, LinearLayout box, String title, String value, String b1, View.OnClickListener l1, String b2, View.OnClickListener l2) {
+    private static void row(MainActivity a, dev.peanuts.ui.Sheet.Body box, String title, String value, String b1, View.OnClickListener l1, String b2, View.OnClickListener l2) {
         LinearLayout c = Ui.inner(a, R.color.bn_tint);
         c.addView(Ui.text(a, title, 16, R.color.bn_text, 700));
         TextView v = Ui.small(a, value);
@@ -206,7 +236,7 @@ final class Folders {
             r.addView(Ui.button(a, b2, Ui.Kind.QUIET, l2), lp);
         }
         Ui.add(c, r, 10);
-        Ui.add(box, c, 12);
+        box.group(c);
     }
 
     /** Every list entry of this title uses the pack folder from now on */
@@ -260,7 +290,7 @@ final class Folders {
         File old = save(a, g);
         if (old != null && old.getAbsolutePath().equals(dir.getAbsolutePath())) { dialog(a, g); return; }
         if (isEmpty(dir) && old != null && !isEmpty(old)) {
-            new PadFocus.Builder(a).setTitle("Copy the save?")
+            new dev.peanuts.ui.Sheet(a).setTitle("Copy the save?")
                     .setMessage("The folder you picked is empty. Your current save is in " + old + ".\n\nCopy it into " + dir + "? The current folder stays as it is: nothing is deleted.")
                     .setPositiveButton("Copy and use", (x, w) -> new Thread(() -> {
                         String err = null;

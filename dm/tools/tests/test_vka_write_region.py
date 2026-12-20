@@ -34,6 +34,7 @@ typedef struct vka_img {
     int wt;
     uint32_t *gpu_px;
     uint8_t tf, tf_key;
+    uint8_t sb_ok;   // PEANUTS: DM_VK_REUP_SAME (vka_tex.c same_skip)
 } vka_img;
 typedef struct { uint64_t serial; } tex_t;
 typedef struct { int32_t xoffset, yoffset, zoffset, width, height, depth; } NVNcopyRegion;

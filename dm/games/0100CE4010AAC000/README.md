@@ -8,7 +8,7 @@ Build IDs (first 16 hex digits, as cheat files name them): 1.0.0 `DF154E1D08E396
 
 | Setting | Where | Why |
 |---|---|---|
-| ThreadedStreamBuffer load-acquires (8 per build) | the rewriter's Unity 2018 rule (`patch_nso.py` `unity_tsb_sites`, every Unity 2018 module since 2026-12-07; until then 8 cut rows of 1.0.3 in `patches.tsv`, which now holds only the check `rule unity_tsb 8`: fewer than 8 loads changed in `main` give a `[RED]` line naming the shortfall) | without them the boot deadlocks in 3 of 5 runs: [Unity's stream buffer handshake loses a wake-up on Apple cores](../../../docs/reference/threads.md#unitys-stream-buffer-handshake-loses-a-wake-up-on-apple-cores) |
+| ThreadedStreamBuffer load-acquires (8 per build) | the rewriter's Unity 2018 rule (`patch_nso.py` `unity_tsb_sites`, every Unity 2018 module since 2026-12-07; until then 8 cut rows of 1.0.3 in `patches.tsv`, which now holds only the check `rule unity_tsb 8`: fewer than 8 loads changed in `main` give a `[RED]` line naming the shortfall) | without them the boot deadlocks in 3 of 5 runs: [Unity's stream buffer handshake loses a wake-up on Apple cores](../../../peanuts-docs/reference/threads.md#unitys-stream-buffer-handshake-loses-a-wake-up-on-apple-cores) |
 | the profile's other keys | [`game.tsv`](game.tsv) | the provisional profile's static guesses (`build_ipa_from_nsp.py` / `profile_guess.py`), unchanged: they boot and play |
 | default present interval (30 fps) | none | the game logic counts frames: see [Frame rate](#frame-rate) |
 
@@ -21,7 +21,7 @@ Build IDs (first 16 hex digits, as cheat files name them): 1.0.0 `DF154E1D08E396
 
 ## Files and shaders
 
-- The game's own maps and effects use 1,207 shaders kept as whole GLSLC outputs in the TextAsset `shader.switch.vfxsb` of `Data/resources.assets`, not in Unity `Shader` objects. Before `shader_split.py` read Unity TextAssets the terrain drew with black holes and the log listed ~57 keys "not in the shader map": [GLSLC outputs in a Unity TextAsset](../../../docs/reference/shaders.md). The split gives 31,525 shaders for 1.0.3: 31,509 graphics shaders (1.0.0: 31,635) and the 16 compute kernels below.
+- The game's own maps and effects use 1,207 shaders kept as whole GLSLC outputs in the TextAsset `shader.switch.vfxsb` of `Data/resources.assets`, not in Unity `Shader` objects. Before `shader_split.py` read Unity TextAssets the terrain drew with black holes and the log listed ~57 keys "not in the shader map": [GLSLC outputs in a Unity TextAsset](../../../peanuts-docs/reference/shaders.md). The split gives 31,525 shaders for 1.0.3: 31,509 graphics shaders (1.0.0: 31,635) and the 16 compute kernels below.
 - The 3 Unity 2018.4 `ComputeShader` objects (`EyeHistogram`, `Internal-BlendShape`, `Internal-Skinning`: 16 kernels) are read since `unityfs.py` carries the 2019.4 layout their type hash `1a95529a…` names (ecbeae1); no run has asked for one.
 
 ## Frame rate
@@ -32,7 +32,7 @@ Build IDs (first 16 hex digits, as cheat files name them): 1.0.0 `DF154E1D08E396
 ## Mac routes
 
 - Run with `DM_GAMES_DIR` unset (the profile is here) and `DM_ROMFS=<extract>/v196608/RomFS`. The intro reaches the title at about 105 s, the in-engine opening plays by itself.
-- With lldb on the running game, ignore `EXC_BAD_ACCESS` / pass `SIGBUS` and `SIGSEGV` (the host's write-protection faults) and always detach (`-k "process detach"`); a debugger killed while attached takes the game with it ([05-debugging.md](../../../docs/agents/05-debugging.md)).
+- With lldb on the running game, ignore `EXC_BAD_ACCESS` / pass `SIGBUS` and `SIGSEGV` (the host's write-protection faults) and always detach (`-k "process detach"`); a debugger killed while attached takes the game with it ([05-debugging.md](../../../peanuts-docs/agents/05-debugging.md)).
 
 ## Found on this game
 
@@ -40,8 +40,8 @@ General changes first needed here; each applies to every game:
 
 - **Jump tables masked in the predecessor block** (`jump_masked_pred`, `dm/tools/patch_nso.py`).
 - **`patches.tsv` of profiles in `DM_GAMES_DIR`** (a provisional profile can carry cuts; `patch_nso.py`, `build_ipa_from_nsp.py` `patch_files`).
-- **Unity ThreadedStreamBuffer memory order:** [threads reference](../../../docs/reference/threads.md#unitys-stream-buffer-handshake-loses-a-wake-up-on-apple-cores).
-- **GLSLC outputs in Unity TextAssets** (`unity_text_glslc`, `unityfs.text_assets`): [shaders reference](../../../docs/reference/shaders.md).
+- **Unity ThreadedStreamBuffer memory order:** [threads reference](../../../peanuts-docs/reference/threads.md#unitys-stream-buffer-handshake-loses-a-wake-up-on-apple-cores).
+- **GLSLC outputs in Unity TextAssets** (`unity_text_glslc`, `unityfs.text_assets`): [shaders reference](../../../peanuts-docs/reference/shaders.md).
 
 ## Open
 

@@ -57,7 +57,8 @@ def resolve(source=None):
     with tempfile.TemporaryDirectory(dir=cache, prefix='build-') as tmp:
         root = Path(tmp)
         project_dir = Path('dm/gfx/tools/dmsh_xlate')
-        for relative in (project_dir, Path('dm/third_party/ryujinx')):
+        ryu_src = Path('dm/third_party/ryujinx')
+        for relative in (project_dir, ryu_src):
             shutil.copytree(REPO / relative, root / relative, ignore=shutil.ignore_patterns('bin', 'obj'))
         (root / 'global.json').write_text(json.dumps({'sdk': {'version': SDK, 'rollForward': 'disable'}}))
         dotnet = os.environ.get('PEANUTS_DOTNET_SDK', 'dotnet')
@@ -66,7 +67,7 @@ def resolve(source=None):
         if version.returncode or version.stdout.strip() != SDK:
             raise RuntimeError('install the .NET SDK ' + SDK + ' or set PEANUTS_DOTNET_SDK to its dotnet executable')
         project = str(project_dir / 'dmsh_xlate.csproj')
-        common = ['-m:1', '-nr:false', '-p:UseSharedCompilation=false']
+        common = ['-m:1', '-nr:false', '-p:UseSharedCompilation=false', f'-p:RyuSrc={root / ryu_src}']
         source = source or os.environ.get('PEANUTS_NUGET_SOURCE')
         feed = ['--source', str(Path(source).resolve())] if source else []
         publish = root / 'publish'

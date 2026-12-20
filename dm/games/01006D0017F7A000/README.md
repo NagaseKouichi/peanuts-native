@@ -103,7 +103,7 @@ The work folder's `run/` has `host.sh` (copies a host to `build/mlhost`), `boot.
 
 General change first needed here:
 
-- **More than one audio renderer** (`hle_audren.c`): [A game with more than one renderer](../../../docs/reference/audio.md#a-game-with-more-than-one-renderer).
+- **More than one audio renderer** (`hle_audren.c`): [A game with more than one renderer](../../../peanuts-docs/reference/audio.md#a-game-with-more-than-one-renderer).
 
 On the release list from 0.1.10 (`peanuts/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
 

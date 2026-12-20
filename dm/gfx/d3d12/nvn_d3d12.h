@@ -83,6 +83,7 @@ public:
     void add_color_target(uint64_t serial, uint32_t width, uint32_t height,
                           std::span<std::byte> rgba = {});
     void remove_color_target(uint64_t serial);
+    void flush_cpu_texture(uint64_t serial);
     bool has_color_target(uint64_t serial) const;
     // One 2D mip. The handle selects a texture and a point-clamp sampler.
     void prefetch_texture(const void *texture);

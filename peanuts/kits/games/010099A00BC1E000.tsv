@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.1.1	2026-12-10	0.2.0	dd36c8092c4f6cbfcbe202a0ac586941cc0727d3978c4d5d25c969796f681e4d
+changed	Display Fill's test status moved into the app's list of tested games. Nothing changes in play.	igawa6	1943
 version	1.1.0	2026-11-21	0.1.6	05bddbb05040a5f923354b097da0ed99285da40d261372c3dec94cc7d7ae9256
 new	Display Fill: the picture takes the shape of your screen. Not tested on this game.	igawa6
 version	1.0.1	2026-11-16	0.1.2

@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.1.1	2026-12-07	0.1.11
+version	1.1.1	2026-12-07	0.2.0	f9e0291ea509ed55a02ae16a0ec5e44f66795e22fd957d2ae065a722b21ebb9a
 changed	The game's GPU timing is now what the app does for every game, so this kit no longer sets it. Nothing changes in play.	igawa6
 version	1.1.0	2026-11-27	0.1.9	19728cc518b45375df14f8000f3242341d9acaa95d40a729b5fce28ae04c2d4e
 game	Builds update 1.0.8 too.	tapionallanaire	783

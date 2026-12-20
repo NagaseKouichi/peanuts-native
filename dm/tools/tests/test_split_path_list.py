@@ -86,6 +86,43 @@ class PathList(unittest.TestCase):
         self.assertTrue(any(s.startswith('/v65536, update/Shader/s2.bnsh') for s in src), src)
         self.assertTrue(any(s.startswith('/aoc/1/Shader/s3.bnsh') for s in src), src)
 
+    def test_dlc_named_by_its_index(self):   # pack_android.py's <index>=<root>: every root it has ends in romfs (a .nup's addon/<title ID>/romfs, a dump's dlc/<title ID>/0/romfs)
+        r0, m0 = self.dump('game', 1)
+        a, b = self.tmp / 'dlc, [3001]' / '0' / 'romfs', self.tmp / 'dlc' / '3002' / '0' / 'romfs'
+        for n, d in ((3, a), (4, b)): (d / 'Shader').mkdir(parents=True); (d / 'Shader' / f's{n}.bnsh').write_bytes(bnsh(n))
+        self.assertEqual(ss.dlc_roots(f'1={a}{ss.LIST_SEP}2={b}'), [('1', str(a)), ('2', str(b))])
+        self.assertEqual(ss.dlc_roots(f'1={a}'), [('1', str(a))], 'one entry: not parted at its comma')
+        self.assertEqual(ss.dlc_roots(f'{b},x/2'), [(None, str(b)), (None, 'x/2')], 'plain roots as before: named by themselves')
+        src = self.split('indexed', r0, m0, f'1={a}{ss.LIST_SEP}2={b}')
+        self.assertTrue(any(s.startswith('/aoc/1/Shader/s3.bnsh') for s in src), src)
+        self.assertTrue(any(s.startswith('/aoc/2/Shader/s4.bnsh') for s in src), src)
+        self.assertFalse(any(s.startswith('/aoc/romfs/') for s in src), src)
+        self.assertEqual(self.split('one', r0, m0, f'1={a}'), [s for s in src if not s.startswith('/aoc/2/')], 'one add-on whose path holds a comma')
+
+    def test_discover_addon_in_folder_and_nup(self):
+        dump = self.tmp / ODD
+        rom, main = self.dump(f'{ODD}/base', 1)
+        tid = int(GAME, 16)
+        npdm = bytearray(0x100)
+        npdm[:4] = b'META'
+        struct.pack_into('<II', npdm, 0x70, 0x80, 0x20)
+        npdm[0x80:0x84] = b'ACI0'
+        struct.pack_into('<Q', npdm, 0x90, tid)
+        (dump / 'base/exefs/main.npdm').write_bytes(npdm)
+        addon = dump / f'dlc/{tid + 0x1007:016X}/0/romfs/Shader'
+        addon.mkdir(parents=True)
+        (addon / 's2.bnsh').write_bytes(bnsh(2))
+        nup = self.tmp / f'{ODD}.nup'
+        r = subprocess.run([sys.executable, REPO / 'dm/tools/nup_pack.py', dump, nup, '--raw'],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        expected = ['/Shader/s1.bnsh'] * 2 + ['/aoc/7/Shader/s2.bnsh'] * 2
+        for kind, args in [('folder', (rom, main, dump)), ('nup', (f'{nup}:base/romfs', f'{nup}:base/exefs/main', nup))]:
+            with self.subTest(kind=kind):
+                romfs, exefs_main, src = args
+                paths = self.split(kind, romfs, exefs_main, '--dump', str(src))
+                self.assertEqual(sorted(s.partition('#')[0] for s in paths), expected)
+
 
 if __name__ == '__main__':
     unittest.main()

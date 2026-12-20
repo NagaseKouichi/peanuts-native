@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The game lane (peanuts/docs/CONTRIBUTING.md, "The game lane"): a pull request that changes one game's files and nothing else is reviewed by the
+"""The game lane (CONTRIBUTING.md, "The game lane"): a pull request that changes one game's files and nothing else is reviewed by the
 game's named authors, checked per game (.github/workflows/game-lane.yml), landed with the day's other green ones and published as a kit fix.
 
   game_lane.py which <file>
@@ -13,7 +13,7 @@ game's named authors, checked per game (.github/workflows/game-lane.yml), landed
 
 A game's own files are dm/games/<title ID>/ and its kit notes, peanuts/kits/games/<title ID>.tsv and peanuts/kits/mods/<title ID>-<port>.tsv. A game-lane
 pull request may also change the game's row in the games table (dm/games/README.md: every changed line names the title ID) and the patches index
-dm/tools/docs_patches.py writes (docs/agents/game-patches.md), and rows of a shared per-game list (GAME_LISTS: peanuts/game-ids-allowlist.tsv,
+dm/tools/docs_patches.py writes (peanuts-docs/agents/game-patches.md), and rows of a shared per-game list (GAME_LISTS: peanuts/game-ids-allowlist.tsv,
 peanuts/aspect-tested.tsv) when every changed row names the game and no other. pr_ready.py's split rule uses the same definition of a game's own files.
 """
 import argparse
@@ -28,7 +28,7 @@ REPO = Path(__file__).resolve().parents[2]
 LABEL = 'game-lane'
 OWN = re.compile(r'^(?:dm/games/([0-9A-Fa-f]{16})/|peanuts/kits/games/([0-9A-Fa-f]{16})\.tsv$|peanuts/kits/mods/([0-9A-Fa-f]{16})-[^/]+\.tsv$)')
 TABLE = 'dm/games/README.md'   # the games table: a new game adds its row
-GENERATED = {'docs/agents/game-patches.md'}   # docs_patches.py's index of every patches.py; pr_ready.py checks that it is current
+GENERATED = {'peanuts-docs/agents/game-patches.md'}   # docs_patches.py's index of every patches.py; pr_ready.py checks that it is current
 GAME_LISTS = ('peanuts/game-ids-allowlist.tsv', 'peanuts/aspect-tested.tsv')   # shared lists whose rows each name one game; either may not exist yet
 TITLE = re.compile(r'(?<![0-9A-Fa-f])0[0-9A-Fa-f]{15}(?![0-9A-Fa-f])')   # a title ID, not part of a longer hex string such as a build ID
 LOGIN = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})')

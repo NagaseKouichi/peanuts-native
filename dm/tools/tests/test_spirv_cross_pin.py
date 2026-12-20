@@ -24,6 +24,7 @@ class Pin(unittest.TestCase):
         with open(dmsh_chain.LOCK) as f: lock = dict(l.rstrip('\n').split('\t', 1) for l in f if '\t' in l and not l.startswith('#'))
         self.assertEqual(lock['spirv-cross'], tool_lock.sha16(BIN / 'spirv-cross'))
 
+    @unittest.skipUnless(sys.platform == 'darwin', 'the in-repo spirv-cross is a Mac program')   # PEANUTS: it does not run elsewhere (Exec format error)
     def test_pinned_release_and_licences(self):
         m = re.search(r'^TAG=(\S+)', (BIN / 'build.sh').read_text(), re.M)
         assert m, 'build.sh pins no TAG'
@@ -33,6 +34,7 @@ class Pin(unittest.TestCase):
         self.assertTrue(os.access(BIN / 'spirv-cross', os.X_OK))
         for f in ('LICENSE', 'LICENSES/Apache-2.0.txt', 'LICENSES/MIT.txt'): self.assertTrue((BIN / f).is_file(), f)
 
+    @unittest.skipUnless(sys.platform == 'darwin', 'lipo is a Mac tool')   # PEANUTS
     def test_universal(self):   # an Intel Mac runs it too, as the translator's launcher
         r = subprocess.run(['lipo', '-archs', str(BIN / 'spirv-cross')], capture_output=True, text=True)
         self.assertEqual(sorted(r.stdout.split()), ['arm64', 'x86_64'])

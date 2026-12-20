@@ -1,0 +1,3 @@
+# PC builder facts for this game (peanuts/scripts/peanuts_build.py). Not part of the game's kit. decode: oodle (its shaders have Oodle streams the
+# unoodle worker decodes), unreal (Unreal archives without Oodle), refuse (the PC builder has no checked decoder; the reason follows)
+decode	oodle	Professor Layton and the New World of Steam 1.0.1 (Unreal IoStore, Oodle): a PC split with the unoodle worker gave 12,173 keys; not yet compared with the game's own decoder

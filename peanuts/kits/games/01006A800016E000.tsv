@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.0.1	2026-12-06	0.1.11
+version	1.0.1	2026-12-06	0.2.0	0b8b6b9e109d74286ff81ea31a9cc4cc7e0416a8768c6d5b9ec9bc4c8bc94c93
 changed	The game keeps its own memory layout, as on the Switch.	igawa6	2023
 version	1.0.0	2026-11-28	0.1.10	3ac27ad47a6953dbc7d85113dc3a3a04f997e5b667e3f2213f0122969dea14e8
 about	The profile comes from Banana Native.

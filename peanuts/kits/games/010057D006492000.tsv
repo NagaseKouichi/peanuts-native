@@ -1,7 +1,13 @@
 # kit notes	format 1
-version	1.1.2	2026-12-08	0.1.11
+version	1.1.5	2026-12-12	0.2.2	efb1576f2228bac4bda65dc2f55191ba2dfc4fc1adda5c5e291f546064c74e66
+fixed	Party followers move smoothly above 30 fps (requires the app update).	Alliance-Sky	1219
+version	1.1.4	2026-12-10	0.2.0	f6f8c5a7affee0c379f4d095e77bde9ca5ca18cb8e2e7776d9be519597408bf2
+changed	A setting that only repeated the app's default is gone. Nothing changes in play.	igawa6	2349
+version	1.1.3	2026-12-08	0.2.0
+changed	The app now keeps the streamed terrain textures up to date for every game, so this kit no longer sets it. The terrain stays the same.	igawa6
+version	1.1.2	2026-12-08	0.2.0
 fixed	Terrain walls in North Rippletide Coast and South Bolderfall Pass no longer stretch.	Alliance-Sky	1432
-version	1.1.1	2026-12-07	0.1.11
+version	1.1.1	2026-12-07	0.2.0
 changed	Textures the game fills itself are now kept up to date by the app for every game, so this kit no longer sets it. The picture stays the same.	igawa6
 version	1.1.0	2026-11-29	0.1.10	ac2fe9e65195b2cb18c544898eed49b8609977ff52e9dac62101521a1fbb4980
 about	The frame rate data comes from the FPSLocker Warehouse.

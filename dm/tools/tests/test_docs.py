@@ -1,7 +1,7 @@
 """The repository's own Markdown stays navigable: every relative link and #anchor resolves (GitHub's heading anchors), every game profile has its note
-(dm/games/<id>/README.md) and a row in the games table of dm/games/README.md, the symptom index (docs/agents/symptoms.md) is the one dm/tools/docs_symptoms.py writes from
-docs/reference, the patch index (docs/agents/game-patches.md) is the one dm/tools/docs_patches.py writes from the patch files, host tables and profiles, and the entry points stay short: AGENTS.md at most 1,500 words, each numbered guide in docs/agents at most 6,000 (a new finding goes into a game note or a
-reference, not into these), and the games gallery of docs/nxnative.md (upstream nxnative's README) is the one dm/tools/docs_gallery.py writes from docs/images/gallery.tsv. Third-party trees are left out. No game files needed."""
+(dm/games/<id>/README.md) and a row in the games table of dm/games/README.md, the symptom index (peanuts-docs/agents/symptoms.md) is the one dm/tools/docs_symptoms.py writes from
+peanuts-docs/reference, the patch index (peanuts-docs/agents/game-patches.md) is the one dm/tools/docs_patches.py writes from the patch files, host tables and profiles, and the entry points stay short: AGENTS.md at most 1,500 words, each numbered guide in peanuts-docs/agents at most 6,000 (a new finding goes into a game note or a
+reference, not into these), and the games gallery of peanuts-docs/reference/nxnative.md (upstream nxnative's README) is the one dm/tools/docs_gallery.py writes from peanuts-docs/images/gallery.tsv. Third-party trees are left out. No game files needed."""
 import ast
 import os
 from pathlib import Path
@@ -21,7 +21,7 @@ import docs_patches   # noqa: E402
 sys.path.insert(0, str(REPO / 'peanuts/scripts'))   # PEANUTS: upstream docs may link to what Peanuts does not carry (peanuts/scripts/dropped.py, the Switch 2 profiles)
 import dropped   # noqa: E402   PEANUTS
 
-SKIP = ('third_party', 'node_modules', 'wiki')   # wiki/ has its own link rules (page names, no .md): test_wiki.py
+SKIP = ('third_party', 'node_modules')
 AGENTS_WORDS, GUIDE_WORDS = 1500, 6000
 
 
@@ -102,7 +102,7 @@ class Links(unittest.TestCase):
         self.assertEqual(bad, [], '\n'.join(bad))
 
     def test_a_symlinks_links_are_checked_from_its_own_folder(self):
-        # the root CLAUDE.md is a symlink to peanuts/docs/AGENTS.md: a link that is right from peanuts/docs points out of the repository from the root. Linux
+        # the root CLAUDE.md is a symlink to AGENTS.md: a link that is right from the symlink target's folder points out of the repository from the root. Linux
         # checks out the symlink, Git for Windows a text file with the target's path; both must report it
         for mode in ('false', 'true'):
             with self.subTest(**{'core.symlinks': mode}), tempfile.TemporaryDirectory() as folder:
@@ -139,17 +139,17 @@ class GameNotes(unittest.TestCase):
 
 class SymptomIndex(unittest.TestCase):
     def test_index_is_current(self):
-        self.assertEqual(docs_symptoms.OUT.read_text(encoding='utf-8'), docs_symptoms.index(), 'docs/agents/symptoms.md is out of date: run dm/tools/docs_symptoms.py')
+        self.assertEqual(docs_symptoms.OUT.read_text(encoding='utf-8'), docs_symptoms.index(), 'peanuts-docs/agents/symptoms.md is out of date: run dm/tools/docs_symptoms.py')
 
 
 class PatchIndex(unittest.TestCase):
     def test_index_is_current(self):
-        self.assertEqual(docs_patches.OUT.read_text(encoding='utf-8'), docs_patches.page(), 'docs/agents/game-patches.md is out of date: run dm/tools/docs_patches.py')
+        self.assertEqual(docs_patches.OUT.read_text(encoding='utf-8'), docs_patches.page(), 'peanuts-docs/agents/game-patches.md is out of date: run dm/tools/docs_patches.py')
 
 
 class Gallery(unittest.TestCase):
     def test_gallery_is_current(self):
-        self.assertEqual(docs_gallery.OUT.read_text(encoding='utf-8'), docs_gallery.readme(), 'docs/nxnative.md: the gallery is out of date: run dm/tools/docs_gallery.py')
+        self.assertEqual(docs_gallery.OUT.read_text(encoding='utf-8'), docs_gallery.readme(), 'peanuts-docs/reference/nxnative.md: the gallery is out of date: run dm/tools/docs_gallery.py')
 
     def test_plain_text_captions_and_no_remark(self):
         image, tid = docs_gallery.rows()[0][::3]
@@ -175,7 +175,7 @@ class Gallery(unittest.TestCase):
         games = docs_gallery.rows()[:5]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            table, out = root / 'docs/images/gallery.tsv', root / 'README.md'
+            table, out = root / 'peanuts-docs/images/gallery.tsv', root / 'README.md'
             table.parent.mkdir(parents=True)
             (root / '.gitattributes').write_bytes((REPO / '.gitattributes').read_bytes())
 
@@ -228,12 +228,96 @@ class Gallery(unittest.TestCase):
                     docs_gallery.readme()
 
 
+DOCS = 'peanuts-docs'
+SECTIONS = {'players', 'multiplayer', 'development', 'reference', 'agents', 'project', 'images'}   # peanuts-docs/STYLE.md, "Where a page goes"
+DOCS_TOP = {'README.md', 'STYLE.md'}
+ROOT_DOCS = {'README.md', 'CONTRIBUTING.md', 'AGENTS.md', 'CLAUDE.md', 'PEANUTS.md'}
+# Markdown outside peanuts-docs that stays beside the code it describes, each with its reason
+BESIDE = {
+    'android/NOTICE.md': 'the licence notices of the code the APK ships',
+    'android/app/src/peanuts/BRANDING.md': "the rebrand's plan, kept as it was",
+    'android/app/src/peanuts/HOOKS.md': "the rebrand's hooks, kept as they were",
+    'android/app/src/main/java/dev/peanuts/settings/HOOKS.md': 'notes on the code beside them',
+    'android/app/src/main/java/dev/peanuts/ui/HOOKS.md': 'notes on the code beside them',
+    'dm/peanuts/import/HOOKS.md': 'notes on the code beside them',
+    'dm/peanuts/rt/PORT.md': "the companion runtime port's notes, beside its code",
+    'dm/gfx/nvn_metal_mapping.md': "the Metal backend's notes, beside its code",
+}
+# The old paths installed apps open (peanuts-docs/STYLE.md, "Paths installed apps open"): each stays as one line linking the moved page
+STUBS = {'peanuts/docs/FAQ.md': 'peanuts-docs/players/faq/README.md'}
+
+
+def tracked(root=REPO, *paths):
+    return [p for p in git(root, 'ls-files', '-z', '--', *paths).stdout.decode('utf-8', 'surrogateescape').split('\0') if p]
+
+
+def doc_outside(rel):   # a Markdown file that may live outside peanuts-docs
+    name = rel.rsplit('/', 1)[-1]
+    return (rel in ROOT_DOCS or name == 'README.md' or re.match(r'(LICEN[CS]E|NOTICE|COPYING)\b', name)
+            or rel.startswith(('.github/', 'peanuts/tests/fixtures/', 'android/app/src/jvmtest/')) or rel in BESIDE or rel in STUBS)
+
+
+def reached(root=REPO):   # the pages of peanuts-docs that its README.md reaches through links, a folder's link counting as its README.md
+    docs, symlinks = root / DOCS, git_symlinks(root)
+    seen, todo = set(), [docs / 'README.md']
+    while todo:
+        p = todo.pop()
+        if p in seen or not p.is_file(): continue
+        seen.add(p)
+        for _, t in links(p, symlinks):
+            f = t.partition('#')[0]
+            if not f or re.match(r'[a-z][a-z0-9+.-]*:', t, re.I): continue
+            d = Path(os.path.normpath(p.parent / unquote(f)))
+            if d.is_dir(): d = d / 'README.md'
+            if d.suffix == '.md' and docs in d.parents: todo.append(d)
+    return seen
+
+
+class Layout(unittest.TestCase):
+    def test_peanuts_docs_holds_only_its_sections(self):
+        top = {p.split('/')[1] for p in tracked(REPO, DOCS)}
+        self.assertEqual(sorted(top - SECTIONS - DOCS_TOP), [], f'{DOCS}/ holds README.md, STYLE.md and the sections {sorted(SECTIONS)}: put the page'
+                                                              ' into one of them (peanuts-docs/STYLE.md, "Where a page goes")')
+        self.assertTrue(DOCS_TOP <= top and {'players', 'reference', 'agents'} <= top, top)
+
+    def test_every_page_is_reached_from_the_index(self):
+        seen = reached()
+        lost = sorted(p.relative_to(REPO).as_posix() for p in md_files() if (REPO / DOCS) in p.parents and Path(os.path.normpath(p)) not in seen)
+        self.assertEqual(lost, [], 'pages no index links: add each to its folder\'s README.md (peanuts-docs/STYLE.md, "Where a page goes")')
+
+    def test_no_docs_outside(self):
+        stray = sorted(p for p in tracked(REPO, '*.md') if not p.startswith(DOCS + '/') and not doc_outside(p)
+                       and 'third_party' not in p.split('/') and not re.match(r'dm/games/[0-9A-Fa-f]{16}/', p))
+        self.assertEqual(stray, [], 'docs outside peanuts-docs: move each into its section (peanuts-docs/STYLE.md), or, for notes that must stay beside'
+                                    ' their code, add it to BESIDE with the reason')
+
+    def test_the_rules_see_a_stray_page(self):
+        self.assertFalse(doc_outside('android/NEW-PAGE.md'))
+        self.assertFalse(doc_outside('dm/host/notes.md'))
+        self.assertTrue(doc_outside('dm/host/README.md') and doc_outside('android/NOTICE.md') and doc_outside('LICENSE.md'))
+
+    def test_old_paths_installed_apps_open_stay(self):
+        for old, new in STUBS.items():
+            text = (REPO / old).read_text(encoding='utf-8').strip()
+            self.assertEqual(len(text.splitlines()), 1, f'{old}: one line that links {new}')
+            targets = [Path(os.path.normpath((REPO / old).parent / t)) for _, t in links(REPO / old)]
+            self.assertIn(REPO / new, targets, f'{old} must link {new}')
+            self.assertTrue((REPO / new).is_file(), new)
+
+    def test_the_apps_faq_link_opens_a_page_here(self):   # MainActivity.WIKI_URL, the Questions and answers row and button, on main
+        src = (REPO / 'android/app/src/main/java/dev/nxnative/android/MainActivity.java').read_text(encoding='utf-8')
+        m = re.search(r'WIKI_URL = "https://github\.com/igawa6/peanuts-native/(?:blob|tree)/main/([^"]+)"', src)
+        assert m is not None, 'MainActivity.WIKI_URL is not a link to this repository on main'
+        url = m.group(1)
+        self.assertTrue((REPO / url).is_file() or (REPO / url / 'README.md').is_file(), f'MainActivity.WIKI_URL names {url}, which is not here')
+
+
 class Length(unittest.TestCase):
     def test_entry_points_stay_short(self):
         words = lambda p: len(p.read_text(encoding='utf-8').split())
-        self.assertLessEqual(words(REPO / 'AGENTS.md'), AGENTS_WORDS, 'AGENTS.md: put game facts in the game note, mechanisms in docs/reference')
-        for p in sorted((REPO / 'docs/agents').glob('0*.md')):
-            self.assertLessEqual(words(p), GUIDE_WORDS, f'{p.relative_to(REPO)}: put findings in docs/reference or the game notes')
+        self.assertLessEqual(words(REPO / 'AGENTS.md'), AGENTS_WORDS, 'AGENTS.md: put game facts in the game note, mechanisms in peanuts-docs/reference')
+        for p in sorted((REPO / 'peanuts-docs/agents').glob('0*.md')):
+            self.assertLessEqual(words(p), GUIDE_WORDS, f'{p.relative_to(REPO)}: put findings in peanuts-docs/reference or the game notes')
 
     def test_agents_states_no_game_count(self):   # a count there was edited by most commits that touched the file, and conflicted between pull requests; the games table is the count
         count = re.search(r'\b(\d+|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|one hundred)(?:-\w+)?)\s+(?:\w+\s+)?games\b', (REPO / 'AGENTS.md').read_text(encoding='utf-8'), re.I)

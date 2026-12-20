@@ -6,7 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.List;
 
-/** AdvancedTable on the JVM, driven by dm/tools/tests/test_android_advanced.py: args are docs/advanced_settings.tsv and docs/env_switches.tsv; prints "ok" or the failures, one a line */
+/** AdvancedTable on the JVM, driven by dm/tools/tests/test_android_advanced.py: args are peanuts-docs/reference/advanced_settings.tsv and peanuts-docs/reference/env_switches.tsv; prints "ok" or the failures, one a line */
 public final class AdvancedTableJvmTest {
     static int bad;
     static void check(boolean c, String what) { if (!c) { bad++; System.out.println("FAIL " + what); } }
@@ -18,14 +18,11 @@ public final class AdvancedTableJvmTest {
         for (AdvancedTable.Row r : rows) check(meanings.containsKey(r.name), r.name + " has a meaning");
         check("Keeps it.".equals(AdvancedTable.meanings("DM_VK_X\tswitch\tKeeps it.\t3\t1\t2027-01-04\n").get("DM_VK_X")), "a default gate's row: the meaning without its gate columns");
 
-        // PEANUTS begin: no Peanuts profile has a render_cfg row (the Switch 2 profiles are not carried), so DM_GFX_QUALITY's real row is internal; a game-only
-        // friendly row of the same form, for one Switch 1 title ID, stands in for it
+        // PEANUTS begin: a game-only friendly row, for one Switch 1 title ID, stands in for a friendly row of this form
         String head = "name\ttier\tarea\tlabel\ttry_if\ttype\tchoices\tdefault\tscope\twarn\towner\tprofile_key\tgames\tfixes\treason\n";
         AdvancedTable.Row q = AdvancedTable.find(AdvancedTable.parse(head + "DM_GFX_QUALITY\tfriendly\tGraphics\tGraphics quality\tthe game looks too plain\tchoice\t"
-                + "Performance=performance;Quality=quality\tPerformance\tgame\t\t\trender_cfg\t01007EF00011E000\t\t\n"), "DM_GFX_QUALITY");
+                + "Performance=performance;Quality=quality\tPerformance\tgame\t\t\tperf_mode\t01007EF00011E000\t\t\n"), "DM_GFX_QUALITY");
         check(q != null && q.tier.equals("friendly") && q.editable(), "DM_GFX_QUALITY is a friendly, editable row");
-        AdvancedTable.Row qr = AdvancedTable.find(rows, "DM_GFX_QUALITY");
-        check(qr != null && !qr.shown(), "the real DM_GFX_QUALITY row is internal, never shown");
         // PEANUTS end
         check(q.accepts("quality") && q.accepts("performance") && !q.accepts("high") && !q.accepts(""), "choice values");
         check(q.optionLabel("quality").equals("Quality"), "option label");

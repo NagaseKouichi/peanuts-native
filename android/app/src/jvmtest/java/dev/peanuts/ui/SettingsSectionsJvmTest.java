@@ -117,14 +117,15 @@ public final class SettingsSectionsJvmTest {
         eq("screens-android", SettingsSections.icon(screens, "Games without a companion", "Needs Bottom screen on.", null));
         eq("screen-rotate", SettingsSections.icon(screens, "Screen rotation", "Automatic: the game follows the phone's rotation", null));
         eq("screen-landscape", SettingsSections.icon(screens, "Screen rotation", "Landscape: the game window stays horizontal", null));
+        eq("screen-landscape", SettingsSections.icon(screens, "Screen rotation", "Landscape (fixed): the game window keeps one landscape side", null));
+        eq("screen-landscape-reverse", SettingsSections.icon(screens, "Screen rotation", "Reverse landscape (fixed): the game window keeps the other", null));
         eq("awake", SettingsSections.icon(screens, "Keep the screen on while preparing", "While Home shows a game being prepared", true));
         eq("sleep", SettingsSections.icon(screens, "Keep the screen on while preparing", "While Home shows a game being prepared", false));
         SettingsSections.Place mode = SettingsSections.place("Console mode", null);
         eq("docked", SettingsSections.icon(mode, "Console mode", "Docked", null));
         eq("console", SettingsSections.icon(mode, "Console mode", "Handheld", null));
-        SettingsSections.Place eye = SettingsSections.place("Show / hide button", null);
-        eq("eye", SettingsSections.icon(eye, "Show / hide button", null, true));   // PEANUTS: struck through while it is off
-        eq("eye-off", SettingsSections.icon(eye, "Show / hide button", null, false));
+        eq("touch-controls", SettingsSections.icon(SettingsSections.place("On-screen controller", null), "On-screen controller", null, null));   // its own page
+        eq("controls/Touch", SettingsSections.place("On-screen controller", null));
         eq("docked", SettingsSections.icon(mode, "Console mode", "Each game's own (most: Docked)", null));   // PEANUTS: no word of its own: the table's
         eq("upscale", SettingsSections.icon(SettingsSections.place("Upscaler", null), "Upscaler", "FSR", null));   // PEANUTS: a row that does not follow its value
         eq("null", String.valueOf(SettingsSections.icon(SettingsSections.place("Not in the table", null), "Not in the table", "On", null)));
@@ -140,6 +141,40 @@ public final class SettingsSectionsJvmTest {
         eq("screen-landscape", SettingsSections.icon(SettingsSections.place("Companion beside the game", null), "Companion beside the game", "Off", false));
         eq("tv-companion", SettingsSections.icon(SettingsSections.place("Companion on a TV", null), "Companion on a TV", "On", true));
         eq("tv", SettingsSections.icon(SettingsSections.place("Companion on a TV", null), "Companion on a TV", "Off", false));
+
+        // a phone's cards (SettingsPage's overview): the values a section is set to, short ones only; else its few words
+        java.util.Map<String, String> now = new java.util.HashMap<>();
+        now.put("GPU driver", "System");
+        now.put("Frame rate cap", "60 fps");
+        now.put("Theme", "Classic");
+        now.put("Home view", "Grid");
+        now.put("Button mapping", "Default");
+        now.put("Played", "Needed to build a game (Build asks for them). Tap to pick it.");   // a sentence about the row, not a value
+        List<String> shown = new ArrayList<>();
+        for (String[] f : SettingsSections.glance(SettingsSections.section("graphics"), now::get)) shown.add(f[0] + ": " + f[1]);
+        eq("[Driver: System, Frame rate: 60 fps]", shown);
+        shown.clear();
+        for (String[] f : SettingsSections.glance(SettingsSections.section("app"), now::get)) shown.add(f[0] + ": " + f[1]);
+        eq("[Theme: Classic, Home: Grid]", shown);
+        eq(0, SettingsSections.glance(lib, now::get).size());   // too long: Library says its few words
+        // real values: a custom driver's label (GpuDriver.label) and the Played total line (PlayTime.totalLine) are shortened, not dropped
+        now.put("GPU driver", "Turnip v27.0.0-R3 (Vulkan 1.4.368)");
+        now.put("Played", "Less than a minute across 1 game");
+        shown.clear();
+        for (String[] f : SettingsSections.glance(SettingsSections.section("graphics"), now::get)) shown.add(f[0] + ": " + f[1]);
+        eq("[Driver: Turnip v27.0.0-R3, Frame rate: 60 fps]", shown);
+        now.put("GPU driver", "Mesa Turnip Adreno Custom Build v27.0.0-R3 (Vulkan 1.4.368)");
+        eq("Driver: Mesa Turnip Adreno Custom\u2026", SettingsSections.glance(SettingsSections.section("graphics"), now::get).get(0)[0] + ": " + SettingsSections.glance(SettingsSections.section("graphics"), now::get).get(0)[1]);
+        eq("Played: Less than a minute", SettingsSections.glance(lib, now::get).get(0)[0] + ": " + SettingsSections.glance(lib, now::get).get(0)[1]);
+        now.put("Played", "12 h 40 min across 10 games");
+        eq("12 h 40 min", SettingsSections.glance(lib, now::get).get(0)[1]);
+        now.put("GPU driver", "System");
+        now.put("Played", "Needed to build a game (Build asks for them). Tap to pick it.");
+        eq(0, SettingsSections.glance(SettingsSections.section("screens"), now::get).size());   // no Bottom screen row (one screen)
+        for (SettingsSections.Section s : SettingsSections.ALL) {
+            String b = SettingsSections.brief(s);
+            yes(!b.equals(s.line) && b.length() <= SettingsSections.GLANCE_LONGEST + 4, s.key + " has its fewest words for a phone's card: " + b);
+        }
 
         System.out.println("ok " + n);
     }

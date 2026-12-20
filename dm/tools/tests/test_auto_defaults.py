@@ -1,5 +1,5 @@
 """Automatic defaults by driver (dm/gfx/vk_android/vka_auto.h): every VKA_ENV / VKA_ENVF default in dm/gfx/vk_android that reads the driver (driver_id, qcom_old) has a rule
-there, so the log prints its "[auto]" line; every rule's switch is one the host reads; and its docs/advanced_settings.tsv row says in its `default` text which driver it
+there, so the log prints its "[auto]" line; every rule's switch is one the host reads; and its peanuts-docs/reference/advanced_settings.tsv row says in its `default` text which driver it
 depends on (the player-facing side of the same rule)."""
 from pathlib import Path
 import re
@@ -56,7 +56,7 @@ class AutoDefaults(unittest.TestCase):
             if word is None: bad.append(f'{key}: rule keys on no driver')
             if f'"{key}"' not in src: bad.append(f'{key}: no vk_android source reads it')
             row = rows.get(key)
-            if not row: bad.append(f'{key}: no docs/advanced_settings.tsv row'); continue
+            if not row: bad.append(f'{key}: no peanuts-docs/reference/advanced_settings.tsv row'); continue
             if word and word.lower() not in row['default'].lower(): bad.append(f'{key}: advanced_settings.tsv default text does not name {word} ({row["default"]!r})')
         self.assertEqual(bad, [])
 

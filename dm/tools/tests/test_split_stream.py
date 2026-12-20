@@ -125,6 +125,31 @@ class Signature(unittest.TestCase):
         assert problem is not None
         self.assertIn('control magic', problem)
 
+    def test_defer_pass_streams_into_consume(self):
+        # The Unity defer second pass must yield and process results incrementally without buffering all deferred outputs in a list
+        calls = []
+        files = [('/tmp/a.assets', 'a.assets'), ('/tmp/b.assets', 'b.assets')]
+
+        def scan_with_order(arg):
+            rel = arg[1]
+            calls.append(('scan', rel))
+            if len([c for c in calls if c[0] == 'scan']) <= 2:
+                return rel, {}, set(), 'defer'
+            ctl = self.ctl(); code = b'\x78\x56\x34\x12' + bytes(0x60)
+            return rel, ss.uniq_keys([(rel, 'vs', ctl, code)]), set(), {}
+
+        orig_append = ss.Shaders.append
+        def rec_append(self_sh, item):
+            calls.append(('consume', item[0]))
+            return orig_append(self_sh, item)
+
+        with mock.patch.object(ss, 'scan_file', side_effect=scan_with_order), \
+             mock.patch.object(ss.Shaders, 'append', rec_append):
+            ss.split_tables([], [], files, [], 1, None, {}, None)
+
+        defer_events = calls[2:]
+        self.assertLess(defer_events.index(('consume', 'a.assets')), defer_events.index(('scan', 'b.assets')))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,0 +1,131 @@
+# NBA 2K26 (0100CBF022E18000), updates 1.03 (v196608) and 1.10 (v655360), SDK 19.3.11, Visual Concepts engine on NVN.
+# Format: see dm/games/README.md
+# ---- Identity ----
+title_id	0100CBF022E18000
+program_id	0100CBF022E18000
+
+# ---- App ----
+name	NBA 2K26
+ipa	NBA2K26.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v196608	1.03	main=e7d2cd194bd65809aeca4fa9cef26fed	subsdk1=754d6d2a8e06f3244984af42e1cca6c9	sdk=df7a3960c74c3a4803f826c587153252
+# 1.10 changes main only: subsdk1 and sdk are 1.03's modules
+build	v655360	1.10	main=bfcffdc00177da09e0170798facab8f9	subsdk1=754d6d2a8e06f3244984af42e1cca6c9	sdk=df7a3960c74c3a4803f826c587153252
+package	v655360
+shader_versions	v196608 v655360
+
+# ---- Files ----
+modules	main subsdk1 sdk
+romfs_marker	0A
+
+# ---- Memory ----
+# main.npdm declares 0 MB system resource (IsVirtualAddressMemoryEnabled = false); main + subsdk1 + sdk rewrite to 207.6 MiB without BSS
+mem_reserve	0x100000000
+mem_alias	0x10000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+sys_resource	0x0
+mem_used	0xD000000
+
+# ---- Shader split ----
+shader_note	Visual Concepts 2K .iff ZIP archives indexed by 0A (Oodle LZNA-compressed NVN .shader blobs)
+
+# ---- Rendering ----
+# VCScreen_CreateDevice calls nvnDeviceSetDepthMode(ZERO_TO_ONE) at boot
+depth_mode	zero
+# One-time arena light-probe bake samples bindless texture pool slots on their first frame; without eager pool uploads they read empty black and leave players and crowd unlit
+option	DM_VK_EAGER_TEX	Arena lighting fix	Uploads texture pool entries on registration so the arena light-probe bake does not read empty slots on its first frame.	restart
+# README.md, Notes (arena lighting): Turnip and Qualcomm runs both require eager texture pool uploads so the first-frame arena light-probe bake does not read empty slots
+recommend	any	option.DM_VK_EAGER_TEX=on
+# README.md, Open: Qualcomm 676.0 system driver renders a corrupted strip on the bottom-right broadcast scoreboard bar and runs ~7-10 ms heavier on GPU than Turnip
+recommend	driver.id=8	driver=18
+
+# ---- Frame rate ----
+# The game owns its 30 fps; a Frame rate cap of 60 sets the Visual Concepts frame lock (the fps_lock rows below) so it runs at 60 at full speed
+fps_target	30
+present_interval	display
+# fps_lock <main build> <kind> <place> <copies> <scale> <name>: an engine frame limit the host sets to the frame rate cap (hle_fpslock.c; README.md, Engine frame-limit rows)
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5ac	1	0	VC FrameLock channel 0
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5b0	1	0	VC FrameLock channel 1
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5b4	1	0	VC FrameLock channel 2
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5b8	1	0	VC FrameLock channel 3
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5bc	1	0	VC FrameLock channel 4
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5c0	1	0	VC FrameLock channel 5
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5c4	1	0	VC FrameLock channel 6
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5c8	1	0	VC FrameLock channel 7
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5cc	1	0	VC FrameLock channel 8
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	@0xbc9c5d4	1	0	VC FrameLock value
+fps_lock	e7d2cd194bd65809aeca4fa9cef26fed	vsyncs_i32	0x9c745d8/0x0/0x8d1c	1	0	VCScreen present interval
+# 1.10: the same fields, found the same way (FrameLock_Request, FrameLock_GetFrameLock and VCScreen_SetFrameLock are 1.03's code with other addresses; g_FrameLockStruct 0xbc9c588 -> 0xbca47e8, the _VCScreen GOT slot 0x9c745d8 -> 0x9c7ca58)
+fps_lock	bfcffdc00177da09e0170798facab8f9	vsyncs_i32	@0xbca480c	1	0	VC FrameLock channel 0
+fps_lock	bfcffdc00177da09e0170798facab8f9	vsyncs_i32	@0xbca4810	1	0	VC FrameLock channel 1
+fps_lock	bfcffdc00177da09e0170798facab8f9	vsyncs_i32	@0xbca4814	1	0	VC FrameLock channel 2
+fps_lock	bfcffdc00177da09e0170798facab8f9	vsyncs_i32	@0xbca4818	1	0	VC FrameLock channel 3
+fps_lock	bfcffdc00177da09e0170798facab8f9	vsyncs_i32	@0xbca481c	1	0	VC FrameLock channel 4
+fps_lock	bfcffdc00177da09e0170798facab8f9	vsyncs_i32	@0xbca4820	1	0	VC FrameLock channel 5
+fps_lock	bfcffdc00177da09e0170798facab8f9	vsyncs_i32	@0xbca4824	1	0	VC FrameLock channel 6
+fps_lock	bfcffdc00177da09e0170798facab8f9	vsyncs_i32	@0xbca4828	1	0	VC FrameLock channel 7
+fps_lock	bfcffdc00177da09e0170798facab8f9	vsyncs_i32	@0xbca482c	1	0	VC FrameLock channel 8
+fps_lock	bfcffdc00177da09e0170798facab8f9	vsyncs_i32	@0xbca4834	1	0	VC FrameLock value
+fps_lock	bfcffdc00177da09e0170798facab8f9	vsyncs_i32	0x9c7ca58/0x0/0x8d1c	1	0	VCScreen present interval
+
+# ---- Game options ----
+# README.md, Notes (offline MyCAREER): with no network the game refuses MyCAREER at the main menu, at the save list, at the build editor and at the save load, and a loaded
+# career goes to the online City (TK_WORLD), which waits for its server for good. These words keep the career on the game's own offline paths, in order of the rows:
+#   NBAMainMenu2_IsOnlineModeAllowed (0x546df0) answers yes for MyCAREER (mode 1) only, MyTEAM stays refused; MAINMENU2K22's MyCAREER tile skips its two online checks;
+#   the save menu takes the offline career save type; FileSaveData_InitList skips the online save list (the "connection to the 2K Sports service has been lost" stop);
+#   the build editor's owned-items request takes its empty answer instead of "the 2K Sports server is unavailable";
+#   TK_WORLD::INFORMATION::GetActivePlateEventLeaderboardData returns 0 when there is no world (TK_WORLD::Information() is null offline: the crash after the draft pick);
+#   GameModeSaveMgr_GotoModeInSlot skips the "this save file requires a connection" stop at the save load;
+#   MYCAREER_IMPLEMENTATION::MyCareer_GoTo2kWorld plays the career's next scheduled game (MyCareer_PlayNextGame, the game's own Play Next Game) instead of entering the City.
+option	DM_NBA_MYCAREER_OFFLINE	Offline MyCAREER	Plays MyCAREER without a connection: build a player, the draft, then the season's games one after another. The City, MyTEAM and online rewards stay off.	restart
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x546e34	7f0a0071	7f060071
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x546e38	88048052	e0feff54
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x546e3c	0015881a	a0048052
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x5483e4	83ed7794	20008052
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x5483f4	4b66ff97	20008052
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x547c2c	1f190071	1f050071
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x547c38	e9179f1a	0419467a
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x547c3c	1f050071	09051f53
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x547c40	29751e53	20019f1a
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x547c44	20159f1a	1f2003d5
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x52b474	88070035	3c000014
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x9158ac	7dcb6894	88330590
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x9158b0	02008012	1f1102f9
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x9158b4	e003002a	07000014
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x2103adc	098044f9	a00000b4
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x2103ae0	3f0100f1	098044f9
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x2103ae8	041940fa	490000b4
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0x2103aec	c1000054	c80000b5
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0xbdf2e0	a0030034	1d000014
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0xe255a8	e1010054	1f2003d5
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0xe255ac	00720490	f44f41a9
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0xe255b0	61e59852	fe0742f8
+option_patch	DM_NBA_MYCAREER_OFFLINE	e7d2cd194bd65809aeca4fa9cef26fed	0xe255b4	4178a872	c0fdff17
+# 1.10: the same 23 words at the same places of 1.10's main (each function is 1.03's code with other addresses); three words are re-encoded for the new addresses:
+#   the build editor's owned-request global 0xaf85420 -> 0xaf8d668 (adrp, str), and the tail call to MyCareer_PlayNextGame 0xe24cb4 -> 0xe27104 (b, the same word)
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x547484	7f0a0071	7f060071
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x547488	88048052	e0feff54
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x54748c	0015881a	a0048052
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x548a34	bffe7794	20008052
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x548a44	4b66ff97	20008052
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x54827c	1f190071	1f050071
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x548288	e9179f1a	0419467a
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x54828c	1f050071	09051f53
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x548290	29751e53	20019f1a
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x548294	20159f1a	1f2003d5
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x52bac4	88070035	3c000014
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x9176ec	bdd66894	a83305d0
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x9176f0	02008012	1f3503f9
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x9176f4	e003002a	07000014
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x21087cc	098044f9	a00000b4
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x21087d0	3f0100f1	098044f9
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x21087d8	041940fa	490000b4
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0x21087dc	c1000054	c80000b5
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0xbe1700	a0030034	1d000014
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0xe279f8	e1010054	1f2003d5
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0xe279fc	207204d0	f44f41a9
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0xe27a00	61e59852	fe0742f8
+option_patch	DM_NBA_MYCAREER_OFFLINE	bfcffdc00177da09e0170798facab8f9	0xe27a04	4178a872	c0fdff17

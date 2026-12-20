@@ -61,5 +61,9 @@ fpslocker_plan	8c08b9719e085f91847b5e0f935d9488	r0x32f92d4	33008052	f303002a
 
 # PEANUTS: Turnip cache coherency on water/effect shaders sampling scene depth (D24S8) writes NaN into R11G11B10F, which Bloom Prefilter turns into white orbs (README.md, Rendering; docs/reference/rendering.md).
 option	DM_VK_TU_FLUSHALL	Bloom and water flash fix	Flushes the GPU's caches after every draw, preventing white bloom orbs and NaN flashes on water and effects. Turnip only. Restart the game to apply.	restart
-# Turnip Gen8 V39 produces black NaN cores and white bloom-orb flashes on water/effect draws without cache flushes (README.md, Rendering; docs/reference/rendering.md).
-recommend	driver.id=18	option.DM_VK_TU_FLUSHALL=on
+
+# PEANUTS: the replay ends the draw pass at every game barrier (the launcher passes DM_VK_BAR_KEEP=0)
+option	DM_VK_BAR_SPLIT	Water blink fix	Stops water blinking for a frame, as on the fountains in the Somniel. Turnip only. Costs some GPU time. Restart the game to apply.	restart
+# PEANUTS: the Somniel's fountain water loses its shore gradient for one frame, several times a second, when the replay takes game barriers inside the draw pass
+# (README.md, "Water blinks for a frame in the Somniel"). Measured on the Adreno 840 (chip ID 0x44050a..) with Turnip only.
+recommend	driver.id=18,gpu.vendor=0x5143,gpu.device&0xffffff00=0x44050a00	option.DM_VK_BAR_SPLIT=on

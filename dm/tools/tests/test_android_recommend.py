@@ -117,7 +117,7 @@ class Rows(unittest.TestCase):
             with self.assertRaises(recommend.Error, msg=bad): recommend.check_row(fe, list(bad))
 
     def test_rows_cite_notes(self):
-        """Each row has the comment above it that says where its fact is measured (a game note or docs/reference)"""
+        """Each row has the comment above it that says where its fact is measured (a game note or peanuts-docs/reference)"""
         for g in game.all_games():
             lines = (g.dir / 'game.tsv').read_text(encoding='utf-8').splitlines()
             for i, l in enumerate(lines):
@@ -126,7 +126,7 @@ class Rows(unittest.TestCase):
                     j = i - 1
                     while j >= 0 and lines[j].startswith('#'): j -= 1
                     block = ' '.join(lines[j + 1:i])
-                    self.assertTrue(above.startswith('#') and ('README.md' in block or 'docs/reference' in block), f'{g.id}: {l}')
+                    self.assertTrue(above.startswith('#') and ('README.md' in block or 'peanuts-docs/reference' in block), f'{g.id}: {l}')
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
@@ -136,7 +136,7 @@ class RecommendJvm(unittest.TestCase):
             d = Path(d)
             (d / 'stub').mkdir()
             (d / 'stub/BuildConfig.java').write_text(STUB)
-            srcs = [SRC / f'{n}.java' for n in ('Recommend', 'Readiness', 'Profile')]
+            srcs = [SRC / f'{n}.java' for n in ('Recommend', 'Readiness', 'Profile')] + [REPO / 'android/app/src/main/java/dev/peanuts/online/OnlineEnv.java']   # PEANUTS: Readiness reads OnlineEnv
             r = subprocess.run(['javac', '-Xlint:all,-try', '-Werror', '-encoding', 'UTF-8', '-d', str(d / 'classes'), *map(str, srcs), str(TEST), str(d / 'stub/BuildConfig.java')],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

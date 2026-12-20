@@ -35,7 +35,7 @@ The 16.6-minute run used the launcher's 30 fps setting; the profile has no frame
 
 ## Found on this game
 
-On Android with the Vulkan host, the player's wearpack showed noisy pixels in customization and gameplay. After the host's block-compressed alias ordering was corrected, the same modes rendered normally. Fixed by the general [BC alias writes visible to later draws (Android)](../../../docs/reference/rendering.md#bc-alias-writes-visible-to-later-draws-android) (#824).
+On Android with the Vulkan host, the player's wearpack showed noisy pixels in customization and gameplay. After the host's block-compressed alias ordering was corrected, the same modes rendered normally. Fixed by the general [BC alias writes visible to later draws (Android)](../../../peanuts-docs/reference/rendering.md#bc-alias-writes-visible-to-later-draws-android) (#824).
 
 ## Open
 

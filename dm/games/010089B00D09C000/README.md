@@ -38,7 +38,7 @@ No `patches.py`, and `dm/tools/sdk_patches.py` has no cut for its `sdk` build (`
 
 ### Geometry shaders
 
-The three geometry shaders were the test case of the general geometry-shader compute path ([geometry support and limits](../../../docs/geometry-metal-research.md#ai-the-somnium-files-evidence)):
+The three geometry shaders were the test case of the general geometry-shader compute path ([geometry support and limits](../../../peanuts-docs/reference/geometry-metal-research.md#ai-the-somnium-files-evidence)):
 
 | GS key | Effect | Candidate VS |
 |---|---|---|
@@ -63,10 +63,10 @@ The three geometry shaders were the test case of the general geometry-shader com
 
 General host changes first needed here; each applies to every game:
 
-- **H.264 drain on a released output slot** (`ReleaseOutputBufferIndex` goes on with the drain; the end-of-stream output takes the first queued picture, `jflush`, `hle_movie.c`): [H.264 drain at the end of a stream goes on with released slots](../../../docs/reference/movies.md#h264-drain-at-the-end-of-a-stream-goes-on-with-released-slots).
-- **Per-stage composite taken again after a replay state restore** (`prog_resolve` in `nvn_mtl.m`, after `pso_predict_rest`, the fusion probe and the deferred-draw replay): [Composite program taken again after a replay state restore](../../../docs/reference/rendering.md#composite-program-taken-again-after-a-replay-state-restore).
-- **Geometry shaders as compute** (native VS capture, GS dispatch, output-reader vertex function; `t_geometry`): [geometry support and limits](../../../docs/geometry-metal-research.md).
-- The spin-wait search's store rule takes one wider loop in its `main`: [development.md, Power](../../../docs/development.md#power).
+- **H.264 drain on a released output slot** (`ReleaseOutputBufferIndex` goes on with the drain; the end-of-stream output takes the first queued picture, `jflush`, `hle_movie.c`): [H.264 drain at the end of a stream goes on with released slots](../../../peanuts-docs/reference/movies.md#h264-drain-at-the-end-of-a-stream-goes-on-with-released-slots).
+- **Per-stage composite taken again after a replay state restore** (`prog_resolve` in `nvn_mtl.m`, after `pso_predict_rest`, the fusion probe and the deferred-draw replay): [Composite program taken again after a replay state restore](../../../peanuts-docs/reference/rendering.md#composite-program-taken-again-after-a-replay-state-restore).
+- **Geometry shaders as compute** (native VS capture, GS dispatch, output-reader vertex function; `t_geometry`): [geometry support and limits](../../../peanuts-docs/reference/geometry-metal-research.md).
+- The spin-wait search's store rule takes one wider loop in its `main`: [development.md, Power](../../../peanuts-docs/development/development.md#power).
 
 ## Open
 

@@ -23,6 +23,10 @@ REMOVED = [
     ('010056B015FE8000', '3c10ec35c5ef4c3686b4053afb0e58e7', 0x9bf568, 0x9bf578, 0x9bf528, 0x9bf534, 0x128e068, 0x192be00),
     ('0100B8E016F76000', '98397a10419894652f372d4dc1b6fc2c', 0x9c0928, 0x9c0938, 0x9c08e8, 0x9c08f4, 0x128f130, 0x192d600),
 ]
+# Rows added since, checked the same way: 1.0.2 (v65536) of 010056B015FE8000 (dm/games/010056B015FE8000/README.md, "Update 1.0.2")
+ADDED = [
+    ('010056B015FE8000', 'e43525f22282a47785aaed2dfff6e2e9', 0x9bf518, 0x9bf528, 0x9bf4d8, 0x9bf4e4, 0x1290068, 0x192b000),
+]
 FLOOR_CODE = 0x72a7f00c5280000c
 DUMP = r'''
 #include <stdio.h>
@@ -87,12 +91,12 @@ class NierRows(unittest.TestCase):
         script.append("args.each { g -> println(g + '|' + fpsLockOf(g) + '|' + drsFloorOf(g)) }")
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / 'rows.groovy').write_text('\n'.join(script), encoding='utf-8')
-            r = subprocess.run(['java', '-cp', groovy_jar(), 'groovy.ui.GroovyMain', str(Path(d) / 'rows.groovy')] + [x[0] for x in REMOVED], capture_output=True, text=True)
+            r = subprocess.run(['java', '-cp', groovy_jar(), 'groovy.ui.GroovyMain', str(Path(d) / 'rows.groovy')] + sorted({x[0] for x in REMOVED + ADDED}), capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
             env = {l.split('|')[0]: l.split('|')[1:] for l in r.stdout.splitlines()}
             p = Parsers(d)
-            for game, build, clamp, publish, floor0, floor1, minimum, display in REMOVED:
-                with self.subTest(game=game):
+            for game, build, clamp, publish, floor0, floor1, minimum, display in REMOVED + ADDED:
+                with self.subTest(game=game, build=build):
                     lock, drs = env[game]
                     self.assertEqual(p.run('l', lock, build), (2, [['NieR frame-interval mode', '0', str(display + 0x504), str(INTERVAL_MODE_U32), '1', '0', '0'],
                                                                    ['NieR frame interval', str(display), str(0x9c160), str(INTERVAL_I32), '1', '0', '0']]))

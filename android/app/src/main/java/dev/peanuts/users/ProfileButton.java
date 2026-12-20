@@ -15,10 +15,11 @@ import java.util.List;
 
 import dev.nxnative.android.R;
 import dev.peanuts.ui.Feel;
+import dev.peanuts.ui.HomeBar;
 import dev.peanuts.ui.PUi;
 
 /**
- * The user playing now at Home's top right, beside FAQ and Settings (MainActivity's header buttons): their picture, their name under it. Shown only with two
+ * The user playing now at the end of Home's bar, after FAQ and Settings (HomeBar): their picture; a controller or a held finger shows their name. Shown only with two
  * or more users, the feature's threshold. A tap opens a menu below it: Profile (Settings › Users, their card focused) and Switch profile, which opens a dialog
  * in the middle of the screen with every user side by side. A switch makes that user the one games start with (UsersPort.setDefault), as "Who's playing?"
  * does when the app opens (WhoPlaysActivity), while the app's peanut cracks open over the whole screen for a moment.
@@ -26,39 +27,24 @@ import dev.peanuts.ui.PUi;
 public final class ProfileButton {
     private ProfileButton() {}
 
-    /** The button; openSettings shows Settings (MainActivity's page), after which the Users section is opened */
+    /** The button, the last of Home's bar (HomeBar); openSettings shows Settings (MainActivity's page), after which the Users section is opened */
     public static View make(Activity a, Runnable openSettings) {
-        LinearLayout column = new LinearLayout(a);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.setGravity(Gravity.CENTER_HORIZONTAL);
-        fill(a, column, openSettings);
+        HomeBar.Item[] item = new HomeBar.Item[1];
+        item[0] = HomeBar.item(a, new View(a), "Profile", "Profile", Feel.button(v -> menu(a, item[0], openSettings)));
+        fill(a, item[0]);
         // a pick when the app opened, a switch in Settings, a new picture: the button shows the user playing now when Home has the focus again
-        column.getViewTreeObserver().addOnWindowFocusChangeListener(has -> { if (has && column.isAttachedToWindow()) fill(a, column, openSettings); });
-        return column;
+        item[0].getViewTreeObserver().addOnWindowFocusChangeListener(has -> { if (has && item[0].isAttachedToWindow()) fill(a, item[0]); });
+        return item[0];
     }
 
-    private static void fill(Activity a, LinearLayout column, Runnable openSettings) {
-        column.removeAllViews();
+    private static void fill(Activity a, HomeBar.Item item) {
         List<UsersPort.User> users = UsersPort.list(a);
-        if (users.size() < 2) { column.setVisibility(View.GONE); return; }
-        column.setVisibility(View.VISIBLE);
+        if (users.size() < 2) { item.setVisibility(View.GONE); return; }
+        item.setVisibility(View.VISIBLE);
         UsersPort.User now = current(a, users);
-        FrameLayout box = UserFace.box(a, now.name, UserPictures.of(a.getFilesDir(), now.uid, users.indexOf(now)), 44, 14, false);
-        box.setForeground(PUi.ripple(a, PUi.round(0, PUi.dp(a, 14), 0, 0)));   // the tap shows over the picture
-        box.setFocusable(true);
-        box.setClickable(true);
-        box.setContentDescription(now.name + ", playing now. Profile and switching users");
-        box.setOnClickListener(Feel.button(v -> menu(a, column, openSettings)));
-        column.addView(box);
-        TextView caption = PUi.text(a, now.name, 10, R.color.bn_accent, 700);
-        caption.setSingleLine(true);
-        caption.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        caption.setMaxWidth(PUi.dp(a, 64));
-        caption.setGravity(Gravity.CENTER);
-        caption.setPadding(0, PUi.dp(a, 2), 0, 0);
-        caption.setMinHeight(PUi.dp(a, 16));
-        caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        column.addView(caption, PUi.wrap());
+        item.content(UserFace.box(a, now.name, UserPictures.of(a.getFilesDir(), now.uid, users.indexOf(now)), HomeBar.ICON, HomeBar.ICON / 2, false));   // round in the capsule
+        item.name = now.name;
+        item.setContentDescription(now.name + ", playing now. Profile and switching users");
     }
 
     private static UsersPort.User current(Context c, List<UsersPort.User> users) {
@@ -68,7 +54,7 @@ public final class ProfileButton {
     }
 
     /** The menu below the button, its right edge under the button's: the user playing now with Profile, then the others to switch to */
-    private static void menu(Activity a, LinearLayout anchor, Runnable openSettings) {
+    private static void menu(Activity a, HomeBar.Item anchor, Runnable openSettings) {
         List<UsersPort.User> users = UsersPort.list(a);
         if (users.size() < 2) return;
         LinearLayout card = PUi.card(a);
@@ -98,7 +84,7 @@ public final class ProfileButton {
     }
 
     /** Every user side by side in a dialog in the middle of the screen, the user playing now marked; a pick switches (with the cracking peanut), Back keeps */
-    private static void switchDialog(Activity a, LinearLayout anchor, Runnable openSettings) {
+    private static void switchDialog(Activity a, HomeBar.Item anchor, Runnable openSettings) {
         List<UsersPort.User> users = UsersPort.list(a);
         if (users.size() < 2) return;
         UsersPort.User now = current(a, users);
@@ -166,9 +152,9 @@ public final class ProfileButton {
      * The switch: the user games start with is u now; over the whole window the app's peanut cracks open with "Switching to <name>" under it for a moment
      * (about 1.8 s), then it fades and Home shows the new user at its top right. Touches wait meanwhile
      */
-    private static void switchTo(Activity a, UsersPort.User u, LinearLayout anchor, Runnable openSettings) {
+    private static void switchTo(Activity a, UsersPort.User u, HomeBar.Item anchor, Runnable openSettings) {
         UsersPort.setDefault(a, u.uid);
-        fill(a, anchor, openSettings);
+        fill(a, anchor);
         ViewGroup decor = (ViewGroup) a.getWindow().getDecorView();
         FrameLayout cover = new FrameLayout(a);
         cover.setBackgroundColor(PUi.col(a, R.color.bn_bg));

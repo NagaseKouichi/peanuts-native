@@ -1,5 +1,5 @@
 // Cheat engine unit test (hle_cheats.c): the Atmosphère opcodes against hand-computed results held to
-// docs/reference/cheats.md (the memory and key conditionals, else, loops, the four load forms and the narrow load that
+// peanuts-docs/reference/cheats.md (the memory and key conditionals, else, loops, the four load forms and the narrow load that
 // keeps a register's upper bytes, the register-address store, legacy arithmetic, nested skipping, the 8-byte word order,
 // a truncated instruction, 9 register arithmetic in every math type and width with the shifts and the float forms, A
 // store register, C0 register conditional, C1 / C2 save and restore across cheats and their reset between passes, C3
@@ -380,7 +380,7 @@ int main(void) {
     heap_open = HEAP; cheats_pass();
     CHECK(heap[0x10] == 0x2A, "and writes once the heap is open");
 
-    // ---- the VM held to docs/reference/cheats.md: opcodes 1 (both forms), 2 (else), nesting, 8 ----
+    // ---- the VM held to peanuts-docs/reference/cheats.md: opcodes 1 (both forms), 2 (else), nesting, 8 ----
     fresh("vm", "[Cond]\n"
           "14050000 00004200 00000007\n" "04000000 00004204 00000001\n" "20000000\n"   // [main+0x4200] == 7: met
           "40010000 00000000 00000004\n"                                             // r1 = 4

@@ -1,5 +1,7 @@
 # kit notes	format 1
-version	1.1.4	2026-12-07	0.1.11
+version	1.1.5	2026-12-11	0.2.1	47d5bab5c3dbadcd67c074d678a9d529c0bf61824715d41f8bb95e2755835c7c
+fixed	The ground should no longer go dark or turn into black tiles after a while: this kit sets the two texture settings of 0.1.11 again.	davdxpx	2678
+version	1.1.4	2026-12-07	0.2.0	d1e7bec5d20e0f740c678f7ef0910220dc386957923be3428d00f6b4e0861ede
 changed	Textures the game fills itself are now kept up to date by the app for every game, so this kit no longer sets it. The picture stays the same.	igawa6
 version	1.1.3	2026-11-27	0.1.10	44666f970880e001b980abe0c85506b6ed477b20d1611b72428435cc03f30b0a
 fixed	Draws need less processor time.	g0giberry	504

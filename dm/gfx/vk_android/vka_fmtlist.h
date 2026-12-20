@@ -7,7 +7,7 @@
 #define VKA_FMTLIST_H
 #include <stdint.h>
 
-enum { VKFL_MAX = 4 };   // learned formats one image takes at most (vka_tex.c VL_PER_IMAGE)
+enum { VKFL_MAX = 8 };   // learned formats one image takes at most (vka_tex.c VL_PER_IMAGE). Four were too few: EA SPORTS FC 27's 1440x816 RGBA8 target had R32_UINT, R32_SFLOAT, B10G11R11 and R16G16_SFLOAT before A2B10G10R10, which its compute pass binds as a shader image, so the remade image never listed it and the stores went nowhere
 typedef struct {
     int any;                 // DM_VK_UBWC=0: MUTABLE_FORMAT without a list, views of any format
     uint32_t alt;            // the one other format its views may take (its sRGB twin), or 0 (VK_FORMAT_UNDEFINED)

@@ -9,7 +9,7 @@ import dev.peanuts.build.GameEnv;
 /**
  * Before Play: a game known to stop at boot without the firmware's shared fonts says so, instead of crashing. Android's own fallback font lacks
  * characters such as U+25A1, and Echoes of Wisdom (dm/games/01008CF01BAAC000/README.md) dereferences a null glyph and crashes on the first frame it
- * draws. With the fonts in the app the game's env is brought up to date first (a game built before they were added has no DM_SHARED_FONT line).
+ * draws. With the fonts in the app the start passes them (DM_SHARED_FONT: GameActivity.start, dev.peanuts.build.OwnEnv).
  */
 final class FontGate {
     private FontGate() {}
@@ -38,8 +38,8 @@ final class FontGate {
 
     /** Brings the game's env up to date for a start and says why the game should not start as it is, null when it can (the control interface's Play reports the sentence) */
     static String refusal(Activity a, String titleId, String name) {
-        if (PeanutsPrefs.hasFonts(a)) { GameEnv.ensureFonts(a, titleId); return null; }
-        GameEnv.ensureDefaults(a, titleId);   // without the fonts too: the game's default lines (the Miis) before this start (ensureFonts does it above)
+        GameEnv.ensureDefaults(a, titleId);
+        if (PeanutsPrefs.hasFonts(a)) return null;
         return needs(titleId) ? name + " stops at startup with Android's fonts. Add your firmware first (Settings › Console › Firmware), then play." : null;
     }
 
@@ -47,7 +47,7 @@ final class FontGate {
     static void check(Activity a, String titleId, String name, Runnable go) {
         String why = refusal(a, titleId, name);
         if (why == null) { go.run(); return; }
-        new AlertDialog.Builder(a).setTitle("Firmware needed")
+        new Sheet(a).setTitle("Firmware needed")
                 .setMessage(why)
                 .setPositiveButton("Choose firmware…", (d, w) -> LibrarySettings.pickFirmwareSource(a))
                 .setNeutralButton("Play anyway", (d, w) -> go.run())

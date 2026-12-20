@@ -43,6 +43,11 @@ check "runtime profile C regions (gen_runtime_profile.py c-regions --check)" pyt
 check "runtime profiles (gen_runtime_profile.py check-all)" python3 dm/peanuts/profile/gen_runtime_profile.py check-all
 check "profiles (check-profiles.sh)" sh peanuts/scripts/check-profiles.sh
 
+# 2b. The docs style on the lines this pull request adds (peanuts-docs/STYLE.md): at HEAD only, against the merge-base
+if python3 peanuts/scripts/docs_style.py "$base" > "$out/d" 2>&1; then echo "ok    docs style on added lines (docs_style.py)"
+else new=1; echo "NEW   docs style on added lines (docs_style.py, peanuts-docs/STYLE.md):"; head -n 30 "$out/d" | sed 's/^/  /'
+fi
+
 # 3. Publishing rules (check-publish.sh <merge-base>): no AI attribution in the commits this pull request adds, no private data in the files it
 #    changes. A private-data line its file already had at the merge-base is not held against it (pr_ready.py drops it the same way)
 if (cd "$head" && sh peanuts/scripts/check-publish.sh "$base" > "$out/p.head" 2>&1); then
@@ -54,13 +59,13 @@ else
         echo "$l"
     done < "$out/p.head" > "$out/p.new"
     if grep -qv ':$' "$out/p.new"; then   # a finding, not only the headings above the dropped lines
-        new=1; echo "NEW   publishing rules (check-publish.sh, peanuts/docs/CONTRIBUTING.md \"Publishing rules\"):"; head -n 30 "$out/p.new" | sed 's/^/  /'
+        new=1; echo "NEW   publishing rules (check-publish.sh, CONTRIBUTING.md \"Publishing rules\"):"; head -n 30 "$out/p.new" | sed 's/^/  /'
     else
         echo "base  publishing rules (check-publish.sh): only lines the files already had at the merge-base"
     fi
 fi
 
-# 4. New-game rules (peanuts/docs/CONTRIBUTING.md, "A new-game pull request"): a vk_prewarm.bin the pull request adds fails it (we build seeds
+# 4. New-game rules (CONTRIBUTING.md, "A new-game pull request"): a vk_prewarm.bin the pull request adds fails it (we build seeds
 #    from the attached keys); a new profile without shader_files.tsv, or with frame-rate rows and no frame times in its note, is a warning
 for f in $(git diff --name-only --diff-filter=AM "$base" HEAD -- 'dm/games/*/vk_prewarm.bin'); do new=1; echo "NEW   $f: a prewarm seed in the pull request (attach the runs' .keys files instead)"; done
 for d in $(git diff --name-only --diff-filter=A "$base" HEAD -- 'dm/games/*/game.tsv' | sed 's,/game.tsv$,,'); do

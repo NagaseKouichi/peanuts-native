@@ -1,5 +1,5 @@
 // CPU-only lifecycle regression: the real NVN submit entry and graphics gate, with the prepare step (mtl_prepare) held by semaphores and the Metal replay and drain stubbed.
-// Going to the background while the first submission prepares must not wait for it, and a second submission queued behind it must not hold the suspend either (docs/reference/nvn-objects.md,
+// Going to the background while the first submission prepares must not wait for it, and a second submission queued behind it must not hold the suspend either (peanuts-docs/reference/nvn-objects.md,
 // "Going to the background during the prepare step")
 #include <pthread.h>
 #include <stdatomic.h>

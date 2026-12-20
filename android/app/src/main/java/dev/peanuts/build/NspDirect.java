@@ -413,8 +413,7 @@ public final class NspDirect {
      */
     public static byte[] readRomfsFile(String romfsPathOrSpec, String relPath, int maxBytes) throws IOException {
         String spec = toNativeSpec(romfsPathOrSpec);
-        String clean = relPath == null ? "" : relPath;
-        while (clean.startsWith("/")) clean = clean.substring(1);
+        String clean = rel(relPath);
         Reader r = testReader;
         if (r != null) return r.read(spec, clean, maxBytes);
         try {
@@ -431,6 +430,27 @@ public final class NspDirect {
         } catch (Throwable t) {
             throw new IOException("cannot read " + clean + " from " + spec + ": " + t.getMessage(), t);
         }
+    }
+
+    /**
+     * {@link #readRomfsFile} for a caller that must tell a file the game does not have (null) from one that could not be read (an IOException with the
+     * importer's reason: keys not loaded, a file that does not decrypt): a mod port takes null for a file the game lacks and leaves it unedited
+     * (dev.nxnative.android.GameFilesBridge, #1552)
+     */
+    public static byte[] readRomfsFileOrFail(String romfsPathOrSpec, String relPath, int maxBytes) throws IOException {
+        byte[] data = readRomfsFile(romfsPathOrSpec, relPath, maxBytes);
+        if (data != null || testReader != null) return data;
+        String clean = rel(relPath), why = Importer.lastError();
+        // nx_direct.c nximport_romfs_read_file: "<spec>: <path> not found", matched whole, so a message an earlier read on this thread left (the JNI's
+        // readRomfsFile returns null without calling the importer when its buffer cannot be had) counts only when it is this very file's
+        if (why.equals(toNativeSpec(romfsPathOrSpec) + ": " + clean + " not found")) return null;
+        throw new IOException(clean + " of the game could not be read from its NSP or XCI files: " + (why.isEmpty() ? "the importer gave no reason" : why));
+    }
+
+    private static String rel(String relPath) {
+        String clean = relPath == null ? "" : relPath;
+        while (clean.startsWith("/")) clean = clean.substring(1);
+        return clean;
     }
 
     private static void addPath(Set<String> out, File f) {

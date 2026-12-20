@@ -26,7 +26,7 @@ final class UsersUi {
         List<Users.User> l = Users.list(a); String def = Users.defaultUid(a);
         String[] items = new String[l.size()];
         for (int i = 0; i < l.size(); i++) items[i] = l.get(i).name + (l.get(i).uid.equals(def) ? "  ·  games start with this user" : "");
-        PadFocus.Builder b = new PadFocus.Builder(a);
+        dev.peanuts.ui.Sheet b = new dev.peanuts.ui.Sheet(a);
         b.setTitle("Users").setItems(items, (d, w) -> user(a, l.get(w), changed)).setNegativeButton("Close", null);
         if (l.size() < Users.MAX) b.setPositiveButton("Add user", (d, w) -> name(a, "Add user", "", n -> { Users.add(a, n); changed.run(); dialog(a, changed); }));
         b.show();
@@ -35,7 +35,7 @@ final class UsersUi {
     private static void user(Activity a, Users.User u, Runnable changed) {
         boolean first = u.uid.equals(Users.FIRST), isDef = u.uid.equals(Users.defaultUid(a));
         String[] items = first ? new String[] {"Rename", "Games start with this user"} : new String[] {"Rename", "Games start with this user", "Remove"};
-        new PadFocus.Builder(a).setTitle(u.name).setItems(items, (d, w) -> {
+        new dev.peanuts.ui.Sheet(a).setTitle(u.name).setItems(items, (d, w) -> {
             if (w == 0) name(a, "Rename", u.name, n -> { Users.rename(a, u.uid, n); changed.run(); dialog(a, changed); });
             else if (w == 1) { if (!isDef) Users.setDefault(a, u.uid); changed.run(); dialog(a, changed); }
             else Ui.confirmDanger(a, "Remove " + u.name + "?", "Games no longer offer this user. Its saves stay on the phone (each game's save folder with _user_" + u.uid.substring(0, 8)
@@ -48,8 +48,8 @@ final class UsersUi {
         f.setSingleLine(true); f.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         f.setText(initial); f.setSelection(f.getText().length()); f.setHint("Name");
         FrameLayout box = new FrameLayout(a);
-        int p = Ui.dp(a, 20); box.setPadding(p, Ui.dp(a, 8), p, 0); box.addView(f);
-        new PadFocus.Builder(a).setTitle(title).setView(box).setPositiveButton("OK", (d, w) -> {
+        box.addView(f);
+        new dev.peanuts.ui.Sheet(a).setTitle(title).setView(box).setPositiveButton("OK", (d, w) -> {
             String n = Users.clean(f.getText().toString());
             if (n.isEmpty()) { dev.peanuts.ui.Toasts.makeText(a, "A user needs a name", Toast.LENGTH_SHORT).show(); return; }
             done.accept(n);

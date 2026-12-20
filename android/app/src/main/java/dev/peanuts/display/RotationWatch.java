@@ -14,6 +14,8 @@ public final class RotationWatch implements DisplayManager.DisplayListener {
     private final MotionRotation rotation;
     private DisplayManager displays;
     private boolean on;
+    /** Run when a display comes, goes or changes, and on resume (one may have while the screen was away): the game screen's TV check for the controllers (PadOrder.tv) */
+    public Runnable displaysChanged;
 
     public RotationWatch(Activity activity, Handler handler, MotionRotation.Sink sink) {
         this.activity = activity;
@@ -25,6 +27,7 @@ public final class RotationWatch implements DisplayManager.DisplayListener {
     public void resume() {
         rotation.forget();
         now();
+        if (displaysChanged != null) displaysChanged.run();
         if (on) return;
         if (displays == null) displays = activity.getSystemService(DisplayManager.class);
         if (displays == null) return;
@@ -48,7 +51,8 @@ public final class RotationWatch implements DisplayManager.DisplayListener {
     @Override public void onDisplayChanged(int displayId) {
         Display d = activity.getDisplay();
         if (d != null && d.getDisplayId() == displayId) rotation.set(d.getRotation());
+        if (displaysChanged != null) displaysChanged.run();   // a display that turns into a TV output without being added (docking)
     }
-    @Override public void onDisplayAdded(int displayId) { }
-    @Override public void onDisplayRemoved(int displayId) { }
+    @Override public void onDisplayAdded(int displayId) { if (displaysChanged != null) displaysChanged.run(); }
+    @Override public void onDisplayRemoved(int displayId) { if (displaysChanged != null) displaysChanged.run(); }
 }

@@ -297,6 +297,10 @@ const EdenDsmodModuleDataExtensions* eden_dsmod_get_data_extensions(uint32_t ver
 // Implies REQUIRE_RENDER_TARGET. A texture drawn once so far (e.g. cleared but not yet painted)
 // does not match until it is drawn into again.
 #define EDEN_DSMOD_TEXTURE_REQUIRE_REDRAWN (1u << 3)
+// PEANUTS extension (a host that does not know it answers the request INVALID, as it does for any unknown flag): with format RGBA8, a block-compressed texture (BC1 to BC5,
+// unsigned) also matches, and its pixels come back decoded to R, G, B, A bytes, rows top down as stored (no sRGB conversion; BC4 as grey, BC5 as R and G). A static image the
+// game keeps compressed (a sprite's world map) can be read this way once; the request's width and height are the texture's, a size and flags selector as for a plain texture.
+#define EDEN_DSMOD_TEXTURE_DECODE_BLOCKS (1u << 4)
 
 enum {
     // One byte per pixel: R8_UNORM textures.

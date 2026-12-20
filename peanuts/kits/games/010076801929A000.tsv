@@ -1,0 +1,5 @@
+# kit notes	format 1
+version	1.0.1	2026-12-11	0.2.2	929af6b63feb7d5644ce6cd348e6f67f45db46eb437ae5b8bcf2e5ca60c931ec
+fixed	The automatic Spring 2 smoke test confirms the journal and reaches outdoor farm movement.	Filip722	2478,2777
+version	1.0.0	2026-12-10	0.2.0	a583d76d9b376b86ea1e0736547c08d2075ef74c1f1a8f1cde208e32921971b3
+new	Builds version 1.0.2.	Filip722	1774,2476,2483

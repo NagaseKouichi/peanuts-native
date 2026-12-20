@@ -1,4 +1,4 @@
-// The binding walker of the Vulkan replay: what each of a shader's binding records (dmsh_vk_bind, android/SHADERS.md "Descriptor ABI") is filled from, given the NVN state a draw
+// The binding walker of the Vulkan replay: what each of a shader's binding records (dmsh_vk_bind, peanuts-docs/development/android/SHADERS.md "Descriptor ABI") is filled from, given the NVN state a draw
 // or dispatch sees. It is nvn_mtl.m's encode_args without Metal: the same slots, handles, pool bases and driver segments. Plain C with no Vulkan (the Mac unit test runs it on a
 // real library); vka_draw.c turns its answers into descriptors
 #pragma once

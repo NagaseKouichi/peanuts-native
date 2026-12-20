@@ -4,7 +4,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 shared uint snz[4], smx[4];
 layout(set = 0, binding = 0) uniform sampler3D img;
 layout(set = 0, binding = 1) buffer O { uint nan; uint inf; uint first; uint pad; uint nz[4]; uint mx[4]; } o;   // nz, mx: DM_VK_TEX_STATS (texels with |c| > 1/1024, max |c| as float bits)
-layout(push_constant) uniform P { uvec2 size; uint depth; uint big; } pc;   // big: DM_VK_NANSCAN_BIG's float bits (0 = off): finite texels above it count as infinite
+layout(push_constant) uniform P { uvec2 size; uint depth; uint big; } pc;   // big: DM_VK_NANSCAN big='s float bits (0 = off): finite texels above it count as infinite
 void main() {
     uvec2 p = gl_GlobalInvocationID.xy;
     bool in_ = p.x < pc.size.x && p.y < pc.size.y && gl_GlobalInvocationID.z < pc.depth;

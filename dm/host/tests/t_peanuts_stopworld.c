@@ -186,7 +186,7 @@ int dm_guest_stop_all(uint64_t timeout_ns); void dm_guest_resume_all(void); int 
 
 int main(void) {
     signal(SIGALRM, on_alarm); alarm(60);
-    setenv("DM_PREEMPT", "0", 1);
+    setenv("DM_CORE_PREEMPT", "0", 1);
     svc_thread_main_init();
     const uint64_t glo = (uint64_t)(uintptr_t)__start_guestcode, ghi = (uint64_t)(uintptr_t)__stop_guestcode;
     const uint64_t hlo = (uint64_t)(uintptr_t)__start_helpercode, hhi = (uint64_t)(uintptr_t)__stop_helpercode;

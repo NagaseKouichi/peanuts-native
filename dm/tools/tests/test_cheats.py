@@ -1,5 +1,5 @@
 """The profiles' cheat files (game.tsv cheats rows; dm/games/README.md `cheats`): every one is named after a main build of its profile (game.py Game.cheats) and is
-a file a Switch takes too (Atmosphère's parser, docs/reference/cheats.md "The file": only [Name] / {Name} headers and 8-hex-digit words, names under 64 characters,
+a file a Switch takes too (Atmosphère's parser, peanuts-docs/reference/cheats.md "The file": only [Name] / {Name} headers and 8-hex-digit words, names under 64 characters,
 at most 0x7F cheats and 0x100 words each), and decodes into opcodes the host runs. Ocarina of Time's: its pointer chain, the record offsets of the game-data rows
 (the game note's "Cheats") and the values each cheat writes."""
 import re
@@ -15,7 +15,7 @@ import game  # noqa: E402
 FIXTURES = REPO / 'peanuts/tests/fixtures/profiles'
 OOT_PROFILE, FE_PROFILE = str(FIXTURES / 'ocarina'), str(FIXTURES / 'fortunes-weave')   # PEANUTS
 
-# opcode → its length in words, from the first word (docs/reference/cheats.md: the VM), for the opcodes these files may use
+# opcode → its length in words, from the first word (peanuts-docs/reference/cheats.md: the VM), for the opcodes these files may use
 def op_len(w, words):
     op = w >> 28
     t = (w >> 24) & 0xF

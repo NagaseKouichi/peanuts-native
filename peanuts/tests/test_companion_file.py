@@ -1,4 +1,4 @@
-"""Install from file: a dual-screen companion from a .dsmod.zip on the device, without the catalog (peanuts/docs/FAQ.md). dev.peanuts.CompanionFile decides
+"""Install from file: a dual-screen companion from a .dsmod.zip on the device, without the catalog (peanuts-docs/players/faq/companions.md). dev.peanuts.CompanionFile decides
 what a file is (CompanionFileJvmTest on the JVM, with fixture zips it makes: good, another game's, damaged, needs a newer app, older than the installed one,
 not a companion); the install itself is the catalog's installer (Installer.installFile into extractAndActivate), never a second one. The JVM part is
 skipped without a JDK."""
@@ -78,7 +78,7 @@ class SharedInstaller(unittest.TestCase):
             self.assertNotIn('—', read(PKG / name), name)
 
     def test_faq(self):
-        faq = read(REPO / 'peanuts/docs/FAQ.md')
+        faq = read(REPO / 'peanuts-docs/players/faq/companions.md')
         self.assertIn('How do I install a companion without the internet?', faq)
         self.assertIn('Install from file', faq)
 

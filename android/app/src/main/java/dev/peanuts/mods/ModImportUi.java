@@ -28,17 +28,20 @@ public final class ModImportUi {
 
     private static final Handler UI = new Handler(Looper.getMainLooper());
 
-    public interface Callback { void onDone(boolean ok, String message); }
+    public interface Callback {
+        void onDone(boolean ok, String message);
+        /** The mod's folder once it is installed, right before onDone (ModCatalogUi writes where it came from beside it) */
+        default void installed(File mod) {}
+    }
 
     /** "Install mod…": folder or zip, same two-choice shape as Settings › Library's "Firmware" picker */
     public static void pick(Activity a, String titleId, Runnable onFolder, Runnable onZip) {
-        android.widget.LinearLayout box = new android.widget.LinearLayout(a);
-        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(a);
         android.app.AlertDialog[] d = new android.app.AlertDialog[1];
-        box.addView(textBody(a, "Pick the mod's folder (with romfs/exefs inside, or an Atmosphère-layout folder), or its zip. "
-                + "No mod is downloaded or checked against a catalog, only files already on this device are added."));
-        box.addView(row(a, "📁", "Folder", v -> { d[0].dismiss(); onFolder.run(); }));
-        box.addView(row(a, "🗜️", "Zip file", v -> { d[0].dismiss(); onZip.run(); }));
+        box.text("Pick the mod's folder (with romfs/exefs inside, or an Atmosphère-layout folder), or its zip. "
+                + "No mod is downloaded or checked against a catalog, only files already on this device are added.");
+        box.row(row(a, "📁", "Folder", v -> { d[0].dismiss(); onFolder.run(); }));
+        box.row(row(a, "🗜️", "Zip file", v -> { d[0].dismiss(); onZip.run(); }));
         d[0] = sheet(a, "Install mod", box);
         d[0].show();
     }
@@ -62,7 +65,7 @@ public final class ModImportUi {
      *  storage and {@link ModImporter} never writes into it. {@code progress} and {@code done} are called on the main thread. */
     public static void importFolder(Activity a, Uri tree, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, ModPort.GameFiles gameFiles, ProgressUi progress, Callback done) {
         String path = treeToPath(tree);
-        if (path == null) { done.onDone(false, "That folder is not on the phone's storage (a cloud provider, say). Pick one on the phone or its SD card."); return; }
+        if (path == null) { done.onDone(false, path("refused", tree)); return; }
         File staging = new File(path);
         progress.onProgress(0, 0, "Checking free space…");
         ModImportHold.hold(a);   // the process stays while the page goes (ModImportHold)
@@ -215,6 +218,7 @@ public final class ModImportUi {
         boolean off = now != null && !now.enabled;   // as the one it took the place of was
         String with = rc == null || rc.version.isEmpty() ? "" : " with mod kit " + rc.version;
         // installed on (ModImporter); a code mod's build is started by the section that asked for the install, which shows it
+        if (end.ok) { File dir = new File(ModStore.gameDir(modsRoot, titleId), installed); UI.post(() -> done.installed(dir)); }
         UI.post(() -> done.onDone(end.ok, end.ok ? "Installed " + installed + with + (off ? ". It is off, as the one added before was." : ". It is on from the game's next start.")
                 + (took != null ? " It took the place of " + (took.equals(installed) ? "the one added before." : took + ".") : "")
                 + (ModStore.KIND_CODE.equals(end.kind) ? " Its code needs a build with mods, which starts by itself: the Mods section shows how far it is." : "") : end.error));
@@ -289,13 +293,6 @@ public final class ModImportUi {
 
     // ---- tiny dialog bits (PUi lives in dev.peanuts.ui and this package deliberately does not depend on it) ----
 
-    private static android.widget.TextView textBody(Activity a, String s) {
-        android.widget.TextView t = new android.widget.TextView(a);
-        t.setText(s);
-        t.setTextSize(15);
-        return t;
-    }
-
     private static android.widget.LinearLayout row(Activity a, String emoji, String label, android.view.View.OnClickListener l) {
         android.widget.LinearLayout r = new android.widget.LinearLayout(a);
         r.setOrientation(android.widget.LinearLayout.HORIZONTAL);
@@ -310,8 +307,6 @@ public final class ModImportUi {
     }
 
     private static android.app.AlertDialog sheet(Activity a, String title, android.view.View content) {
-        int p = Math.round(20 * a.getResources().getDisplayMetrics().density);
-        content.setPadding(p, p / 4, p, p / 2);
-        return new android.app.AlertDialog.Builder(a).setTitle(title).setView(content).setNegativeButton("Cancel", null).create();
+        return new dev.peanuts.ui.Sheet(a).setTitle(title).setView(content).setNegativeButton("Cancel", null).create();
     }
 }

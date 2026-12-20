@@ -4,6 +4,7 @@
 #define HLE_OE_SOURCE "../hle_oe.c"
 #endif
 #include HLE_OE_SOURCE
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/wait.h>
 void dm_thread_native_wait(int entering) { (void)entering; } // queue-only test, without the guest scheduler
@@ -53,6 +54,33 @@ static int child_burst(int kind) {
         uint32_t msg; int nf = 0, no = 0, np = 0, order = 1;
         while (h_oe_TryPopMsg(&msg)) { if (msg == 15) nf++; else if (msg == 30) no++; else if (msg == 31) { order &= no == 1; np++; } else order = 0; }
         _exit(nf == 1 && no == 1 && np == 1 && order && h_oe_GetFocus() == 1 && h_oe_GetOpMode() == 0 ? 0 : 1);
+    }
+    int st; if (waitpid(p, &st, 0) != p) return 0;
+    return WIFEXITED(st) && WEXITSTATUS(st) == 0;
+}
+// ExecuteProgram: the launcher callbacks the tests register. The accepting one writes what it was given into a pipe, as the child process then exits
+static int exec_pipe_fd = -1;
+static int exec_accept(void *ctx, int index, const void *param, size_t size) {
+    (void)ctx; char msg[128]; int n = snprintf(msg, sizeof msg, "%d:%zu:", index, size);
+    if (param && size < sizeof msg - (size_t)n) { memcpy(msg + n, param, size); n += (int)size; }
+    if (exec_pipe_fd >= 0) { (void)!write(exec_pipe_fd, msg, (size_t)n); close(exec_pipe_fd); }
+    return 1;
+}
+static int exec_asked;
+static int exec_refuse(void *ctx, int index, const void *param, size_t size) { (void)ctx; (void)index; (void)param; (void)size; exec_asked++; return 0; }
+// a launcher that takes 0.3 s to refuse, and a second game thread that calls while it is asked
+static _Atomic int exec_asked_slow;
+static int exec_refuse_slow(void *ctx, int index, const void *param, size_t size) { (void)ctx; (void)index; (void)param; (void)size; exec_asked_slow++; usleep(300000); return 0; }
+static void *exec_second_caller(void *arg) { (void)arg; usleep(100000); h_oe_ExecProgram(2, NULL, 0); return NULL; }
+// TryPopLaunchParameter in a child process (the popped flag is per process): DM_LAUNCH_PARAM=val, a buffer of cap bytes; returns "<ok>:<size>:<second ok>:<second size>"
+static int pop_child(const char *val, size_t cap, const void *want, size_t want_n) {
+    fflush(stdout); pid_t p = fork(); if (p < 0) return 0;
+    if (!p) {
+        if (val) setenv("DM_LAUNCH_PARAM", val, 1); else unsetenv("DM_LAUNCH_PARAM");
+        uint8_t buf[64] = {0}; size_t out = 99, out2 = 99;
+        unsigned ok1 = h_oe_PopLaunchParam(&out, buf, cap), ok2 = h_oe_PopLaunchParam(&out2, buf, cap);
+        int good = want ? ok1 == 1 && out == want_n && !memcmp(buf, want, want_n) && ok2 == 0 && out2 == 0 : ok1 == 0 && out == 0 && ok2 == 0;
+        _exit(good ? 0 : 1);
     }
     int st; if (waitpid(p, &st, 0) != p) return 0;
     return WIFEXITED(st) && WEXITSTATUS(st) == 0;
@@ -190,20 +218,6 @@ int main(void) {
       nxhost_graphics_mode_set(0, 0); CHECK(defres_sig == 1, "default display resolution change event: signalled once on a mode change (asked for twice, kept once)");
       while (h_oe_TryPopMsg(&(uint32_t){0})) {}
       g_defres_n = 0; }
-    // Graphics size (DM_GRAPHICS_SIZE, the in-game panel's nxhost_graphics_set): read once, 0x0 the game's own; a live change posts 300 so the game sizes its scenes again
-    { fflush(stdout); pid_t p = fork();
-      if (!p) { int w, h, a; setenv("DM_GRAPHICS_SIZE", "960x540", 1); g_gfx_size = UINT32_MAX; dm_graphics_size(&w, &h); a = w == 960 && h == 540;
-                setenv("DM_GRAPHICS_SIZE", "960", 1); g_gfx_size = UINT32_MAX; dm_graphics_size(&w, &h); a = a && !w && !h; _exit(a ? 0 : 1); }
-      int st = 0; waitpid(p, &st, 0);
-      CHECK(p > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0, "DM_GRAPHICS_SIZE=960x540 read; a malformed one is the game's own (0x0)"); }
-    { int w, h; reset(); unsetenv("DM_GRAPHICS_SIZE"); g_gfx_size = UINT32_MAX; g_opmode = 0; g_gfx_scale = 2; h_oe_GfxScaleNotify(1);
-      dm_graphics_size(&w, &h); CHECK(!w && !h && empty(), "no DM_GRAPHICS_SIZE: 0x0, nothing queued");
-      nxhost_graphics_set(2, 0, 960, 540); dm_graphics_size(&w, &h);
-      CHECK(w == 960 && h == 540 && pop_is(300) && empty(), "live size: the new size, then 300");
-      nxhost_graphics_set(2, 0, 960, 540); CHECK(empty(), "the same size again: nothing queued");
-      nxhost_graphics_set(0, 0, 0, 0); dm_graphics_size(&w, &h);
-      CHECK(!w && !h && h_oe_GfxScale() == 0 && pop_is(300) && empty(), "540p to 1080p: size and scale together, one 300 (no 720p between)");
-      nxhost_graphics_mode_set(2, 0); dm_graphics_size(&w, &h); CHECK(!w && !h && pop_is(300) && empty(), "the mode setter alone keeps the size"); }
     // DM_LANG: the console's codes as they are, BCP-47 style tags mapped to them (fr-FR fell back to Japanese when it went to the game as typed), others en-US
     static const char *const lang_in[][2] = {
         {"ja", "ja"}, {"en-US", "en-US"}, {"en-GB", "en-GB"}, {"fr", "fr"}, {"fr-CA", "fr-CA"}, {"de", "de"}, {"it", "it"}, {"es", "es"}, {"es-419", "es-419"}, {"nl", "nl"},
@@ -225,5 +239,50 @@ int main(void) {
     setenv("DM_LANG", "es-MX", 1); CHECK(h_oe_GetRegion() == 1, "es-MX is an American console");
     unsetenv("DM_LANG");
     { uint64_t v = h_oe_GetLang(); char c[9] = {0}; memcpy(c, &v, 8); CHECK(!strcmp(c, "en-US"), "no DM_LANG is en-US"); }
+    // Launch parameter: DM_LAUNCH_PARAM unset, empty or "none" is no parameter; a file gives its exact bytes once
+    CHECK(pop_child(NULL, 64, NULL, 0), "no DM_LAUNCH_PARAM: no launch parameter");
+    CHECK(pop_child("", 64, NULL, 0) && pop_child("none", 64, NULL, 0), "empty or none DM_LAUNCH_PARAM: no launch parameter");
+    CHECK(pop_child("/nonexistent/t_oe_lp", 64, NULL, 0), "a DM_LAUNCH_PARAM file that does not open: no launch parameter");
+    { const char *dir = getenv("TMPDIR"); char tmp[512];   // TMPDIR: Android has no /tmp (TMPDIR=/data/local/tmp)
+      snprintf(tmp, sizeof tmp, "%s/t_oe_lp_XXXXXX", dir && *dir ? dir : "/tmp"); int fd = mkstemp(tmp); const char payload[] = {'/', 'a', 0, 'b', 0};
+      CHECK(fd >= 0 && write(fd, payload, sizeof payload) == (ssize_t)sizeof payload, "launch parameter file written"); close(fd);
+      CHECK(pop_child(tmp, 64, payload, sizeof payload), "DM_LAUNCH_PARAM file: its 5 bytes with NUL bytes, popped once");
+      CHECK(pop_child(tmp, 4, NULL, 0), "a parameter longer than the game's buffer is not handed over cut");
+      // an empty file: written empty in place (a second mkstemp would need the XXXXXX template again)
+      fd = open(tmp, O_WRONLY | O_TRUNC); CHECK(fd >= 0, "launch parameter file emptied"); close(fd);
+      CHECK(pop_child(tmp, 64, NULL, 0), "an empty DM_LAUNCH_PARAM file: no launch parameter"); unlink(tmp); }
+    { const char *dir = getenv("TMPDIR"); char path[512]; snprintf(path, sizeof path, "%s/t_oe_lp_late_%d", dir && *dir ? dir : "/tmp", (int)getpid()); unlink(path);
+      fflush(stdout); pid_t p = fork();
+      if (!p) {   // the file is missing at the first try and there at the second: the first try took it, so the second gives nothing (one [RED] line for a game that asks each frame)
+          setenv("DM_LAUNCH_PARAM", path, 1); uint8_t buf[16]; size_t out = 99;
+          unsigned ok1 = h_oe_PopLaunchParam(&out, buf, sizeof buf);
+          FILE *fp = fopen(path, "wb"); if (fp) { fputs("/x", fp); fclose(fp); }
+          unsigned ok2 = h_oe_PopLaunchParam(&out, buf, sizeof buf);
+          _exit(fp && ok1 == 0 && ok2 == 0 && out == 0 ? 0 : 1);
+      }
+      int st = 0; waitpid(p, &st, 0); unlink(path);
+      CHECK(p > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0, "a DM_LAUNCH_PARAM file that does not open at the first try: the try is used up"); }
+    // ExecuteProgram: no launcher callback returns to the game (Mac, iOS); an accepting launcher gets the index and the exact bytes, then the process exits 0;
+    // a refusing one returns to the game, and a later call asks it again
+    { fflush(stdout); pid_t p = fork();
+      if (!p) { h_oe_ExecProgram(1, "x", 1); _exit(4); }
+      int st = 0; waitpid(p, &st, 0);
+      CHECK(p > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 4, "ExecuteProgram with no launcher callback returns to the game"); }
+    { int pf[2]; CHECK(pipe(pf) == 0, "pipe for the ExecuteProgram callback");
+      fflush(stdout); pid_t p = fork();
+      if (!p) { close(pf[0]); exec_pipe_fd = pf[1]; nxhost_exec_program_callback(exec_accept, NULL);
+                const char arg[] = "/back"; h_oe_ExecProgram(1, arg, sizeof arg); _exit(2); }
+      close(pf[1]); char got[128] = {0}; ssize_t rn = read(pf[0], got, sizeof got - 1); close(pf[0]);
+      int st = 0; waitpid(p, &st, 0);
+      CHECK(p > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0 && rn == 10 && !memcmp(got, "1:6:/back\0", 10), "accepted ExecuteProgram: the launcher gets (1, the 6 bytes), the process exits 0"); }
+    { fflush(stdout); pid_t p = fork();
+      if (!p) { nxhost_exec_program_callback(exec_refuse, NULL); h_oe_ExecProgram(1, NULL, 0); h_oe_ExecProgram(2, NULL, 0); h_oe_ExecProgram(16, NULL, 0); _exit(exec_asked == 2 ? 3 : 1); }
+      int st = 0; waitpid(p, &st, 0);
+      CHECK(p > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 3, "refused ExecuteProgram returns to the game, a later one is asked again, index 16 is never asked"); }
+    { fflush(stdout); pid_t p = fork();
+      if (!p) { alarm(5); nxhost_exec_program_callback(exec_refuse_slow, NULL); pthread_t th; if (pthread_create(&th, NULL, exec_second_caller, NULL)) _exit(1);
+                h_oe_ExecProgram(1, NULL, 0); pthread_join(th, NULL); _exit(exec_asked_slow == 1 ? 5 : 1); }
+      int st = 0; waitpid(p, &st, 0);
+      CHECK(p > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 5, "a second ExecuteProgram while the launcher is asked waits for the answer and returns on a refusal (asked once)"); }
     printf("== oe %d checks, %d failed ==\n", checks, fails); return fails != 0;
 }

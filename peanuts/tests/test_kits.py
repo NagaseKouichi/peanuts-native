@@ -1,4 +1,4 @@
-"""Build kits (peanuts/docs/BUILD-KITS.md): a remote APK downloads each game's tables when it builds the game.
+"""Build kits (peanuts-docs/development/BUILD-KITS.md): a remote APK downloads each game's tables when it builds the game.
 
 The pure part runs on the JVM (android/app/src/jvmtest/java/dev/peanuts/build/KitsJvmTest.java, with stand-ins for Context and BuildConfig): the manifest,
 a kit file, the cache, placing a kit and the pairs kept in the pack. The source checks say that build.gradle, the build, the packer and the build card keep to
@@ -96,7 +96,12 @@ class Wiring(unittest.TestCase):
         self.assertLess(s.index('stepKit(r);'), s.index('File dump = stepImport(r);'), 'the kit before the import: a missing one stops in seconds')
         self.assertIn('Kits.keep(this, r.titleId, pack)', s)
         p = read(APP / 'src/ondevice/java/dev/nxnative/android/PackService.java')
-        self.assertIn('if (dev.peanuts.build.Kits.remote()) dev.peanuts.build.Kits.place(this, PackNative.repo(), j.titleId());', p)
+        self.assertIn('dev.peanuts.build.Kits.place(this, PackNative.repo(), j.titleId());', p)
+        self.assertIn('if (dev.peanuts.build.Kits.remote()) {', p)
+        # program n of a multi-program game: its own kit, fetched with the game's (stepKit) and again before its job if it is not on the phone
+        self.assertIn('for (String id : Kits.programs(this, r.titleId))', s)
+        self.assertLess(p.index('dev.peanuts.build.Kits.fetch(this, j.titleId()'), p.index('dev.peanuts.build.Kits.place(this, PackNative.repo(), j.titleId());'))
+        self.assertIn('catch (dev.peanuts.build.BuildListener.Failure e)', p)
         for f in ('Prepare.java', 'RuntimeShaders.java'):
             self.assertNotIn('getAssets().open("pack/tools.zip")', read(BUILD / f), f + ' reads the tables through Kits.tables')
 

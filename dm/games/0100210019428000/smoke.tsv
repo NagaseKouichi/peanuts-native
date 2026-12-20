@@ -1,0 +1,6 @@
+# An empty save, no input: boot towards the title. Reach from the two logged runs on the AYN Thor (Turnip T30, 2026-12-11): frame 591 at 16.5 s
+# and frame 3,830 at 69.8 s, so frame 1,800 by 60 s leaves room.
+save	new
+secs	70
+reach	1800@60
+shots	40,60

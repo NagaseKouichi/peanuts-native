@@ -53,10 +53,6 @@ option	DM_VK_ONE_LANE	Road tiles fix	Runs the tile shaders one lane at a time so
 # PEANUTS: dark stair-stepped 16-pixel blocks over the road markings: the road decals read depth the G-buffer pass's earlier draws wrote, which Turnip holds only in some
 # 16-pixel tiles at that point (docs/reference/rendering.md). TU_DEBUG=flushall draws them clean at the same 30 fps
 option	DM_VK_TU_FLUSHALL	Road markings fix	Flushes the GPU's caches after every draw, so road markings and decals draw without dark blocks. Turnip only. Restart the game to apply.	restart
-# PEANUTS: recommended on Turnip for the dark blocks over road markings on Turnip (README.md, Android; docs/reference/rendering.md)
-recommend	driver.id=18	option.DM_VK_TU_FLUSHALL=on
 # PEANUTS: road decals switching on and off with the camera still: the game hides a decal while its samples-passed report reads 0, and on Turnip most reports read 0
 # (docs/reference/rendering.md). With every report written 1 they stay drawn, at the same 30 fps
 option	DM_VK_NO_OCCLUSION	Decal blinking fix	Counts every object as visible so road markings and decals stop blinking. Restart the game to apply.	restart
-# PEANUTS: recommended on Turnip for the decals blinking on Turnip (README.md, Android; docs/reference/rendering.md)
-recommend	driver.id=18	option.DM_VK_NO_OCCLUSION=on

@@ -101,8 +101,11 @@ class ThreadCuts(unittest.TestCase):
         FakeUc.emu_start = emu
         self.addCleanup(setattr, FakeUc, 'emu_start', orig)
         for name, game in (('fft', '010038B015560000'), ('la', '01006BB00C6F0000')):
-            (build, rows), = cuts[game].items()
+            build, rows = next(iter(cuts[game].items()))   # the first registered build (FFT registers 1.4.0 and 1.5.0)
             self.images[name] = image(build, rows)
+        img = bytearray(self.images['fft'][0])   # FFT's scenario finds SignalEvent from the wrapper's own b at main+0x1253c (1.4.0: b 0x651630)
+        struct.pack_into('<I', img, 0x1253c, 0x14000000 | (0x651630 - 0x1253c) // 4)
+        self.images['fft'] = (bytes(img),) + self.images['fft'][1:]
 
     def run_tool(self, *args):
         FakeUc.runs = []

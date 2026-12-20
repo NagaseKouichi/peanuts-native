@@ -122,7 +122,7 @@ class Verdicts(Base):
                                        '[dm] CRASH sig=6 addr=0x1 pc=abort+0xa0 lr=abort+0x7c sp=0x1'])
         self.assertEqual((d['verdict']['kind'], d['verdict']['rule']), ('host_fatal', 'romfs-missing'))
         self.assertEqual(d['verdict']['sentence'], L.NOTICE['FATAL'])
-        self.assertTrue(d['verdict']['doc'].startswith('docs/reference/packing.md#'))
+        self.assertTrue(d['verdict']['doc'].startswith('peanuts-docs/reference/packing.md#'))
         self.assertEqual(d['stage']['number'], 5)
 
     def test_device_lost(self):

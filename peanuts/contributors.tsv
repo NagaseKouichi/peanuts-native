@@ -5,29 +5,36 @@
 #   feature    the name of a feature players would look for: also a row of the README's features table; empty otherwise
 #   text       what it is, as a sentence for players; empty for someone whose games say it all (peanuts/games.tsv)
 #   requests   the pull requests of an important contribution, as plain numbers (#711 to #713); empty otherwise
+intermission88	Role		Core team & community manager	
 intermission88	Tools	The builder for PC, Mac and Linux	With packs on every thread on Windows, and Oodle and Unreal shaders on macOS and Apple Silicon.	#13, #70, #72, #328, #481, #889
-intermission88	App	Stats on the bottom screen	Play time, the stats page, its console mode and frame rate cap, its new look, frame generation's pill and a pause button.	#282, #289, #523, #955 to #957, #1410, #1789, #1853
+intermission88	App	Stats on the bottom screen	Play time, the stats page, its console mode and frame rate cap, its new look, frame generation's pill and a pause button. It follows the app's theme.	#282, #289, #523, #955 to #957, #1410, #1789, #1853, #2457
 intermission88	App	The overlay's pill	And an overlay that hides while the stats page shows, the in-game menu's look, its settings on one row each, and the table in the same look.	#516, #538, #1201, #1419, #1658
 intermission88	App	Sort on Home	By last played, name, recently added and play time.	#557
 intermission88	Graphics		The CRT filter's Dot matrix and LCD3x looks, and the filter on the bottom screen's companion too.	#1543, #1548
-intermission88	Project		The guide for adding a game (`peanuts/docs/NEW-GAME.md`).	#34
+intermission88	Project		The guide for adding a game (`peanuts-docs/development/NEW-GAME.md`).	#34
 intermission88	Graphics		Multisample resolves into a smaller texture, Resolution scale for integer targets, images viewed in the format the shader declares, and movie colours by the stream.	#629, #734, #962, #1094
 intermission88	Speed		Kirby and the Forgotten Land's frame limits on its own clock, caps for games that pace by whole refreshes, and a lock that can spin before it sleeps.	#624, #963, #992
 intermission88	Games		LEGO MARVEL Super Heroes' streets, EA SPORTS FC 27's second controller, names in STORY OF SEASONS: Grand Bazaar, small Unreal heap blocks, and the release notes popup on Android 13.	#35, #551, #729
 intermission88	Tools		The on-device packer keeps ptcl shaders, the Unreal shader step on exFAT drives, the NVN sampler builder's getters, and a title's icon beside its .nup.	#37, #38, #71, #268
 intermission88	In the game	The overlay	A live frame-time graph, 1% low and chip temperature.	
 intermission88	Games		Kirby's frame stalls through texture placement, Mario Kart 8 Deluxe packs with update 4.0.1, Tomodachi Life on the AYN Thor, Digimon Story Time Stranger's errors and Tetris Effect's launch crash.	#40, #86, #114
-davdxpx	App	Peanuts Local	Local wireless play on the same Wi-Fi: the co-op module, the host's side, player IDs, rooms to host and join, the Players tab with Remove, and the guide. Big packets go over the room's own link, and every player runs on the host's clock, so phones with different screens stay in step.	#1221 to #1226, #1483, #1505
+intermission88	Games		EA SPORTS FC 27's black pictures and its update at 60 fps, Frostbite games no longer held at 30 Hz, Minecraft Dungeons II's GPU hang at the boat, and AO Tennis 2's white crowd.	#2402, #2447, #2448, #2451, #2466
+intermission88	Graphics		Kirby and the Forgotten Land's trees and star door frames: a vertex input no attribute feeds reads (0, 0, 0, 1).	#1702
+davdxpx	Role		Co-maintainer & release manager	
+davdxpx	App	Peanuts Local	Local wireless play on the same Wi-Fi: the co-op module, the host's side, player IDs, rooms to host and join, the Players tab with Remove, and the guide. Big packets go over the room's own link, and every player runs on the host's clock, so phones with different screens stay in step. Just press Play, then make or join a room in the game, for every game Home shows.	#1221 to #1226, #1483, #1505, #1663, #2173
+davdxpx	App	Peanuts Online	Online play on Nextendo Network with each user's own account. The game page and the quick menu's Online card say whether and as whom a game plays online, and your Nextendo friends, play history and what friends see are in the app. Mario Kart 8 Deluxe is the first game. The Nextendo provider is switched off for now, since Nextendo has shut down its servers, and its code stays.	#2267, #2269 to #2276
+davdxpx	App	Controllers	Each controller drawn as it really looks and live, every controller in one place with Test every button, and a Players window: the handheld is player 1, and a friend joins with L and R.	#2015, #2043, #2044
 davdxpx	Mods	CTGP Deluxe in Mario Kart 8 Deluxe	Converts the original download on the device: all 64 tracks, 16 extra cups beside the game's own, title screen, speedometer, second music, song titles, records and trophies of their own. Add again and a picked atmosphere folder never make a second copy.	#1135, #1256, #1489, #1493
 davdxpx	App	amiibo	A stand of the host's own with no keys, the amiibo area of a game's page with import, and the card, tab and show while a game looks for one.	#711 to #713, #1329
 davdxpx	App	Home	Five views, the phone dock, filter tabs only where there are games, Continue and New, the jump by letter, the tablet split, the pad's own buttons, and long libraries that stay quick.	#897, #1115
-davdxpx	App	Themes and pictures	Ten themes beside Classic over both screens, and a cover and banner of your own for every game.	#1095, #1107
+davdxpx	App	Themes and pictures	Ten themes beside Classic over both screens, and a cover and banner of your own for every game. Themes can redesign almost every part of the app, with a Glass switch and the Lens look, and the bottom screen's start frame and stats follow the theme.	#1095, #1107, #1938, #2324, #2457
 davdxpx	Builds	Incremental builds	Each stage of a phone build keeps what an earlier build made, by its exact inputs, checks a sample byte for byte and makes again only what changed, with a full check later while the phone charges. An Import again of Animal Crossing: New Horizons went from 7 min 31 s to 1 min 2 s on an AYN Thor.	#150
 davdxpx	Builds	Faster shader split and rewrite	Yaz0 in C (Mario Kart 8 Deluxe's split from 8:09 to 16 s on the phone), the walk of a .nup by its nodes, and the code rewrite on the fast cores.	#150
 davdxpx	Builds	Build queue	Games build one after the other while you are away, wait for heat, battery and play, and a game that crashes, hangs or fills the storage never holds the next one.	#448, #555, #813
 davdxpx	Builds	Build from the game page	Base, update and DLC as cards, the Builds page that follows every build, a percent that follows the time, Only while charging and Overnight.	#1037, #1039, #1131
 davdxpx	Builds	Update found	A newer update or DLC beside a built game says so on its cover, and one tap builds it in.	#150
-davdxpx	Builds	Build kits	Each game's tables as a signed kit with no code in it, fetched only once the player allows it, for an app of 35 MB instead of 86.	#1104, #1140, #1228, #1261
+davdxpx	Builds	Build kits	Each game's tables as a signed kit with no code in it, fetched only once the player allows it, for an app of 35 MB instead of 86. From 0.2.0 each app line reads its own kits release, each kit names the oldest app that reads it, and an unsigned kit brings no code.	#1104, #1140, #1228, #1261, #1845, #2097, #2063
+davdxpx	Builds	Shader updates	After an app update, a game with a shader delta prepares only the shaders that changed: Tomodachi Life kept 14,271 of its 14,469 on an AYN Thor.	#1812, #2072
 davdxpx	Builds	Build kit versions	Every game's build kit says what each of its versions brought and who made it.	#1347
 davdxpx	Builds	From the big app to the small one	Built games keep playing without a kit and without internet, and the first build asks in plain words.	#1346
 davdxpx	Builds	Building from .nsz and .xcz	Compressed files in the app and in the desktop builder, rebuilt below the reader.	#186
@@ -48,11 +55,12 @@ davdxpx	Mods	A mod's own shaders	Models and effects a mod brings draw completely
 davdxpx	Mods	DLC mods and the order of mods	A mod for a DLC changes that DLC, and you choose which mod wins.	#1091, #1253
 davdxpx	In the game	In-game menus	The game menu for the session, the quick menu with its tabs, two menus, one menu or the bottom screen, and a quick menu button of your own.	#678 to #680
 davdxpx	In the game	Smooth Experience	Games start with their cover instead of logs and notices, and tester messages only in Developer view.	#852
-davdxpx	In the game	Pop-ups	Short messages that slide in over the game and go on their own.	#1139
+davdxpx	In the game	Pop-ups	Short messages that slide in over the game and go on their own, with a second line, ones that stay until you act, and the app's look. Every dialog has the same clean spacing and edges.	#1139, #1868, #2432, #2433
+davdxpx	In the game	On-screen controller	Every button, stick and the D-pad on its own: drag it, size it from 0.5x to 4x, hide it or reset it, with touches that feel right between buttons and on the D-pad. A settings page with a live preview, a layout for each game, colours and a flat, bold look, sticks that sit under your thumb or turn the camera with a swipe, controls that hide while a controller is in use, Home, Capture and buttons that press several at once, a game's own settings, and layouts shared as .pnc files or brought over from RetroArch.	#2302, #2303, #2309, #2419 to #2423, #2426, #2427
 davdxpx	In the game	The cover lifts into the game	It grows out of Home into the start screen.	#1099
 davdxpx	App	Game page	The game at the left and its areas at the right, the same on phones, explained on the second screen, opened with a quick Y, with the shader update as one quiet line.	#445 to #447, #704, #840
-davdxpx	App	Settings	Ten sections, one search, the bottom screen that explains each row, About with Peanuts cracked, and an icon of its own for every row and folder.	#312, #315, #405, #827, #1118
-davdxpx	App	Users and Miis	Users with pictures, Miis drawn from your own firmware, an editor, import from other emulators, and the question Who's playing? at the start.	#321, #400
+davdxpx	App	Settings	Ten sections, one search, the bottom screen that explains each row, About with Peanuts cracked, and an icon of its own for every row and folder. On a phone every section is on one screen with what it is set to.	#312, #315, #405, #827, #1118, #2359
+davdxpx	App	Users and Miis	Users with pictures, Miis drawn from your own firmware, an editor, import from other emulators, and the question Who's playing? at the start. Built for one screen and a controller, and a Mii editor with no dead ends.	#321, #400, #1809, #1903
 davdxpx	Saves	Saves for each user	The Saves tab and Settings work on the save of the user you pick, and a save can be copied to another user.	#432, #442
 davdxpx	App	First-run setup	One question at a time, and the peanut cracks open as you go. After an update Set up works and built games stay, and a phone whose folder picker shows nothing has a way past.	#698, #1464, #1504
 davdxpx	App	Several game folders	Games, updates and DLC from the phone and the SD card in one library.	#696, #1024
@@ -66,28 +74,46 @@ davdxpx	Screens	Companions on every device	From the in-game menu, beside the gam
 davdxpx	Screens	TV and monitors	A TV is never taken for the second screen, Play on the TV is a choice, and the AYN Odin 2's hidden screen is not used.	#407, #1217, #1342
 davdxpx	Screens	Companion versions	A page for each version with its notes as text, and a companion screen without system bars or a frozen Back.	#104, #191
 davdxpx	App		Covers that outlive their NSP, controller focus on Home's filters, dump folders in every layout, mod folders kept out of the library, builds known by their build, and a wrong keys file that changes nothing.	#101, #105, #171, #249, #404, #862
+davdxpx	App		The Games page in About with search and a page for each game, the quick menu's Peanuts tab, the PC link to the desktop builder, Add mod from the browser, the second screen's brightness, decrypted amiibo dumps with their game data, the SD card and USB folder picker, and pages without the status bar in landscape, and a frame rate cap list that before a game's first run shows only the caps it takes. A game without Display Fill says so.	#1768, #1776, #1777, #2017, #2064, #2098, #2299, #2431, #2424, #2068
 davdxpx	Sound		Sound that follows the game's pace, so games that slow down no longer drop it.	#399
 davdxpx	Speed		The GPU clock floor that reaches 8 Gen 2 and 8 Gen 3, and pipelines and transform feedback captures learned and made before the next start.	#457, #710
 davdxpx	Graphics		Breath of the Wild's blocky glow.	#178
 davdxpx	Games		Tomodachi Life: Living the Dream: its clock through sleep and restarts, and its boot crash.	#336, #345, #365
 davdxpx	Project	Issue forms and the game catalog	Seven forms and the Supported games table from one source, kept up to date by themselves.	#175
 davdxpx	Project		Reviews of pull requests and answers to issues, the publishing checks in CI and for a contributor's clone, the pull request template, tests that never reach the real repository, the list of protected files, the launcher icon, and this list.	#102, #1111 to #1113, #1129, #1262, #1337
+davdxpx	Games		A fix for Hades on Android 15 and later, for Super Smash Bros. Ultimate's Adventure crash, and for the stall of games whose sound renderer has no effects.	#1905, #1917, #2016
+davdxpx	Mods	Get mods	The mods tried in Peanuts Native, from their makers' own sites, in a game's Mods tab.	#2099
+davdxpx	App		Frame generation on for one game and off for another, Landscape (fixed) and Reverse landscape (fixed), skins for the on-screen controller with ARMSX2's layouts and skins taken as they are and one .pnc file that keeps everything, a floating stick that starts under the thumb, a cross D-pad and each button's own opacity and color, Home's buttons as one compact bar, and an icon for every new row.	#2527, #2534, #2567, #2568, #2700, #2702
+davdxpx	Builds		The 0.2.1 fixes: a card that no longer asks to build again after a good build, a game with a second program made into one .nup, mods that reach the game, Luigi's Mansion 3 and Tears of the Kingdom with their settings of 0.1.11 again, Monster Hunter Rise at the merchant, run logs with only what the player changed, What's new only while a newer build kit waits, Settings' sidebar at full height on a wide screen, and touch on MediaTek phones.	#2655 to #2659, #2661, #2664, #2669, #2673, #2678, #2681, #2684, #2717, #2719, #2803
+tapionallanaire	Role		Core team & backend developer	
 tapionallanaire	Import	Load NSP and XCI directly	Uncompressed files build and play in place, without a second copy.	#1183
 tapionallanaire	Graphics	Guest Vulkan	The presentation path for games that bring their own Vulkan renderer.	#996
 tapionallanaire	Graphics	EGL and OpenGL ES	Forwarded on Android and shared with NVN, for STORM CONNECTIONS.	#843, #844, #847, #850, #853
-tapionallanaire	Games	Xenoblade Chronicles	Definitive Edition, 2 and 3 on Android.	#639 to #642, #645
+tapionallanaire	Games	Xenoblade Chronicles	Definitive Edition, 2 and 3 on Android. Xenoblade Chronicles 2 and Definitive Edition at 60 fps.	#639 to #642, #645, #1538, #1539
 tapionallanaire	Graphics		Texture and sampler handles against the executing pools, bindless handles from local memory, 64 KB packaged tiles, small layered targets that wait for their pipeline, cheaper texel buffers, and no NaN in FINAL FANTASY RESONANCE's light.	#567, #572, #785, #838, #1079, #1172
 tapionallanaire	Games		Hogwarts Legacy with its thermal cap and Hogsmeade at 60 fps, the Trails games, FANTASY LIFE i, Batman: Arkham Knight's roads, and groundwork for Trails beyond the Horizon and Borderlands 3.	#513, #580, #657, #1157 to #1159, #1173
 tapionallanaire	Import		An update that carries the whole game imports over a base without its own, and a game starts in a language it has.	#639, #881
 tapionallanaire	Tools		Readers for Level-5 and PH3 archives, the APK built on Windows, and the pull request readiness checks.	#54, #836, #1000, #1128
 tapionallanaire	Games		FINAL FANTASY TACTICS 1.2.0, Advance Wars 1+2's memory pool, the Unreal 4.27 allocator's page alignment, new versions of Trails in the Sky 1st Chapter and FANTASY LIFE i, and code builds and notes for DRAGON QUEST VII, CRISIS CORE and FANTASIAN.	#228, #231, #236, #575, #578, #579, #783, #800
 tapionallanaire	Host		Occlusion and flush options, and pausing a thread that waits inside the system.	#818, #1214
+tapionallanaire	Graphics		Integers read as floats on Qualcomm's driver, freed and overwritten textures in the GPU pool, compute storage images through uniform buffers, descriptors updated when an image is replaced mid-frame, copies clamped to their mip level, and occlusion counts from the first report.	#1536, #1737, #1738, #1794, #1873, #1874
+tapionallanaire	Builds		Shaders found in Unreal Engine 3 packages, Oodle LZNA and Bitknit streams, Visual Concepts 2K and RAGE archives and unencrypted PAK v9 caches, code areas that flush after their control section, and the first launch's shader parts from a stated depth mode.	#1411, #1412, #1537, #1759, #1801, #1877, #2094, #2096
+tapionallanaire	Sound		Audio paced to the frame rate cap with the same-core handoff on Android, and an audio clock that counts real time for a game that steps by measured time.	#1535, #1945
+tapionallanaire	Host		SDK 19's symbol lookup and the offline web page's answer.	#1739, #1872
+tapionallanaire	Project		Device evidence tiers for a game's pull request, and pr_ready checks the device runs a pull request links.	#2089, #2090
+tapionallanaire	Speed		Less CPU work per frame for every game on the Android replay: pending GPU writes and CPU-written textures found by address, uniform copies and GPU addresses remembered per thread, placed pools not scanned again, storage buffer writes tracked within their size, and 120 Hz for a frame limit the panel has no mode for.	#3005, #3185, #3233
+tapionallanaire	Games		DOOM Eternal on Android, Monster Hunter Rise at 30 fps by default, Xenoblade Chronicles: Definitive Edition's scenes and party above 30 fps, NBA 2K26's Offline MyCAREER and update 1.10, Castlevania: Belmont's Curse's frame limits and Fire Emblem Engage's water on Turnip.	#1373, #2724, #3206, #3221, #3222, #2743, #3219, #3239, #3186, #2917
+tapionallanaire	Sound		A held audio update clears its frame's signal (Xenoblade Chronicles 2's menus).	#3210
 g0giberry	Speed		A Vulkan series for Android: push descriptor updates that write only what changed, scoped barriers, deferred uniform updates, remembered descriptors, and the GPU clock floor under a cap.	#503 to #506, #562, #563, #1145
 g0giberry	Graphics		Super Mario Odyssey's flashing samplers, bright flashes outdoors, DOOM's depth passes, primitive restart and geometry shaders.	#521, #978, #982, #1142, #1143
 g0giberry	Controls		Stick anti-deadzone.	#1055
 g0giberry	Host		Frame generation pacing, unmounting add-on content, an unfenced sync, and quieter logs.	#526, #528, #976, #1144
 g0giberry	Games		Hyrule Warriors: Age of Calamity finds its Expansion Pass.	
+g0giberry	App		The overlay shows the power draw on battery and the GPU's load and clock.	#1796
+g0giberry	Speed		A GPU clock floor without false boosts, and shader preparation that pauses its background workers and takes bursts of new shaders in steps.	#1799, #1509, #1515
 elliott-groves	Tools		Development builds beside the app.	#60
+elliott-groves	Online	Online play in the host	Mario Kart 8 Deluxe signs in, matches and finishes races on Nextendo Network, Animal Crossing: New Horizons signs in and hosts, each host's certificate pinned, and network waits that never hold the game's core. The Nextendo provider is switched off for now, since Nextendo has shut down its servers, and its code stays.	#2267
+elliott-groves	Host		The command memory size read safely while another thread records (Super Smash Bros. Ultimate).	#1350
 dnyan007	Games		DRAGON BALL: Sparking! ZERO's start and 60 fps, and Stray and Viewfinder at 60 fps.	#167, #168, #290, #379, #426
 dnyan007	Graphics		GPU-written terrain in block-compressed textures.	#302
 skyhong2002	App		Standalone .nup updates in the library, and Prepare surviving a missed status read.	#181, #185
@@ -107,60 +133,138 @@ thehobbit85	Import		Games with more than 64 add-on files, files cut off in the c
 thehobbit85	App		Home-screen shortcuts with the whole cover, Fill only where it works, and the console's own controls that stay connected.	#701, #874, #875
 thehobbit85	Tools		Shader libraries only with the package they were built from, and the upstream marker check.	#690, #708
 thehobbit85	Builds		Hades and the other games without shader_groups build again, Polish and Thai only for a game that can list them, and each version once in the issue forms.	#1465, #1467, #1468
+thehobbit85	Import		A file that is no dump names itself on the card, a dump whose last entry only looks cut off imports, a meta NCA that does not read says why, and Display Fill follows the build of the card you opened. The importer's check reads only inside the block.	#1319, #1561, #1563, #1928, #1935
+thehobbit85	Builds		Load NSP / XCI directly reads an archive's slices instead of copying it for each job (Super Smash Bros. Ultimate), and a guest Vulkan game's other version stops before the rewrite, with its own card (Hades).	#1929, #2294
+thehobbit85	Host		A start no longer hangs on the log lock (PICROSS S), mod ports on games played from their NSP or XCI files, and the Unreal heap's lock.	#2399, #1562, #2295
 zelkibuilds	Tools		The importer and large .nup files on macOS.	#549, #1053
 zelkibuilds	Speed		A game's own default frame rate at its start.	#1052
+zelkibuilds	Host		Saving no longer hangs in Breath of the Wild, Super Mario Odyssey and Super Mario 3D World, multisample depth resolves and image-store passes draw right, the frame step's state page sits where it fits, and file reads keep retrying while they make progress.	#299, #1361 to #1364, #1449
 Tauburn42	Games		Trails in the Sky 1st Chapter out of its lowest resolution.	#822
 Alliance-Sky	Graphics		Dynamic state and push descriptors on Qualcomm's driver before 512.800, and background pipelines as a recommended setting.	#767, #907, #981
 Alliance-Sky	Speed		Frame rates up to 120 fps in Sea of Stars and up to 60 in OCTOPATH TRAVELER, memory given back without stalls, and the memory saving mode only where it is needed.	#886, #937, #1194, #1239
 Alliance-Sky	Games		Persona 4 Golden's Android results.	
+Alliance-Sky	Builds		Unreal IoStore shader libraries streamed to disk, and shader results written once per batch.	#1743, #1744
+Alliance-Sky	Controls		The inline keyboard takes UTF-8 text.	#2383
+Alliance-Sky	Builds		Shader results streamed to disk while a big game's shaders are found, so Batman: Arkham Asylum and Unity games no longer run out of memory, and fewer workers after a memory abort.	#2598, #2616, #2622, #2633
+Alliance-Sky	Speed		OCTOPATH TRAVELER's party followers without 30 Hz jitter above 30 fps.	#1219
 buinghia98	App		Restart options as one choice, the log panel after the first frame, and caps without a variant.	#859
 buinghia98	Tools		MVGL archives with 24-byte entries.	#751
+buinghia98	Host		No crash on a NULL sync object (Mario + Rabbids Sparks of Hope), refused address regions in the log, and draws per shader pair in the bind log.	#724, #1289
 bryan-era24	Games		Hyrule Warriors: Age of Calamity at 60 fps: the menu's GPU hang, cutscenes in step with their voices, and the interface's speed.	#878, #936, #964
+bryan-era24	Graphics		Cult of the Lamb's text boxes: the replay lets go of GPU-written images a newer one replaces and keeps a render target it has not drawn yet, and the picture no longer goes dark after a while of play or flashes black under the HUD.	#1992, #1993, #2065, #2652, #2667, #2720
 marojiro	Tools		KTGL archives that carry their index.	#1244
+marojiro	Games		DEAD OR ALIVE Xtreme 3 Scarlet's render thread starts in the right order.	#2215
 aldotms89	Tools		MT Framework archives in both forms, and the rewriter's scheduled jump tables.	#653, #654, #1031
 Sed-El	Host		Audio buffers flushed for stopped streams, and movie colours per game.	#974, #975
 Sed-El	Tools		Alchemy archives version 12, a table base between check and load, and Devil May Cry 3 Special Edition's profile.	#793, #863, #973
 ridhanwara	Graphics		Block-compressed copies only when a read needs them.	#824
 darth0n3	Games			
 Filip722	Speed		Attachment checks reused within a draw, and descriptor updates only for what was removed.	#1054, #1059
+Filip722	App		The library keeps its place, its cover and the controller's focus when you come back from a game's page.	#1912
+Filip722	Builds		Needle shaders read from PACx405 archives.	
+Filip722	Graphics		Pokémon Sword's opening crowd at 60 fps, and compressed render targets past 16 shapes.	#2209, #2382
+Filip722	Host		RAM disks mount again after an unmount, so Paper Mario: The Thousand-Year Door goes on past the Glitz Pit.	#1871
+Filip722	Speed		No submit scans before a list records a fence, no mesh shader keys formatted with the filter off, and frame generation that no longer waits forever after a rejected frame.	#1593, #2963, #2965
+Filip722	Builds		Early Unreal version 8 paks, Telltale shader archives, modules in LZ4 containers (Super Mario Sunshine), Unreal shared shader paks only through their decoder (Pikmin 4), Breath of the Wild's clip depth, and Minecraft: Story Mode's thread stacks.	#1395, #1397, #2867, #2113, #1990, #1398
 ddagent	Graphics		Virtual-pool buffers across the GPU and CPU paths.	#883
 ddagent	Host		The two-part gesture call.	#912
 ddagent	Games		Mega Man Star Force Legacy Collection's launch crash in 0.1.10.	#1527
+ddagent	Builds		Oodle Kraken streams with up to 63 entropy arrays, and games made of several programs as one card.	#2368, #2370
+ddagent	Graphics		Assassin's Creed Brotherhood and Revelations on the Vulkan replay: a BindProgram record keeps its own program, a handle that is no record is left out, a new swapchain after three acquire timeouts, and NVN's event memory getters.	#2037, #2038, #2126, #2127
 ArchOwlen	Project		The first issue and discussion forms.	#5
 rossmessing	Import		Good dumps with unused hash levels are no longer called damaged.	#1149
 rossmessing	Host		Touch history as on the console, the window's origin, the .hvp shader reader (groundwork for Brotato), and a game's own error text that no longer keeps the log open.	#1062, #1274 to #1276
+rossmessing	Tools		The control interface asks a game to stop itself, and answers the in-game menus question.	#2304, #2305
+rossmessing	Host		A .nup that holds one program alone starts (Hotline Miami).	#2531
+rossmessing	App		A collection whose games' updates hold their whole program gets a card for each game (Hotline Miami Collection).	#2710
+rossmessing	Host		Hotline Miami Collection's play history key without a user.	#1715
 raptaml	Graphics		Metroid Prime Remastered's fog and holograms, in every game that uses the same.	#924, #926
 raptaml	Host		H.264 movies with pictures that share a packet.	#1252
 ydorb-design	Graphics		Short ranges of their own for small descriptor pools.	#895
 aaron4567891-prog	Host		Movies in decode order with low latency, and Pokémon Scarlet and Violet's pace.	#998, #1308
 aaron4567891-prog	Mods		More memory for large mods in Pokémon Shining Pearl.	#1007
 aaron4567891-prog	Tools		Groundwork for Spyro Reignited Trilogy.	#1309, #1310
+aaron4567891-prog	Builds		Sonic Generations, the second game of SONIC X SHADOW GENERATIONS, gets its build kit, the full scan of an Unreal game no longer reads its paks whole, and a game whose capture start misses a few shaders keeps its pack (ASTLIBRA).	#2630, #2666, #2744
+aaron4567891-prog	Saves	Saves folder	One folder for every game's save, which sync apps and save editors can reach.	#1770
 delusional-png	Games			
+delusional-png	Mods		A code mod whose rtld sits beside main is taken whole.	#2116
+delusional-png	Mods		Mods of a game added with the file picker reach the game, and a mod zip with a readme or a __MACOSX folder unpacks right.	#2636
+delusional-png	Builds		Shaders found in Crystal Dynamics' .tiger sets and in older Unreal Engine paks.	#1438, #1852
+delusional-png	Host		Friend lists for games that ask without a user, and an option that frees placed memory only after the GPU is done with it.	#1431, #1851
+delusional-png	Graphics		A game option that turns feedback loops off (Tomb Raider: Definitive Edition).	#1974
 joonhyuk	Games			
 zeedif	Host		Play statistics without a user, so PICROSS S4 to S9 start.	#1064
+zeedif	App		PanVK faux123 on the Immortalis-G925 in the GPU driver page.	#2449
 andradereyes	Speed		The Vulkan replay's hot paths, and a frame rate cap that holds at once when it changes.	#1248, #1254
 andradereyes	Controls		Rumble, and the focus after pause and continue.	#1245, #1246
 andradereyes	Games		Pokémon Legends: Z-A's physics timing.	#1247
+andradereyes	App		Home's split pane stays at the top through a theme switch.	#2123
+andradereyes	App		One console language for every game, in Settings › System.	#1282
 vhoxha08	Saves	Crash-safe saves	A save is written in place with a recovery journal, and only changed files are copied.	#732, #733
 2435520275	Graphics		A sampler table for every pool's span.	#1002
 2435520275	Tools		LINKDATA archives with their own index.	#1004
 bombastompa	Graphics		Combined-handle tables beyond 32 entries.	#1167
 bombastompa	Tools		Compressed Retro shader records (Metroid Prime).	#1163
+bombastompa	Graphics		The texture builder's stored swizzle (Metroid Prime 4: Beyond).	#1166
 catmona	Mods		Code mods across modules at every frame rate, and a mod's copy of a variant's file.	#635, #685
 Eduard-Golub	Graphics		Frame generation without black bands, and type-2 texture handles (The Witcher 3).	#772, #1114
 kenccc	Graphics		Raw image views per game.	#1106
 kenccc	Tools		EA archives, groundwork for FIFA 18.	#1105
 ltkien0105	Graphics		Shader keys of copied programs and blending that keeps no NaN (Ori and the Will of the Wisps).	#914, #1211
+ltkien0105	Tools		bananative.ps1 hands a whole word to the tool.	#1633
+ltkien0105	Games		Ori and the Will of the Wisps starts on Qualcomm's driver and no longer crashes at the start, with a host lock a game's own code lacks.	#1212, #1213
+ltkien0105	Graphics		Compute shaders that pin a subgroup size no longer crash Qualcomm's driver.	#2705
 trefeon	Import		Shaders in a game's DLC.	#1032
+trefeon	Graphics		The vertex input retype skips literal SPIR-V operands (Mario Kart 8 Deluxe and Super Mario Odyssey shaders).	#2229
 arlomonroe	Tools		The Mac host builds and boots again.	#1278
+arlomonroe	Tools		DM_CTL drives another local player.	#1297
 beep124214eaw	App	Play beside other apps' sound	Music or a video goes on while a game runs.	#819
+beep124214eaw	Graphics		Occlusion queries finish on the completion thread.	#2390
 darkwuta	Speed		Opt-in host frame pacing and handoff.	#969
 Ezequiel-CE	Games		DRAGON BALL: Sparking! ZERO 2.0.76 at 60 fps.	#1086
 frankzzz	Games		ANIMAL WELL's Android results.	#1080
 jhuerta27	Games		Mario + Rabbids Kingdom Battle's Android results.	#1238
 JoeGeC	Games		Fire Emblem: Three Houses without black flickering tiles.	#833
 nckstwrt	Graphics		Depth textures drawn through a colour view (Luigi's Mansion 3).	#1119
-Shape6253	Tools		ZIP packages with mixed path separators.	#1268
+Shape6253	Tools		ZIP packages with mixed path separators. NeoStation artwork for Switch games, and short tools and deferred Prepare starts one at a time.	#1268, #1434, #2296
+Shape6253	Games		Alien: Isolation starts: the display service opens the "Default" display by name.	#1259
+Shape6253	Import		Builds directly from plaintext NSP files.	#2298
 SolberLight	Tools		Unreal updates that delete files.	#1264
 Unknown15u	Tools		Snowdrop shader caches.	#1005
 virizar	Host		Movies of older SDK 4 games.	#1302
+virizar	Host		Mario Golf: Super Rush's boot NRO, its movies with SDK 11's priority, and linear textures copied back per run of rows.	#1405, #1417, #1507
+JosiahHumphrey	Games			
+pd-phuc	Games			
+murizada1	Games			
+murizada1	Graphics		Room past the command encoder's ring for Qualcomm's driver.	#2372
+murizada1	App		A default picture for a user without one, so Burnout Paradise Remastered goes on after its intro.	#2584
+murizada1	Speed		Three CPU costs of the Vulkan replay that Batman: Arkham Asylum found, cut.	#2307
+trustworthytroi	Games			
+Coolaaron88	Games			
+Kyss007	Games			
+Kyss007	Games		Updates for Pikmin 4 (2.0.0), Super Mario Odyssey (1.3.0) and Super Mario Bros. Wonder (1.2.0), and Mario vs. Donkey Kong checked on Android.	#2192, #2194, #2216, #2243
+stiben7	Games			
+stiben7	Controls		The text input box: the game's A confirms and its B cancels.	#1234
+stiben7	Graphics		A storage buffer over several runs of a pool is bound as one.	#2398
+stiben7	Builds		TT Games DAT archives with index version -12 (LEGO DC Super-Villains), Unity 5.5 layouts (Ben 10), and Unreal paks kept away from Big Ant's reader (Biomutant).	#2233, #2247, #2237
+KylerN45	Games			
+KylerN45	Speed		Patches that only limit the frame rate follow the cap you picked.	#1550
+KylerN45	Games		Hyrule Warriors: Definitive Edition's menus and Adventure cursor in step at 30 fps and the other frame limits.	#1551
+giftederic	Games			
+giftederic	Builds		Stripped Unity 2020.1 shader type trees (the Danganronpa games).	#2836
+tarikbc	Saves		Import save finds the game's save inside a Switch emulator's save folder.	#1286
+FrenklinFish	Games		DRAGON BALL FighterZ builds update 1.33 and draws at your screen's shape, its UI laid out for it.	#1521
+IbrahimMohamedAbouHalima	Controls		Sticks under your thumb and a camera that turns with a swipe on the on-screen controller.	#2421
+SeverusQT	Mods		CTGP Deluxe's 16 extra cups back in Mario Kart 8 Deluxe on every start.	#2625
+SeverusQT	Import		Load NSP / XCI directly where the phone refuses to rename the import's folder, and Bayonetta 3 with its update imports again.	#2547, #2852
+SeverusQT	Project		Tests that pass on Linux and Windows, and the FAQ's answer for the Thor's keyboard under the companion.	#2606 to #2610
+SeverusQT	Builds		A Frostbite game whose tables do not fit its files ends as a damaged game file (EA SPORTS FC 27), and the FAQ's answer for a GPU driver built for a newer Android.	#2631, #2639, #2856
+mooneyes299	App		Kingdom Hearts HD 1.5+2.5 ReMIX on the phone: a card for each game of a .nup of several games, and the phone builds a collection's games from a .nup or from its NSP.	#2626, #2683
+JohnnyM93	Speed		A refresh rate the game's frame rate divides evenly, whole frame steps that keep the game clock at real time, sound that follows the frame step (Super Mario Bros. Wonder), and less replay work: the completion thread, the upload query, the mesh look-ahead and shader-code pool lookups only when they are needed.	#1553, #2741, #3223, #1600, #1616, #1617
+CerberusRev	Graphics		Linear NVN texture rows written on Android (Tsukihime's black movies).	#1433
+blocker-3	Sound		Opus voices and music no longer quiet and muffled (Minecraft Dungeons).	#2144
+blocker-3	Graphics		A block-compressed texture read back decoded (FINAL FANTASY VI's world map on the second screen).	#1641
+EctoInkDev	Builds		MT Framework ARC version 9 and headed SPK records (Resident Evil HD Remaster).	#1705
+tronzop	Graphics		Texture upload parts claimed against the active batch, a race in parallel uploads.	#2282
+AlexanderOttenhoff	Saves		Saves on shared storage copy only what changed.	#3194
+GeigeeTech	Builds		Zstd blocks in Unreal paks (BRAVELY DEFAULT II).	#2858

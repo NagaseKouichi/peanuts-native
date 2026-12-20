@@ -1,6 +1,7 @@
 # Android: load the Spring Day 3 06:00 autosave, leave the farmhouse, and pick a weed.
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
 android_save	spring-3
-android_keys	f2430:A~.25,f3674:A~.25,f5012:A~.25,f6340:A~.25,f7890:LDown~.9,f8022:LLeft~1.75,f9140:LDown~.55,f10450:A~.14,f10506:A~.14,f10560:A~.14,f10616:A~.14,f10670:A~.14,f10726:A~.14,f10782:A~.14,f10836:A~.14,f10892:A~.14,f10946:A~.14,f11002:A~.14,f11058:A~.14,f11112:A~.14,f11168:A~.14,f11222:A~.14,f11278:A~.14,f11334:A~.14,f11388:A~.14,f11444:A~.14,f11498:A~.14,f11554:A~.14,f11608:A~.14,f11664:A~.14,f11720:A~.14,f11774:A~.14,f11830:A~.14,f11884:A~.14,f11940:A~.14,f13580:L.7/-.7~2.0,f13844:LDown~.55,f13934:A~.23
+android_keys	f1215:A~.25,f1837:A~.25,f2506:A~.25,f3170:A~.25,f3945:LDown~.9,f4011:LLeft~1.75,f4570:LDown~.55,f5225:A~.14,f5253:A~.14,f5280:A~.14,f5308:A~.14,f5335:A~.14,f5363:A~.14,f5391:A~.14,f5418:A~.14,f5446:A~.14,f5473:A~.14,f5501:A~.14,f5529:A~.14,f5556:A~.14,f5584:A~.14,f5611:A~.14,f5639:A~.14,f5667:A~.14,f5694:A~.14,f5722:A~.14,f5749:A~.14,f5777:A~.14,f5804:A~.14,f5832:A~.14,f5860:A~.14,f5887:A~.14,f5915:A~.14,f5942:A~.14,f5970:A~.14,f6790:L.7/-.7~2.0,f6922:LDown~.55,f6967:A~.23
 android_secs	170
 android_reach	7200@160
 android_window	125	25

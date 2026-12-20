@@ -1,5 +1,7 @@
 # kit notes	format 1
-version	2.2.0	2026-12-06	0.1.11
+version	2.2.1	2026-12-10	0.2.0	417464223d654610e268d078068e411c2b0abe963f6cca374d1ecae77daaf3a0
+changed	Its settings use the app's newer names. Nothing changes in play.	igawa6	2349
+version	2.2.0	2026-12-06	0.2.0
 game	Builds update 1.2.0 as well as 1.2.1.	Kyss007	1964
 version	2.1.1	2026-11-25	0.1.8	4b27951bb6d7e143f0b4480ead6e7900bbe857a836df85b690481f57b1f77c08
 shaders	The first start prepares more of the shaders the game needs.	igawa6

@@ -7,6 +7,7 @@
 // NVN driver (nxnative PR #11) and taken from MacNativeGames 3c482a7, with the shapes of t_tex_layout.
 #include "nvn_tex.h"
 #include <stdlib.h>   // PEANUTS: getenv (sparse3d_std_on)
+#include <string.h>
 
 uint64_t nvn_tex_zcull_size(const nvn_texdesc *d) {
     uint64_t tiles = ((uint64_t)d->width + 31) / 32 * (((uint64_t)d->height + 31) / 32) *
@@ -84,9 +85,10 @@ static int sparse_of(const nvn_texdesc *d) { return (d->flags & 0x20) && !(d->fl
 // tiled levels (level 0 48 GOBs wide instead of 43, level 1 at 0x90000 instead of 0x81000) and the game creates them with flags IMAGE only; read unpadded, every row of
 // GOB blocks after the first was shifted by the padding and level 0 read 2,183 all-zero blocks (block columns 0-19 of rows 64-127, 19-39 of rows 128-170), which the
 // Adreno 740 decodes as NaN (black faces and legs). Every XT1 header in five of its archives (8,123 2D textures) matches: byte 1 set = the tiled size, byte 1 0 = the packed
-// one. Only the levels' layout follows it; the storage alignment and the sparse tile queries stay the SPARSE flag's. A SPARSE texture keeps its own tile width (128 >> block height
-// and depth, sparse_of), whatever byte 1 says: byte 1 is read only without the flag
-static unsigned pkg_tile_w(const nvn_texdesc *d) { unsigned b = ((unsigned)d->pkg_block_h >> 16) & 0xff; return d->pkg_block_h && b <= 7 && !(d->flags & 0x70) && d->target != 10 ? b : 0; }
+// one. Only the levels' layout follows it; the storage alignment and the sparse tile queries stay the SPARSE flag's. A SPARSE texture with a packaged layout follows byte 1 too:
+// Village in the Shade flags all its packaged ASTC 6x5 textures SPARSE, and those with byte 1 = 0 are packed (a 256x1024 light shaft, 16-GOB blocks: read 16 GOBs wide instead
+// of 11, its second row of GOB blocks came out shifted by 20 block columns, hard-edged boxes on screen); its byte 1 = 4 ones are tiled
+static unsigned pkg_tile_w(const nvn_texdesc *d) { unsigned b = ((unsigned)d->pkg_block_h >> 16) & 0xff; return d->pkg_block_h && b <= 7 && !(d->flags & 0x50) && d->target != 10 ? b : 0; }
 // PEANUTS(upstream-candidate) end
 // A sparse 2D texture without a packaged layout whose level 0 is at least one tile wide and high takes the block height of its 64 KB tile instead of the automatic one: the tile's shape in blocks is the standard one,
 // 256×256 / 256×128 / 128×128 / 128×64 / 64×64 blocks for 1 / 2 / 4 / 8 / 16 bytes per block, so its rows make a block height of 32 / 16 / 16 / 8 / 8 GOBs
@@ -119,7 +121,7 @@ static uint64_t level_walk(const nvn_texdesc *d, unsigned level, unsigned dpl, u
     uint32_t sx, sy; samples_xy(d->samples, &sx, &sy);
     unsigned sh = tile_shape_h(d, dpl, t, tileH);
     uint32_t tw = 128u >> (sh + tileD); if (!tw) tw = 1;   // GOB columns of a 64 KB tile
-    int tiled = sparse_of(d);   // still in a sparse texture's tiled levels
+    int tiled = sparse_of(d) && !d->pkg_block_h;   // still in a sparse texture's tiled levels (a packaged one: byte 1, below)
     if (pkg_tile_w(d)) { tw = 1u << pkg_tile_w(d); tiled = 1; }   // PEANUTS(upstream-candidate): packaged in tiles (pkg_tile_w)
     uint64_t off = 0;
     for (unsigned i = 0;; i++) {
@@ -286,4 +288,37 @@ int nvn_tbuf_rows(uint64_t n, uint32_t bpb, uint32_t align, uint32_t *w, uint32_
     uint64_t r = (uint64_t)*w * bpb; r = (r + align - 1) / align * align;
     *row = (uint32_t)r;
     return *h == 1 || r == (uint64_t)NVN_TBUF_ROW * bpb;   // several rows must lie back to back, as the wrapped address assumes
+}
+
+size_t nvn_tex_linear_stride(const nvn_texdesc *d, const nvn_texlayout *l, size_t fallback) {
+    if (d->stride) return d->stride;
+    if (d->height && (d->flags & 0x50)) return (size_t)(l->layer_size / d->height);
+    return fallback;
+}
+
+int nvn_tex_write_linear(const nvn_texdesc *d, const nvn_texlayout *l, unsigned level, unsigned layer0,
+                         int xoffset, int yoffset, int zoffset, int width, int height, int depth,
+                         size_t row_stride, uint8_t *dst_base, const uint8_t *src,
+                         size_t *out_stride, size_t *out_src_stride,
+                         void (*prepare)(void *dst, size_t len)) {
+    int bw, bh, bpb = nvn_fmt_bpb(d->format, &bw, &bh);
+    int nz = depth ? depth : 1;
+    if (!bpb || !(d->flags & 0x50) || d->target != 1 || level || layer0 || zoffset || nz != 1 || bw != 1 || bh != 1 ||
+        xoffset < 0 || yoffset < 0 || width < 0 || height < 0 ||
+        (uint64_t)xoffset + (uint64_t)width > d->width || (uint64_t)yoffset + (uint64_t)height > d->height)
+        return -1;
+    if (!width || !height) return 0;
+    size_t stride = nvn_tex_linear_stride(d, l, 0);
+    size_t bytes = (size_t)width * (size_t)bpb, x = (size_t)xoffset * (size_t)bpb;
+    size_t src_stride = row_stride ? row_stride : bytes;
+    if (out_stride) *out_stride = stride;
+    if (out_src_stride) *out_src_stride = src_stride;
+    if (x + bytes > stride || src_stride < bytes) return -2;
+    size_t dst_off = (size_t)yoffset * stride + x;
+    size_t span = (size_t)(height - 1) * stride + bytes;
+    if (dst_off + span > l->size) return -2;
+    uint8_t *dst = dst_base + dst_off;
+    if (prepare) prepare(dst, span);
+    for (int y = 0; y < height; y++) memcpy(dst + (size_t)y * stride, src + (size_t)y * src_stride, bytes);
+    return 1;
 }

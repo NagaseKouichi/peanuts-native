@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.1.2	2026-12-10	0.2.0	95df5e9374a93a9b29e0af72e0f767fc3ae3d6c1e80839f96b2538cf7bfe5a3d
+changed	Its frame rate code comes with this kit now as data, so a later fix can reach you without an app update. The game's code is rewritten once at its next build; the shaders are kept. Nothing changes in play.	igawa6	1943,1942
 version	1.1.1	2026-11-28	0.1.10	428092c63eb59898c603ae1fa394373e044054d6c638d861e395a47dbfcf0599
 shaders	Builds read only the files that hold shaders, so the shader step is faster.	igawa6
 version	1.1.0	2026-11-21	0.1.6

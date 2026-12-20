@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	f1e808aad95ad5f7a71dfe42ef9582d33e02227ec2c885d67bb82afdf395c6c6
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-30	0.1.10	4669c2bab8ed6ef7834b4a0813a20590c517c5a67b86768ae21ce2360fbc75b7
 about	The profile comes from Banana Native.
 new	Builds update 1.0.3.	igawa6

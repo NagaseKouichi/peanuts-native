@@ -132,6 +132,17 @@ static void test_gates(int with_table) {
         g_page = 0; setenv("DM_COOP", "1", 1);   // local wireless play: never the extra cups
         page_turn(0, 11); assert(page_button(12) == 12 && g_page == 0);
         reg_frame(r); r[8] = 12; g_gate(r, P(K_PAGE, 3, 0, 0, 0)); assert(r[8] == 12); reg_frame(r); r[19] = (uint64_t)(uintptr_t)screen; g_gate(r, P(K_PAGE, 2, 0, 0, 0)); assert(r[1] == 5);
+        // local wireless that is off, as hle_coop.c reads it (a player's own DM_COOP=off, which also ends the ready start): the extra cups
+        const char *off[] = {"off", "0", ""};
+        for (int i = 0; i < 3; i++) { g_page = 0; setenv("DM_COOP", off[i], 1); page_turn(0, 11); assert(page_button(12) == 37 && g_page == 3); }
+        // Peanuts Local's ready start (every plain start since 0.2.0, issue #2546): DM_COOP=auto with the start's mods value. Only a console with the same
+        // value is let in, so the extra cups stay; without a value, or with none that compares (zero, unreadable, not 16 hex digits), they go
+        setenv("DM_COOP", "auto", 1);
+        g_page = 0; setenv("DM_COOP_MODS", "5f1d3c2b9a8e7d60", 1); page_turn(0, 11); assert(page_button(12) == 37 && g_page == 3);
+        reg_frame(r); r[19] = (uint64_t)(uintptr_t)screen; g_gate(r, P(K_PAGE, 2, 0, 0, 0)); assert(r[1] != 5);   // the page's own state, not "back to the first"
+        const char *none[] = {"0000000000000000", "unreadable", "5f1d3c2b9a8e7d6", "5f1d3c2b9a8e7d6g", ""};
+        for (int i = 0; i < 5; i++) { g_page = 0; setenv("DM_COOP_MODS", none[i], 1); page_turn(0, 11); assert(page_button(12) == 12 && g_page == 0); }
+        unsetenv("DM_COOP_MODS"); g_page = 0; setenv("DM_COOP", "host:11452", 1); page_turn(0, 11); assert(page_button(12) == 12 && g_page == 0);
         unsetenv("DM_COOP"); g_has_pass = 0; g.ncups = 2;
     }
     // track records: positions of the table are the game's; an extra track's (position 107 + k) is a copy of its stand-in's with its own pointers moved

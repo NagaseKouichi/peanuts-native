@@ -74,6 +74,7 @@ public final class ProfilePairs {
         ByteBuffer cd = read(ch, start + at, (int) size);
 
         String dir = "dm/games/" + titleId + "/";
+        String kitDir = "dm/games/" + titleId + "/";   // kit format
         InputStream[] tables = new InputStream[names.length];
         for (int i = 0, p = 0; i < count; i++) {
             if (p + 46 > size || cd.getInt(p) != 0x02014b50) throw new IOException("tools.zip has a damaged central directory");
@@ -84,9 +85,10 @@ public final class ProfilePairs {
             if (p + 46 + nameLen > size) throw new IOException("tools.zip has a damaged central directory");
             String name = new String(cd.array(), p + 46, nameLen, StandardCharsets.UTF_8);
             p += 46 + nameLen + extraLen + commentLen;
-            if (!name.startsWith(dir)) continue;
+            String base = name.startsWith(dir) ? dir : name.startsWith(kitDir) ? kitDir : null;
+            if (base == null) continue;
             for (int t = 0; t < names.length; t++) {
-                if (!name.equals(dir + names[t])) continue;
+                if (!name.equals(base + names[t])) continue;
                 if (local + 30 > at) throw new IOException("tools.zip: " + name + " lies outside the zip");
                 ByteBuffer head = read(ch, start + local, 30);
                 if (head.getInt(0) != 0x04034b50) throw new IOException("tools.zip: " + name + " has a damaged header");
@@ -106,12 +108,14 @@ public final class ProfilePairs {
     /** The game's files named in names from a zip read from its start, as fromStream reads it; null for each one the zip lacks */
     static InputStream[] entries(InputStream zip, String titleId, String[] names) throws IOException {
         String dir = "dm/games/" + titleId + "/";
+        String kitDir = "dm/games/" + titleId + "/";   // kit format
         InputStream[] tables = new InputStream[names.length];
         try (ZipInputStream z = new ZipInputStream(zip)) {
             int found = 0;
             for (ZipEntry e; found < names.length && (e = z.getNextEntry()) != null; ) {
+                String n0 = e.getName();
                 for (int t = 0; t < names.length; t++) {
-                    if (!e.getName().equals(dir + names[t])) continue;
+                    if (!n0.equals(dir + names[t]) && !n0.equals(kitDir + names[t])) continue;
                     ByteArrayOutputStream out = new ByteArrayOutputStream();
                     byte[] buf = new byte[1 << 16];
                     for (int n; (n = z.read(buf)) > 0; ) out.write(buf, 0, n);

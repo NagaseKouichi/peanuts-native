@@ -26,6 +26,12 @@ enum class PixelFormat : u32 {
     A8B8G8R8_SRGB,
     B8G8R8A8_UNORM,
     B8G8R8A8_SRGB,
+    // PNRT: the block formats a request that decodes blocks may name (the replay's classes: one per BC kind, sRGB or not)
+    BC1_RGBA_UNORM,
+    BC2_UNORM,
+    BC3_UNORM,
+    BC4_UNORM,
+    BC5_UNORM,
     Invalid = 255,
 };
 

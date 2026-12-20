@@ -1,4 +1,4 @@
-// PEANUTS: the adb control's live game commands, the game's side (peanuts/docs/CONTROL.md, game do=fps_cap | console_mode | second_screen | controls)
+// PEANUTS: the adb control's live game commands, the game's side (peanuts-docs/development/CONTROL.md, game do=fps_cap | console_mode | second_screen | controls)
 package dev.peanuts.ctl;
 
 import android.app.Activity;
@@ -7,6 +7,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import java.util.LinkedHashMap;
@@ -29,6 +31,7 @@ public final class GameLink {
         BroadcastReceiver r = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
                 if (!isOrderedBroadcast()) return;   // Ctl always sends it ordered: nothing else has a result to set
+                if (GameLive.STOP.equals(i.getStringExtra("do"))) { setResult(Activity.RESULT_OK, null, null); stop(game); return; }
                 Map<String, String> args = new LinkedHashMap<>();
                 for (String k : GameLive.ARGS) { String v = i.getStringExtra(k); if (v != null) args.put(k, v); }
                 Bundle b = new Bundle();
@@ -44,6 +47,25 @@ public final class GameLink {
             Log.w(Ctl.TAG, "live game commands not available: " + e);
             return null;
         }
+    }
+
+    /**
+     * game, do=stop: the panel's Stop, run in the game's own process (SidePanel's Stop button), and then the screen finished before the process ends, as
+     * GameActivity.end() does. Ending the process from the launcher's left the screen in its task: the control door's own activity pauses and resumes it just
+     * before, and on some phones (the Odin 2, Android 13) Android then restarts a dead process for that screen ("top-activity"), so the game came back at once.
+     * A finished screen is never restarted. Its result was set before this runs, so Ctl has its answer before the process ends.
+     */
+    private static void stop(Activity game) {
+        try {
+            Up.call(Up.k("Native"), null, "note", new Class<?>[] {String.class}, "stopped by the adb control");
+            Up.call(Up.k("ExitWatch"), null, "stopped", new Class<?>[0]);
+        } catch (ReflectiveOperationException e) { Log.w(Ctl.TAG, "upstream changed: " + e); }
+        dev.peanuts.launch.PlayTime.stopped(game);   // the kill skips onDestroy, so the play time and Last run are written here, as the panel's Stop does
+        try { Up.call(Up.k("GameActivity"), game, "backToFrontend", new Class<?>[0]); }
+        catch (ReflectiveOperationException e) { Log.w(Ctl.TAG, "upstream changed: " + e); }
+        game.finish();
+        // On its own handler, as GameActivity.end() does: onDestroy clears the activity's callbacks
+        new Handler(Looper.getMainLooper()).postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 300);
     }
 
     public static void unregister(Activity game, BroadcastReceiver r) {

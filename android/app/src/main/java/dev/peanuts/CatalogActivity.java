@@ -105,7 +105,7 @@ public final class CatalogActivity extends Activity {
             ui.post(() -> {
                 if (isFinishing() || isDestroyed()) { zip.delete(); return; }
                 if (folder != null) {
-                    new AlertDialog.Builder(this).setTitle("Install an older version?").setMessage(folder + " Install it anyway? The installed version stays on this device, and Versions can switch back to it.")
+                    new dev.peanuts.ui.Sheet(this).setTitle("Install an older version?").setMessage(folder + " Install it anyway? The installed version stays on this device, and Versions can switch back to it.")
                             .setPositiveButton("Install older", (d, w) -> installFile(zip, name, true))
                             .setNegativeButton("Cancel", (d, w) -> { zip.delete(); fileDone(null, null, false); })
                             .setOnCancelListener(d -> { zip.delete(); fileDone(null, null, false); }).show();
@@ -122,7 +122,7 @@ public final class CatalogActivity extends Activity {
         status.setText("");
         if (title == null) { if (forTitle != null) finish(); else load(); return; }
         if (ok) dev.peanuts.ui.Feel.accepted(this); else dev.peanuts.ui.Feel.refused(this);
-        new AlertDialog.Builder(this).setTitle(title).setMessage(message).setPositiveButton("OK", null)
+        new dev.peanuts.ui.Sheet(this).setTitle(title).setMessage(message).setPositiveButton("OK", null)
                 .setOnDismissListener(d -> { if (forTitle != null) finish(); else load(); }).show();
     }
 
@@ -211,7 +211,7 @@ public final class CatalogActivity extends Activity {
             ui.post(() -> {
                 if (isFinishing() || isDestroyed()) return;   // the screen closed during the download: no dialog on a gone window
                 if (ferr == null) { status.setText("Installed " + item.packageName + " " + item.version + " into " + root); dev.peanuts.ui.Toasts.makeText(this, "Start the game to use it", Toast.LENGTH_LONG).show(); }
-                else new AlertDialog.Builder(this).setTitle("Install failed").setMessage(ferr).setPositiveButton("OK", null).show();
+                else new dev.peanuts.ui.Sheet(this).setTitle("Install failed").setMessage(ferr).setPositiveButton("OK", null).show();
                 render();
             });
         }, "peanuts-install").start();

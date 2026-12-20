@@ -1,5 +1,5 @@
-// Older DMSH_VK_ABI values this replay also plays, and what each one's modules do otherwise (android/SHADERS.md "Play while it runs";
-// docs/reference/shaders.md "An older library of another ABI plays while the update runs"). A library of another version is taken by its header's abi
+// Older DMSH_VK_ABI values this replay also plays, and what each one's modules do otherwise (peanuts-docs/development/android/SHADERS.md "Play while it runs";
+// peanuts-docs/reference/shaders.md "An older library of another ABI plays while the update runs"). A library of another version is taken by its header's abi
 // (vka_shlib_check): this host's DMSH_VK_ABI, or one of these, whose differences the replay then follows (vka_shader_lib_differs). Plain C with no Vulkan
 // (the Mac unit test t_android_shlib includes it). This file is not hashed into the ABI (vk_android_delta.py abi_digest reads dmsh_abi.h and dmsh_abi_vk.h only), so a
 // row here moves no version. Add a row only when every other convention of that ABI is still this host's (the headers' diff, item by item), and give it a bit below for each

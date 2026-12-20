@@ -1,0 +1,7 @@
+# Android: cold empty save, select Party and House 1, open the door and move inside.
+android_save	new
+android_keys	94:A~.14,97:Down~.05,97.3:A~.14,100:A~.14,103:A~.14,103.3:X~.14,106:A~.14,110:A~.14,113:A~.14,116:A~.14,120:LUp+LRight~.25,120.4:LUp~.52,121.1:A~.14,121.4:LUp~.63,123:LLeft~1.36,124.5:LDown~.18,124.8:LLeft~.24,125.2:X~1.14,126.5:LRight~.51,127.2:X~1.41
+android_secs	166
+android_reach	5500@145
+android_window	132	10
+android_shots	119,145

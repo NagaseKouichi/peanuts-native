@@ -13,7 +13,7 @@ No code of the game is cut, and the profile needs no frame-rate key: the game as
 
 ## Shaders
 
-All 1,262 unique shaders are in `res1.pak`'s `shaders.cache.nx`, as [GLSLC outputs in base64 in Heaps' shader cache](../../../docs/reference/shaders.md#glslc-outputs-in-base64-in-heaps-shader-cache). The game logs `1291 shaders loaded` at boot and `Missing shader shader.Fallback`, a line of its own that had no visible effect. `main` imports `glslcCompile` and names `onMissingShader`, so it may compile a shader missing from the cache (read from its strings, not from its code), but a run with `DM_GLSLC_CAPTURE` from boot through the title and the first rooms compiled nothing, and no run asked for a shader outside the map, so nothing is captured.
+All 1,262 unique shaders are in `res1.pak`'s `shaders.cache.nx`, as [GLSLC outputs in base64 in Heaps' shader cache](../../../peanuts-docs/reference/shaders.md#glslc-outputs-in-base64-in-heaps-shader-cache). The game logs `1291 shaders loaded` at boot and `Missing shader shader.Fallback`, a line of its own that had no visible effect. `main` imports `glslcCompile` and names `onMissingShader`, so it may compile a shader missing from the cache (read from its strings, not from its code), but a run with `DM_GLSLC_CAPTURE` from boot through the title and the first rooms compiled nothing, and no run asked for a shader outside the map, so nothing is captured.
 
 ## Tested on the Mac
 
@@ -62,4 +62,4 @@ The work folder is `<NSP folder>/0100646009FBE000-work`, with its own `venv`. Th
 
 ## Found on this game
 
-- [GLSLC outputs in base64 in Heaps' shader cache](../../../docs/reference/shaders.md#glslc-outputs-in-base64-in-heaps-shader-cache).
+- [GLSLC outputs in base64 in Heaps' shader cache](../../../peanuts-docs/reference/shaders.md#glslc-outputs-in-base64-in-heaps-shader-cache).

@@ -1,9 +1,10 @@
-// What the Android launcher calls in libnxhost.so besides nxhost_main: input forwarding, touch, motion, rumble and the Activity lifecycle (android/PORTING.md, "Launcher interface").
+// What the Android launcher calls in libnxhost.so besides nxhost_main: input forwarding, touch, motion, rumble and the Activity lifecycle (peanuts-docs/development/android/PORTING.md, "Launcher interface").
 // Every function may be called from any thread, before or after nxhost_main has started. jni_android.c binds the same functions to the launcher's Kotlin class.
 // device: Android's InputDevice id. The host gives each device a player (pad_slots.h: player 1 first, a device that comes back gets its player back).
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include "input_map.h"
 #define NXHOST_API __attribute__((visibility("default")))
 
@@ -21,6 +22,9 @@ NXHOST_API bool nxhost_input_key(int device, int keycode, bool down);
 NXHOST_API bool nxhost_input_axis(int device, int axis, float value);
 NXHOST_API bool nxhost_input_axes(int device, const int *axes, const float *values, int n);
 NXHOST_API void nxhost_input_deadzone(float dz);   // radial stick dead zone, 0..0.9 (default 0.1, or DM_PAD_DEADZONE)
+// One controller's own setup (the launcher's Controllers page), before or after it connects, at once while it plays: its button map (as DM_PAD_MAP; NULL or "": DM_PAD_MAP's),
+// each stick's dead zone (0..0.9, < 0: the default) and range (0.5..1.5, <= 0: 1). Forgotten when the device goes
+NXHOST_API void nxhost_input_device_setup(int device, const char *map, float dz_left, float dz_right, float range_left, float range_right);
 // A gamepad's own motion sensors (the launcher reads them with InputDevice.getSensorManager, PadMotion.java): one sample of the device's accelerometer (m/s², Android's specific force)
 // and gyroscope (rad/s) in the controller's frame, as player n's six-axis sensor (dm_motion_set), a rest offset taken off the gyro (pad_motion.h). DM_MOTION_AXES maps the controller's
 // axes to the Switch's, DM_MOTION_LOG=1 logs the result. False when controller motion is off (DM_MOTION=0 or DM_PAD_MOTION=0): the launcher then stops reading the sensors.
@@ -31,6 +35,11 @@ NXHOST_API bool nxhost_input_motion(int device, const float acc_ms2[3], const fl
 // One pointer of a MotionEvent from the SurfaceView's onTouchEvent: action = getActionMasked(), id = getPointerId(i), x / y = the pointer's position divided by the view's width
 // and height. ACTION_MOVE carries every pointer: call once per pointer. Touches on an on-screen control drive it; the rest inside the game's picture are touchscreen fingers
 NXHOST_API void nxhost_input_touch(int action, int id, float x, float y);
+// The same with the contact's size: MotionEvent.getTouchMajor(i) divided by the view's height (0 when the device reports none)
+NXHOST_API void nxhost_input_touch2(int action, int id, float x, float y, float size);
+// How the on-screen buttons and D-pad feel (nxin_touch_tune in input_map.h): two buttons at once 0-100 % (50), D-pad diagonals 0-100 % (80), D-pad slide (on),
+// method 0 finger point / 1 contact area / 2 both (0), contact size 50-300 % (100). A host without this keeps its own feel
+NXHOST_API void nxhost_touch_tune(int pair, int diagonal, bool dpad_slide, int method, int contact);
 // The view's size in pixels and where the game's picture lies in it (normalized; 0, 0, 1, 1 when the picture fills the view)
 NXHOST_API void nxhost_touch_layout(float view_w, float view_h, float pic_x, float pic_y, float pic_w, float pic_h);
 NXHOST_API void nxhost_touch_controls_enable(bool on);   // on by default; off sends every touch to the game (a gamepad is in use, say)
@@ -72,17 +81,25 @@ NXHOST_API void nxhost_user_select_callback(nxhost_user_select_fn fn, void *ctx)
 int android_user_select(const char *const *names, const int *offered, int n, int def);   // host-internal (front_android.c): -2 without a callback
 // The controller applet's join screen (nn::hid::ShowControllerSupport, pad_join.h). The host calls fn(ctx, 1) from the guest thread when the screen opens and fn(ctx, 0) when
 // it ends (a short call each: the launcher shows or hides its screen on its own thread). While it is open, the pad keys the launcher sends go to the screen, not the game:
-// L and R held together join a controller, A on a joined one ends it once enough have joined, B cancels; sticks and touches are held. With no controller on player 1 the
-// phone's on-screen controls are player 1's (the console's handheld controller), and they join by the screen's own button (NXHOST_CTRL_JOIN_TOUCH). The launcher reads the
+// L and R held together join a controller, A on a joined one ends it once enough have joined, B cancels; sticks and touches are held. With no controller on player 1 and
+// the on-screen controls shown, they are player 1's (the console's handheld controller); they take player 1 by the screen's own button (NXHOST_CTRL_JOIN_TOUCH) when it is
+// open or held by the taken-over players. Player 1 just used stays at another controller's first L + R (pad_join_keep). The launcher reads the
 // screen with nxhost_ctrl_state and presses its buttons with nxhost_ctrl_button (Back and a closed screen cancel). Without a callback the applet answers at once
 typedef void (*nxhost_ctrl_fn)(void *ctx, int open);
 NXHOST_API void nxhost_ctrl_callback(nxhost_ctrl_fn fn, void *ctx);
-// The screen's state as text, one line each, fields by tabs: "open\t<min>\t<max>\t<single>\t<can end>\t<touch can join>" (or "closed"), then for each player up to max
-// "<player>\t<device, -1 open, -2 the on-screen controls>\t<name>\t<colour RRGGBBAA or ->\t<the game's text>"; returns the length (cut to n - 1)
+// The screen's state as text, one line each, fields by tabs: "open\t<min>\t<max>\t<single>\t<can end>\t<touch can join>\t<asked again: handheld mode, the same request within 5 s of an OK with 2+ players>", then for each player up to max
+// "<player>\t<device, -1 open, -2 the on-screen controls>\t<name>\t<colour RRGGBBAA or ->\t<the game's text>"; closed, how the last one ended:
+// "closed\t<1 OK, -1 canceled, 0 none yet>\t<players, with OK>\t<1: the on-screen controls are player 1>". Returns the length (cut to n - 1)
 NXHOST_API int nxhost_ctrl_state(char *buf, int n);
 enum { NXHOST_CTRL_CANCEL = 0, NXHOST_CTRL_OK = 1, NXHOST_CTRL_JOIN_TOUCH = 2 };
 NXHOST_API void nxhost_ctrl_button(int what);
 int android_controller_support(const void *arg, int *count);   // host-internal (front_android.c): -2 without a callback
+// ---- oe::ExecuteProgram: another program of the application ----
+// Optional. Called on a plain host thread after the host stopped audio and graphics: index is the program index (0 to 15), param/size the launch parameter's
+// bytes (NULL and 0 when none). Nonzero: the launcher took the switch and the host exits the process (_exit(0)); the next program reads the parameter from
+// DM_LAUNCH_PARAM. 0: audio and graphics resume and the game carries on
+typedef int (*nxhost_exec_program_fn)(void *ctx, int index, const void *param, size_t size);
+NXHOST_API void nxhost_exec_program_callback(nxhost_exec_program_fn fn, void *ctx);
 
 // ---- Lifecycle ----
 // event: 0 onPause, 1 onStop, 2 onStart (after onStop), 3 onResume, 4 pause, 5 continue. The app is suspended while it is stopped (1 until 2) or paused (4 until 5):
@@ -102,3 +119,5 @@ NXHOST_API void nxhost_fps_cap_set(int fps);
 NXHOST_API int nxhost_fps_cap_status(char *buf, int n);
 // Logs which decoders the phone has for H.264, HEVC, VP8, VP9, AV1 and AAC (AMediaCodec_createDecoderByType), for a bring-up log
 NXHOST_API void nxhost_codecs_log(void);
+// Native.start has set the game's environment: the input reads its switches (DM_TOUCH_LOG) from here on
+NXHOST_API void nxhost_input_env_changed(void);

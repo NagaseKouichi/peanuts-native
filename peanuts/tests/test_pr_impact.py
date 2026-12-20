@@ -1,5 +1,5 @@
 """peanuts/scripts/pr_impact.py: the impact analysis pr_ready.py --impact prints (smoke route count, the shortlist, --json), on a made-up repository with
-dev's docs/env_switches.tsv layout (no game data)."""
+dev's peanuts-docs/reference/env_switches.tsv layout (no game data)."""
 import json
 import os
 import shutil
@@ -36,7 +36,7 @@ class PrImpactTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.repo, ignore_errors=True)
         self.git('init', '-q', '-b', 'main')
         self.write('peanuts/release-titles.txt', f'{SMO}\n{XC3}\n{BAT}\n')
-        self.write('docs/env_switches.tsv', 'name\tclass\tmeaning\tepoch\told_default\tretire_by\n'
+        self.write('peanuts-docs/reference/env_switches.tsv', 'name\tclass\tmeaning\tepoch\told_default\tretire_by\n'
                                             'DM_VK_IMG_DECL\tswitch\tdeclared image formats (default 1)\t1\t0\t2027-01-01\n'
                                             'DM_VK_PLAIN\tswitch\ta plain switch\n')
         games = {SMO: ('Super Mario Odyssey', 'save\tnew\nreach\t100@30\n'), XC3: ('Xenoblade 3', 'android_save\tnew\nandroid_reach\t100@30\n'),
@@ -47,7 +47,7 @@ class PrImpactTest(unittest.TestCase):
             if smoke: self.write(f'dm/games/{tid}/smoke.tsv', smoke)
         self.write('dm/gfx/vk_android/vka_draw.c', 'int x;\n')
         self.write('dm/gfx/tools/vk_android_spv.py', 'x = 1\n')
-        self.write('docs/reference/rendering.md', 'note\n')
+        self.write('peanuts-docs/reference/rendering.md', 'note\n')
         self.commit('base')
         self.git('branch', 'base')
         self.git('checkout', '-q', '-b', 'pr')
@@ -94,7 +94,7 @@ class PrImpactTest(unittest.TestCase):
         self.assertNotIn(SRC, [g['tid'] for g in data['shortlist']])
 
     def test_no_shared_code(self):
-        self.write('docs/reference/rendering.md', 'more\n')
+        self.write('peanuts-docs/reference/rendering.md', 'more\n')
         self.commit('docs only')
         code, out, _ = self.run_py(IMPACT)
         self.assertEqual(code, 0)
@@ -125,7 +125,7 @@ class PrImpactTest(unittest.TestCase):
 
     def test_switch_default_changes_without_epoch(self):
         table = 'name\tclass\tmeaning\tepoch\told_default\tretire_by\n'
-        self.write('docs/env_switches.tsv', table + 'DM_VK_IMG_DECL\tswitch\tdeclared image formats (default 1)\t1\t0\t2027-01-01\n'
+        self.write('peanuts-docs/reference/env_switches.tsv', table + 'DM_VK_IMG_DECL\tswitch\tdeclared image formats (default 1)\t1\t0\t2027-01-01\n'
                                                    'DM_VK_PLAIN\tswitch\ta plain switch (default 1)\n')
         self.commit('DM_VK_PLAIN defaults to 1')
         w = self.warnings()
@@ -134,7 +134,7 @@ class PrImpactTest(unittest.TestCase):
 
     def test_switch_edit_that_is_no_default(self):
         # a gate's own row, and a meaning edit that says nothing of a default, are no finding
-        self.write('docs/env_switches.tsv', 'name\tclass\tmeaning\tepoch\told_default\tretire_by\n'
+        self.write('peanuts-docs/reference/env_switches.tsv', 'name\tclass\tmeaning\tepoch\told_default\tretire_by\n'
                                             'DM_VK_IMG_DECL\tswitch\tdeclared image formats (default 1, now also depth)\t1\t0\t2027-01-01\n'
                                             'DM_VK_PLAIN\tswitch\ta plain switch, reworded\n')
         self.commit('reword two rows')
@@ -149,7 +149,7 @@ class PrImpactTest(unittest.TestCase):
         self.assertNotIn(f'dm/games/{SMO}/game.tsv: no baseline row', w)
 
     def test_profile_without_baseline_and_no_gates(self):
-        self.write('docs/env_switches.tsv', 'name\tclass\tmeaning\tepoch\told_default\tretire_by\nDM_VK_PLAIN\tswitch\ta plain switch\n')
+        self.write('peanuts-docs/reference/env_switches.tsv', 'name\tclass\tmeaning\tepoch\told_default\tretire_by\nDM_VK_PLAIN\tswitch\ta plain switch\n')
         self.commit('no default gates'); self.git('branch', '-f', 'base')
         self.write(f'dm/games/{BAT}/game.tsv', 'name\tBatman\n')
         self.commit('a profile without baseline')

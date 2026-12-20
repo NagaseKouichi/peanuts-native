@@ -36,13 +36,15 @@ The v393216 build (update 0.7 over the base game; base and update were combined 
 
 ## Found on this game
 
-- The cap-60 digests report `[game-catchup-stall]` ([a fixed-step mode chosen by a frame limit catches up until the frame rate collapses](../../../docs/reference/frame-rate.md#a-fixed-step-mode-chosen-by-a-frame-limit-catches-up-until-the-frame-rate-collapses-android)) and `[heat-throttle]` on both drivers. The cap did not hold in the object-heavy area, so it is not offered by the profile.
+- The cap-60 digests report `[game-catchup-stall]` ([a fixed-step mode chosen by a frame limit catches up until the frame rate collapses](../../../peanuts-docs/reference/frame-rate.md#a-fixed-step-mode-chosen-by-a-frame-limit-catches-up-until-the-frame-rate-collapses-android)) and `[heat-throttle]` on both drivers. The cap did not hold in the object-heavy area, so it is not offered by the profile.
 - The Qualcomm fresh-save run logged one `[RED]` movie line (`AVC picture reordered by 1, past the measured bound 0`); it did not stop play.
 - Process PSS (`dumpsys meminfo` of the `:game` process) grew from 1,287 MiB at 20:40 to a peak of 4,047 MiB at 21:07 over the 30-minute soak; the host's own footprint reads 1,642 MiB peak. The two meters differ (PSS counts every mapped page), and the growth is not yet attributed to a scene or to a leak. On Turnip the same meter went from 1,381 MiB to a 4,181 MiB peak and then held around 3,650 to 3,720 MiB for the next 25 minutes.
 
 ## Open
 
 - Game speed was not measured numerically; the 3-second walk gave only a qualitative result. The 60 fps cap is not known to be safe and is not offered; the launcher starts at 60 fps by default, so until a timing method is found players should pick 30 fps or Game owned.
-- The doctor's-head graphics bug (Qualcomm, Act 2 after the hospital mission) is the known push-descriptor case: with `DM_VK_PUSH_DESC=0` (the `push_desc_qcom_old off` path) the head renders normally, and Turnip does not show it ([rendering.md](../../../docs/reference/rendering.md#push-descriptors-corrupt-deferred-ubo-updates-inside-a-render-pass-on-qualcomms-driver-android)). The scene can be loaded again from the save (watching the autosave icon), so the bug can be reproduced from it.
+- The doctor's-head graphics bug (Qualcomm, Act 2 after the hospital mission) is the known push-descriptor case: with `DM_VK_PUSH_DESC=0` (the `push_desc_qcom_old off` path) the head renders normally, and Turnip does not show it ([rendering.md](../../../peanuts-docs/reference/rendering.md#push-descriptors-corrupt-deferred-ubo-updates-inside-a-render-pass-on-qualcomms-driver-android)). The scene can be loaded again from the save (watching the autosave icon), so the bug can be reproduced from it.
 - The only device available has 8 GB RAM, below the README's 12 GB recommendation; the 12 GB / 10-minute release-list run was not done.
 - Other phones, other builds and companion state not checked.
+
+On the release list from 0.2.0 (`peanuts/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->

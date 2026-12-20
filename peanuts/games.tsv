@@ -1,4 +1,4 @@
-# PEANUTS: the games players see in the README's Supported games table (README.md and peanuts/docs/README.github.md), in the table's order.
+# PEANUTS: the games players see in the README's Supported games table (README.md and peanuts-docs/project/README.github.md), in the table's order.
 # peanuts/scripts/games_catalog.py reads it with peanuts/release-titles.txt (which games ship) and each dm/games/<title ID>/game.tsv (the builds
 # Android plays) and writes the two tables and peanuts/games.json; on main, .github/workflows/catalog.yml does that.
 # Columns, tab-separated:
@@ -35,7 +35,7 @@
 01002DA013484000	The Legend of Zelda: Skyward Sword HD		yes
 01001F5010DFA000	Pokémon Legends: Arceus		yes
 010099A00BC1E000	Resident Evil 4	131072	yes
-01004D300C5AE000	Kirby and the Forgotten Land		no		intermission88
+01004D300C5AE000	Kirby and the Forgotten Land		yes		intermission88
 01006B601380E000	Kirby's Return to Dream Land Deluxe		yes		intermission88
 010028600EBDA000	Super Mario 3D World + Bowser's Fury		no		intermission88
 010015100B514000	Super Mario Bros. Wonder		yes
@@ -59,7 +59,7 @@
 0100DAE01E4C8000	STORY OF SEASONS: Grand Bazaar		no	0.1.6	intermission88
 01006AE02236C000	Double Dragon Revive		no	0.1.6	tapionallanaire
 01007A2027548000	Trails in the Sky 2nd Chapter		no	0.1.6	tapionallanaire
-010035F022078000	DRAGON BALL: Sparking! ZERO		no	0.1.6	dnyan007
+010035F022078000	DRAGON BALL: Sparking! ZERO		yes	0.1.6	dnyan007
 0100A3D008C5C000	Pokémon Scarlet		no	0.1.6		SV
 01008F6008C5E000	Pokémon Violet		no	0.1.6		SV
 010051C0134F8000	DRAGON BALL Z: KAKAROT + A NEW POWER AWAKENS SET		no	0.1.6
@@ -77,7 +77,7 @@
 01003FC01670C000	13 Sentinels: Aegis Rim		no	0.1.8	intermission88
 01009BF0072D4000	Captain Toad: Treasure Tracker		no	0.1.8	intermission88
 0100300012F2A000	Advance Wars 1+2: Re-Boot Camp		no	0.1.8	intermission88
-0100755017EE0000	FANTASY LIFE i: The Girl Who Steals Time		no	0.1.8	tapionallanaire
+0100755017EE0000	FANTASY LIFE i: The Girl Who Steals Time		yes	0.1.8	tapionallanaire
 010003F003A34000	Pokémon: Let's Go, Pikachu!		no	0.1.8	fireworksordie	LGPE
 0100187003A36000	Pokémon: Let's Go, Eevee!		no	0.1.8	fireworksordie	LGPE
 0100F9D023176000	Viewfinder		no	0.1.8	dnyan007
@@ -92,7 +92,7 @@
 01003D200BAA2000	Pokémon Mystery Dungeon: Rescue Team DX		yes	0.1.8	shamonj03
 01008FE00E2F6000	One Piece: Pirate Warriors 4		no	0.1.9
 0100EB100AB42000	FINAL FANTASY XII THE ZODIAC AGE		no	0.1.9	shamonj03
-01000EA014150000	FINAL FANTASY (Pixel Remaster)		no	0.1.9	shamonj03
+01000EA014150000	FINAL FANTASY (Pixel Remaster)		yes	0.1.9	shamonj03
 0100C5000F294000	Battle Brothers		no	0.1.9	marojiro
 010093C0215B4000	The Hundred Line -Last Defense Academy-		no	0.1.9	buinghia98
 0100A9D01C446000	DRAGON QUEST VII Reimagined		no	0.1.9	tapionallanaire
@@ -165,5 +165,50 @@
 010021A0197BA000	PICROSS S9		no	0.1.10	zeedif
 010089701567A000	PICROSS S GENESIS & Master System edition		no	0.1.10	zeedif
 0100F8D01A06E000	ASTLIBRA Revision		no	0.1.10	ydorb-design
-0100A00019DE0000	Hades II		no	0.1.10
+0100A00019DE0000	Hades II		yes	0.1.10
 010008301AA96000	Tiebreak: Official Game of the ATP and WTA		no	0.1.10
+010008C00B2F2000	Steven Universe: Save the Light		no	0.2.0	JosiahHumphrey
+0100599012F08000	Steven Universe: Unleash the Light		no	0.2.0	JosiahHumphrey
+010012301932A000	Melatonin		no	0.2.0	pd-phuc
+010032B01C6F2000	DreadOut 2		no	0.2.0	ridhanwara
+01003DC0144B6000	Outer Wilds		no	0.2.0	murizada1
+010073700E412000	Doraemon Story of Seasons		no	0.2.0	Filip722
+01009B50139A8000	Doraemon Story of Seasons: Friends of the Great Kingdom		no	0.2.0	Filip722
+0100ED400EEC2000	Story of Seasons: Friends of Mineral Town		no	0.2.0	Filip722
+0100D7000C2C6000	Katamari Damacy REROLL		no	0.2.0	Filip722
+010089D018D18000	We Love Katamari REROLL + Royal Reverie		no	0.2.0	Filip722
+0100BDF0197C8000	Once Upon a Katamari		no	0.2.0	Filip722
+0100D2D009028000	INSIDE		no	0.2.0	trustworthytroi
+0100DA801624E000	TUNIC		no	0.2.0	rossmessing
+0100DBF01000A000	Burnout Paradise Remastered		no	0.2.0	murizada1
+010038B015560000	FINAL FANTASY TACTICS - The Ivalice Chronicles		no	0.2.0
+0100B36008F90000	INAZUMA ELEVEN: Victory Road		no	0.2.0
+01005EA01C0FC000	SONIC X SHADOW GENERATIONS		no	0.2.0
+01007E301AA90000	Professor Layton and the New World of Steam		no	0.2.0
+0100D560102C8000	BioShock Infinite: The Complete Edition		no	0.2.0
+01007820196A6000	Red Dead Redemption		no	0.2.0
+0100CBF022E18000	NBA 2K26		no	0.2.0
+010006E0230AC000	Tales of Eternia Remastered		no	0.2.0
+01009970122E4000	Borderlands 3 Ultimate Edition		no	0.2.0
+010090C022978001	Kingdom Hearts Final Mix		no	0.2.0
+010090C022978003	Kingdom Hearts II Final Mix		no	0.2.0
+01002EF01A316000	Brotato		no	0.2.0	rossmessing
+0100BC60099FE000	Iconoclasts		no	0.2.0	rossmessing
+010027F017B12000	Inscryption		no	0.2.0	rossmessing
+0100B1F023E08000	Is This Seat Taken?		no	0.2.0	rossmessing
+010073401175E000	Crash Bandicoot 4: It's About Time		no	0.2.0	aaron4567891-prog
+010076801929A000	Story of Seasons: A Wonderful Life		no	0.2.0	Filip722
+010061D00DB74000	Ori and the Blind Forest: Definitive Edition		no	0.2.0	ltkien0105
+010062B01525C000	Persona 4 Golden		no	0.2.0	Alliance-Sky
+010067300059A000	Mario + Rabbids Kingdom Battle		no	0.2.0	jhuerta27
+0100D9F01D474000	Rhythm Heaven Groove		no	0.2.0	Coolaaron88
+0100C1F0051B6000	Donkey Kong Country: Tropical Freeze		no	0.2.0	Filip722
+0100B99019412000	Mario vs. Donkey Kong		no	0.2.0	Filip722,Kyss007
+0100B04011742000	Monster Hunter Rise		no	0.2.0	bombastompa,stiben7
+0100D7C01F254000	DRAGON QUEST I & II HD-2D Remake		no	0.2.0	KylerN45,giftederic
+0100BDE00862A000	Mario Tennis Aces		no	0.2.0	virizar
+0100E870163CA000	Batman: Arkham Asylum		no	0.2.0	murizada1
+01007B102141A000	The Legend of Heroes: Trails beyond the Horizon		no	0.2.0	tapionallanaire
+010047000E9AA000	AO Tennis 2		no	0.2.0	intermission88
+0100E21011446000	Monster Hunter Stories 2: Wings of Ruin		no	0.2.0	Alliance-Sky
+01005EA01C0FC001	SONIC X SHADOW GENERATIONS - Sonic Generations		no

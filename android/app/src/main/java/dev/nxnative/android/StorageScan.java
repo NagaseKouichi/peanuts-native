@@ -172,7 +172,7 @@ final class StorageScan {
         return res;
     }
 
-    // PEANUTS begin: a game's build caches in use (issue #120, peanuts/docs/INCREMENTAL-BUILD.md)
+    // PEANUTS begin: a game's build caches in use (issue #120, peanuts-docs/development/INCREMENTAL-BUILD.md)
     /**
      * The lock on a game's build caches (no_backup/reuse/&lt;title ID&gt;): a build or a full check of the game holds it while it runs (PackService), a deletion here
      * while it deletes them, so that neither takes them from under the other (found in review: Settings › Storage could delete them while a build used them, as

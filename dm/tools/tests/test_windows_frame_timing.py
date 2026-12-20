@@ -23,6 +23,18 @@ class FrameTimingTest(unittest.TestCase):
         self.assertEqual(counts, (599, 600, 0, 1, 1))
         self.assertEqual(longest, 240)
 
+    def test_host_only_rejects_readbacks_and_missing_windows(self):
+        rows = [window(120)[0], '[nvn] Guest presents 120',
+                '[nvn] Captured guest NVN frame 120',
+                window(240)[0].replace('20.00', '30.00'), '[nvn] Guest presents 240']
+        self.assertEqual(summarize(rows, 1, 120, host_only=True)[:2], (50, 18.1))
+        with self.assertRaisesRegex(ValueError, '121 follows a screenshot'):
+            summarize(rows, 121, 240, host_only=True)
+        del rows[2]
+        self.assertEqual(summarize(rows, 1, 240, host_only=True)[:2], (40, 18.1))
+        with self.assertRaisesRegex(ValueError, 'Missing window'):
+            summarize(rows[:-1], 1, 240, host_only=True)
+
     def test_capture_boundary(self):
         rows = window(120) + ['[nvn] Captured guest NVN frame 120',
                               'Guest frame 121 interval 40.00 ms',

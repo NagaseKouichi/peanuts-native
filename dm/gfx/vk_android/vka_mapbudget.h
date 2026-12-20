@@ -1,6 +1,6 @@
 // The process's memory maps budget (vka_mem.c maps_tick), free of Vulkan so the Mac's unit tests (dm/host/tests/t_android_mapbudget.c, dm/gfx/tests/t_dirty_maps.c)
 // can check it. Linux gives a process at most vm.max_map_count mappings (65,530 by default); past it any mmap, mprotect or munmap that needs one more fails with ENOMEM,
-// in whatever thread asks (docs/reference/memory.md "Write tracking of small textures fills the process's memory maps"). The dirty-page tracker's write protections
+// in whatever thread asks (peanuts-docs/reference/memory.md "Write tracking of small textures fills the process's memory maps"). The dirty-page tracker's write protections
 // split placed pool memory, whose kernel driver mappings (kgsl) never merge again: a split stays until the mapping goes. So the count is read (the lines of
 // /proc/self/maps) and the tracker made coarser as it climbs, so that new splits land on fewer boundaries; past the budget the placed segments with the most
 // pieces get their CPU map made again in one piece (compaction), which is the only way a driver mapping's pieces become one again.

@@ -24,7 +24,7 @@ import dev.peanuts.mods.ModPort;
 import dev.peanuts.mods.PortInstall;
 
 /**
- * Mod kits (peanuts/docs/BUILD-KITS.md, "Mod kits"): the versioned conversion of a whole mod made for another version of a game, such as CTGP Deluxe's. A kit is
+ * Mod kits (peanuts-docs/development/BUILD-KITS.md, "Mod kits"): the versioned conversion of a whole mod made for another version of a game, such as CTGP Deluxe's. A kit is
  * one recipe ({@link ModPort}), data only: no code, and nothing of the game or the mod. The APK brings the list (modkits.tsv: every version with its notes, and how
  * a mod is known) and, a bundled one, each port's newest kit (assets/kits/mods/); the kits release of the app's line (Kits.tag) has the kits and newer lists, so a fix of a conversion needs no app
  * release. A mod that is added gets its kit then (dev.peanuts.ui.ModKitGet). Fetching, the releases'
@@ -80,6 +80,7 @@ public final class ModKits {
         final List<Kit> kits = new ArrayList<>();
         final List<Mod> mods = new ArrayList<>();
         final List<KitNotes.Note> notes = new ArrayList<>();
+        final List<String[]> entries = new ArrayList<>();   // the catalogue's rows (dev.peanuts.mods.ModCatalog), as they are
     }
 
     /** A list's rows, or null when text is not a format 1 list. A row that is not well formed makes the whole list null: a damaged file is never half used. A later
@@ -98,6 +99,7 @@ public final class ModKits {
                 m.match.add(c[3]);
                 continue;
             }
+            if (c[0].equals("entry")) { if (c.length >= 5) b.entries.add(c); continue; }   // the catalogue: an app of 0.1.10 or later passes this kind over
             if (!Arrays.asList("kit", "note", "mod", "match").contains(c[0])) continue;
             if (!KitNotes.VERSION.matcher(c[3]).matches()) return null;
             if (c[0].equals("kit") && c.length == 9) {
@@ -128,6 +130,8 @@ public final class ModKits {
         java.util.Set<String> of = new java.util.HashSet<>();
         for (KitNotes.Note n : fetched.notes) { out.notes.add(n); of.add(n.titleId + n.port + n.version); }
         for (KitNotes.Note n : baked.notes) if (!of.contains(n.titleId + n.port + n.version)) out.notes.add(n);
+        // the catalogue as published: an entry taken out of the tree (its makers asked) is gone with the next list, and the APK's copy does not bring it back
+        out.entries.addAll(fetched.entries);
         return out;
     }
 
@@ -170,6 +174,9 @@ public final class ModKits {
         for (Mod m : mods(c, titleId)) if (m.in(names)) return m;
         return null;
     }
+
+    /** The catalogue's rows: the fetched list's once one was fetched, else the APK's (dev.peanuts.mods.ModCatalog.parse reads them) */
+    public static List<String[]> entries(Context c) { return book(c).entries; }
 
     /** How many kits the lists name */
     public static int count(Context c) { return book(c).kits.size(); }
@@ -224,7 +231,7 @@ public final class ModKits {
 
     /** The recipe in a kit's bytes, or an IOException that says what is wrong with the kit */
     static ModPort recipe(byte[] zip, Kit k) throws IOException {
-        String entry = "dm/games/" + k.titleId + "/mod_ports/" + k.port + ".tsv";
+        String entry = Kits.KIT_GAMES + k.titleId + "/mod_ports/" + k.port + ".tsv";
         Map<String, byte[]> files = new HashMap<>();
         try (ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(zip))) {
             for (ZipEntry e; (e = z.getNextEntry()) != null; ) {

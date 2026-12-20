@@ -62,7 +62,7 @@ or add after it:
 
 ## 4. Haptics and motion inside a game's page (twelve one-line hooks, 2026-11-14)
 
-The page a held cover opens is upstream's (`GameSettings`, `MainActivity.gameTab`, the widgets of `Ui`, the dialogs of `PadFocus.Builder`). Its feedback is
+The page a held cover opens is upstream's (`GameSettings`, `MainActivity.gameTab`, the widgets of `Ui`, the dialogs of `dev.peanuts.ui.Sheet`). Its feedback is
 `dev.peanuts.ui.Feel`, the launcher's own vocabulary (`dev.peanuts.ui.Haptics` / `Motion`; the same two rows of Settings › Library switch it), reached from one
 marked line per widget kind:
 
@@ -79,7 +79,6 @@ marked line per widget kind:
 | `MainActivity.java`, `gameSettingsTop()` | `dev.peanuts.ui.Feel.tab(pageRoot(), 2, this::build)` in place of `build()` | a tab's tap, L1 / R1: CLICK, and what is under the tabs enters |
 | `MainActivity.java`, `gameTab()` | `dev.peanuts.ui.Feel.added(files)` after the game-files rows are added | Storage › Game files: the rows fade in when they are read |
 | `GameSettings.java`, `header()` | `dev.peanuts.ui.Feel.launch(v -> a.launch(g))` | Play: HEAVY, the dip, and Home's fade over the game |
-| `GameSettings.java`, `radio()` | `dev.peanuts.ui.Feel.picked(x)` first in the choice listener | the three render rows' choices (a plain `AlertDialog`): CLICK |
 
 Rules that keep it one word per press and cheap:
 
@@ -92,5 +91,5 @@ Rules that keep it one word per press and cheap:
   section is CompanionSection's row of buttons, once, when the catalog arrives.
 - Quiet on purpose, as in the proposal: Back and B, Cancel, a control that is off, the focus moving (D-pad), and the tab that shows already.
 - Only alpha, translation and scale, a layer per piece only for the entrance; a piece is never taller than the window (a taller card's rows enter instead).
-- Only in the launcher's process: `Ui` is also drawn in `:readiness`, `PadFocus.Builder` also in `:game` (the in-game text input); there the hooks do nothing.
+- Only in the launcher's process: `Ui` is also drawn in `:readiness`, `Sheet` also in `:game` (the in-game text input and the in-game panel's dialogs); there the hooks do nothing.
 - `PUi` (the copy of `Ui` for Peanuts' own screens) does not get these lines: those screens call `Haptics` themselves, and both would play.

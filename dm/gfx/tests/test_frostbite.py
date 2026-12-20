@@ -88,7 +88,7 @@ class FrostbiteTests(unittest.TestCase):
         res = fb.resources(self.root, fb.COMPILED_BYTECODE)
         self.assertEqual(list(res.values()), [(len(self.shader), 'shaders/bytecode/0001')])
         (cas, off, stored), = res
-        self.assertTrue(cas.endswith('installpackage_00/cas_01.cas'))
+        self.assertTrue(cas.endswith(str(Path('superbundlelayout', 'installpackage_00', 'cas_01.cas'))))   # PEANUTS: the host's separator throughout (Windows)
         self.assertEqual((off, stored), (len(self.man), len(self.items[0])))
 
     def test_read_and_nvn_shader(self):
@@ -113,6 +113,35 @@ class FrostbiteTests(unittest.TestCase):
         with self.assertRaises(ValueError): fb.read(bad, 0, len(bad), 3, None)
         with self.assertRaises(ValueError): fb.read(block(b'abc', 0x22), 0, 11, 3, None)   # an unknown codec
         self.assertIsNone(fb.nvn_shader(b'not a shader' * 4))
+
+    # PEANUTS: files that do not fit their tables name the file (fb.Damaged), for the split's "the game file is damaged" line
+    def damaged(self, path_end, *words):
+        with self.assertRaises(fb.Damaged) as e: fb.resources(self.root, fb.COMPILED_BYTECODE)
+        self.assertTrue(e.exception.path.endswith(path_end), e.exception.path)
+        for w in words: self.assertIn(w, str(e.exception))
+        self.assertIsInstance(e.exception, ValueError)   # a caller that caught ValueError still does
+
+    def test_damaged_tables_name_their_file(self):
+        r = Path(self.root); cas = r / 'Data/NX/superbundlelayout/installpackage_00/cas_01.cas'; toc = r / 'Data/NX/test.toc'
+        good_cas, good_toc = cas.read_bytes(), toc.read_bytes()
+        # no manifest where the toc says: other bytes there (the magic the reader names), as a cas file of another build or a bad copy has
+        b = bytearray(good_cas); struct.pack_into('<I', b, 4, 0x305d22c8); cas.write_bytes(bytes(b))
+        self.damaged('cas_01.cas', 'no bundle manifest at 0x0', 'magic 0x305d22c8')
+        # the cas file cut short of the manifest's tables: the reader's struct.error becomes Damaged too
+        cas.write_bytes(good_cas[:0x30]); self.damaged('cas_01.cas')
+        # an empty cas file, and none
+        cas.write_bytes(b''); self.damaged('cas_01.cas')
+        cas.unlink(); self.damaged('cas_01.cas', 'not there')
+        cas.write_bytes(good_cas)
+        # the manifest's counts against its own total
+        b = bytearray(good_cas); struct.pack_into('<I', b, 8, 5); cas.write_bytes(bytes(b)); self.damaged('cas_01.cas', 'items, not the 5')
+        cas.write_bytes(good_cas)
+        # the toc: cut inside its bundle, and its one bundle's manifest size another than the cas file's
+        toc.write_bytes(good_toc[:len(good_toc) - 6]); self.damaged('test.toc')
+        i = good_toc.rindex(struct.pack('>II', 0, len(self.man)))   # the manifest's entry: offset 0, its size
+        toc.write_bytes(good_toc[:i] + struct.pack('>II', 0, len(self.man) + 4) + good_toc[i + 8:]); self.damaged('cas_01.cas', 'test.toc says')
+        toc.write_bytes(good_toc)
+        self.assertEqual(len(fb.resources(self.root, fb.COMPILED_BYTECODE)), 1)   # the good files read as before
 
 
 if __name__ == '__main__':

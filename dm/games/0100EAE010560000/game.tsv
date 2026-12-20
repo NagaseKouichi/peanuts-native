@@ -50,4 +50,4 @@ shader_note	Captain Tsubasa: Rise of New Champions shaders (Tamsoft engine, upda
 # the present (interval) and the delta getter (floor); its other getter callers (main+0xd00420) save it to put it back through the same setter. Game owned:
 # the game's own modes. Thor (Turnip, 2026-11-30, before the plan): 29.6 fps in the tutorial match at every cap. Above 60 the floor of 1 runs it fast: max stays 60. FPSLocker Warehouse / emulator archive: no entry; PC has 30/60/unlimited.
 fps_limit	60
-fps_plan	f3c08d1ae79b7bd60357a2e8038f280d	m0xd0043c	016d00b9	1f6d00b9
+fpslocker_plan	f3c08d1ae79b7bd60357a2e8038f280d	m0xd0043c	016d00b9	1f6d00b9

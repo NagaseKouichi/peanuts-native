@@ -1,7 +1,8 @@
-# Fresh save through the intro story (about 15-60 s) into Steven's house and its first dialogue (about 90 s), A every 2 s from frame 600.
+# Fresh save through the intro story (about 15-60 s) into Steven's house and its first dialogue (about 90 s), A every second (60 frames) from frame 300 (about 5 s).
 # Measured on Android only (AYN Thor, Turnip 27.0.0-R2, fresh save, 2026-12-06): frame 3523 at 60.9 s and 5155 at 88.2 s (60 fps), so 4800 near 82 s. Not run on the Mac host.
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
 save	new
-keys	f600:A*30/120
+keys	f300:A*30/60
 secs	120
 quick	110
 reach	4800@100

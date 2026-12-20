@@ -1,5 +1,7 @@
 # kit notes	format 1
-version	1.0.1	2026-12-07	0.1.11
+version	1.1.0	2026-12-10	0.2.0	e36e089043863d4d28c966cd39c5323f993ee7ecc86defebf337549d7d1f4860
+game	Builds version 1.33 too.	FrenklinFish	1521
+version	1.0.1	2026-12-07	0.2.0
 changed	Textures the game fills itself are now kept up to date by the app for every game, so this kit no longer sets it. The picture stays the same.	igawa6
 version	1.0.0	2026-11-29	0.1.10	57e54531f3a3efc51755c796ee07b7e739de6ce15f1fb4477a2bdfc8c7b9eb1f
 new	Builds the base game 1.0.0.	dnyan007	530

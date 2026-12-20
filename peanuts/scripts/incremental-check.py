@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Incremental builds on a phone, measured and compared byte for byte (peanuts/docs/INCREMENTAL-BUILD.md).
+"""Incremental builds on a phone, measured and compared byte for byte (peanuts-docs/development/INCREMENTAL-BUILD.md).
 
 Runs on a computer with adb against a development build of the app installed beside the player's (`-PnxAppId=<suffix>`, debuggable: the script reads and
 writes its settings with run-as) whose packer is the real one (`-PnxPackStage`). It changes only that app's settings, builds in a folder of its own on the
@@ -80,7 +80,7 @@ class Phone:
         except (UnicodeDecodeError, ValueError): return None
 
     def ctl(self, cmd, wait=True, **args):
-        """One command of the control interface (peanuts/docs/CONTROL.md) → its answer (status.json last_result), waited for by its id"""
+        """One command of the control interface (peanuts-docs/development/CONTROL.md) → its answer (status.json last_result), waited for by its id"""
         token = f'ic{int(time.time() * 1000) % 10**9}'
         extra = []
         for k, v in args.items(): extra += ['-e', k, 'true' if v is True else str(v)]

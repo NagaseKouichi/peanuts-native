@@ -15,7 +15,7 @@ import dev.peanuts.build.KitsAhead;
 import dev.peanuts.build.ModKits;
 
 /**
- * Settings › App › Updates › Build kits (peanuts/docs/BUILD-KITS.md): which kits the phone keeps ready ahead (KitsAhead), whether that may use mobile data,
+ * Settings › App › Updates › Build kits (peanuts-docs/development/BUILD-KITS.md): which kits the phone keeps ready ahead (KitsAhead), whether that may use mobile data,
  * a check now, and Use a kit file… for a phone without internet. Only an APK that downloads kits (Kits.remote) has the row.
  */
 final class KitsUi {
@@ -69,17 +69,15 @@ final class KitsUi {
     static void history(Activity a, String titleId, String name, String inUse) {
         java.util.List<KitNotes.Version> h = Kits.history(a, titleId);
         String now = Kits.version(a, titleId);
-        LinearLayout wrap = new LinearLayout(a);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        PUi.add(wrap, PUi.body(a, name), 0);
-        LinearLayout older = new LinearLayout(a);
-        older.setOrientation(LinearLayout.VERTICAL);
+        Sheet.Body wrap = new Sheet.Body(a);
+        wrap.text(name);
+        Sheet.Body older = new Sheet.Body(a);
         int n = 0;
         for (KitNotes.Version v : h) {
             String d = day(v.date);
             View e = version(a, v.version + (v.version.equals(inUse) ? ", in use" : v.version.equals(now) && !inUse.isEmpty() && KitNotes.compare(inUse, now) < 0 ? ", ready" : ""),
                     (d == null ? "" : d + ", ") + "since " + v.app, v.notes, false);
-            PUi.add(n++ < SHOWN ? wrap : older, e, 10);
+            (n++ < SHOWN ? wrap : older).group(e);
         }
         if (n > SHOWN) {
             android.widget.Button more = PUi.button(a, n == SHOWN + 1 ? "Show the older version" : "Show " + (n - SHOWN) + " older versions", PUi.Kind.QUIET, null);
@@ -88,12 +86,13 @@ final class KitsUi {
                 older.setVisibility(View.VISIBLE);
                 older.requestFocus();   // a controller goes on reading where the button was
             }));
-            PUi.add(wrap, more, 4, PUi.wrap());
+            more.setLayoutParams(PUi.wrap());
+            wrap.add(more, Sheet.NOTE);   // a quiet line of the list above
             older.setVisibility(View.GONE);
             older.setFocusable(true);
-            wrap.addView(older, PUi.fill());
+            wrap.group(older);
         }
-        if (h.isEmpty()) PUi.add(wrap, PUi.body(a, "No history for this game's build kit yet."), 10);
+        if (h.isEmpty()) wrap.text("No history for this game's build kit yet.");
         PUi.sheet(a, "What's new in the build kit", wrap).setPositiveButton("Close", null).show();
     }
 
@@ -157,18 +156,17 @@ final class KitsUi {
     }
 
     private static void modSheet(Activity a, Runnable changed) {
-        LinearLayout wrap = new LinearLayout(a);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        PUi.add(wrap, PUi.body(a, "A mod kit converts a whole mod, such as CTGP Deluxe, for your version of the game. The app brings mod kits. Newer versions are downloaded "
-                + "only when you allow it, and an installed mod changes only when you update it in the game's Mods & Cheats."), 0);
+        Sheet.Body wrap = new Sheet.Body(a);
+        wrap.text("A mod kit converts a whole mod, such as CTGP Deluxe, for your version of the game. The app brings mod kits. Newer versions are downloaded "
+                + "only when you allow it, and an installed mod changes only when you update it in the game's Mods & Cheats.");
         android.widget.Switch allow = new android.widget.Switch(a);
         allow.setText(PUi.joined("Download mod kits", "From Peanuts Native's releases on GitHub. Off, nothing is downloaded"));
         allow.setChecked(Kits.allowed(a));
         allow.setMinHeight(PUi.dp(a, 48));
-        PUi.add(wrap, allow, 8);
+        wrap.group(allow);
         TextView state = PUi.body(a, "");
         state.setVisibility(View.GONE);
-        PUi.add(wrap, state, 8);
+        wrap.add(state, Sheet.NOTE);
         PUi.Setting check = new PUi.Setting(a, "", "Check now", null).chevron(a);
         Runnable show = () -> { boolean on = Kits.allowed(a); check.view.setEnabled(on); check.view.setAlpha(on ? 1f : 0.4f); };
         Runnable look = () -> {
@@ -193,24 +191,23 @@ final class KitsUi {
             show.run(); changed.run();
         });
         Icons.tile((TextView) check.view.getChildAt(0), "update");
-        PUi.add(wrap, check.view, 8);
+        wrap.row(check.view);
         PUi.Setting file = new PUi.Setting(a, "", "Use a kit file…", Haptics.on(Haptics.Word.TICK, v -> KitImportUi.pick(a, null)))
                 .value("A mod kit downloaded on another device").chevron(a);
         Icons.tile((TextView) file.view.getChildAt(0), "folder");
-        PUi.add(wrap, file.view, 4);
+        wrap.row(file.view);
         PUi.sheet(a, "Mod kits", wrap).setPositiveButton("Done", null).show();
     }
 
     private static void sheet(Activity a, Runnable changed) {
-        LinearLayout wrap = new LinearLayout(a);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        PUi.add(wrap, PUi.body(a, "A game's build kit holds its shader list and fixes. Kept on the phone, a build starts at once and works without internet. "
-                + "Mod kits, which convert a whole mod such as CTGP Deluxe, are checked with them."), 0);
+        Sheet.Body wrap = new Sheet.Body(a);
+        wrap.text("A game's build kit holds its shader list and fixes. Kept on the phone, a build starts at once and works without internet. "
+                + "Mod kits, which convert a whole mod such as CTGP Deluxe, are checked with them.");
         android.widget.Switch allow = new android.widget.Switch(a);
         allow.setText(PUi.joined("Download build kits", "From Peanuts Native's releases on GitHub. Off, nothing is downloaded, and a game builds only with a kit already here or a kit file"));
         allow.setChecked(Kits.allowed(a));
         allow.setMinHeight(PUi.dp(a, 48));
-        PUi.add(wrap, allow, 8);
+        wrap.group(allow);
         long[] every = Kits.status(a, Kits.all(a));
         String[] hints = {"The games in your library, kept up to date", "All " + every[1] + " games, " + BuildLogBundle.size(every[3]) + " once", "A game's kit downloads when you build it"};
         android.widget.RadioGroup g = new android.widget.RadioGroup(a);
@@ -224,14 +221,14 @@ final class KitsUi {
             g.addView(rb);
             if (MODES[i].equals(cur)) rb.setChecked(true);
         }
-        PUi.add(wrap, g, 8);
+        wrap.group(g);
         android.widget.Switch mobile = new android.widget.Switch(a);
         mobile.setText("Use mobile data");
         mobile.setChecked(PeanutsPrefs.kitsMobile(a));
         mobile.setMinHeight(PUi.dp(a, 48));
-        PUi.add(wrap, mobile, 8);
+        wrap.group(mobile);
         TextView state = PUi.body(a, "");
-        PUi.add(wrap, state, 8);
+        wrap.add(state, Sheet.NOTE);
         Runnable[] after = new Runnable[1];   // the dialog's end: this sheet's line and the row's
         PUi.Setting check = new PUi.Setting(a, "", "Check now", Haptics.on(Haptics.Word.TICK, v -> { KitsAhead.now(a); download(a, after[0]); })).chevron(a);
         Runnable show = () -> {
@@ -274,17 +271,17 @@ final class KitsUi {
             show.run(); changed.run();
         });
         Icons.tile((TextView) check.view.getChildAt(0), "update");
-        PUi.add(wrap, check.view, 8);
+        wrap.row(check.view);
         PUi.Setting file = new PUi.Setting(a, "", "Use a kit file…", Haptics.on(Haptics.Word.TICK, v -> KitImportUi.pick(a, show)))
                 .value("A kit downloaded on another device, for building without internet").chevron(a);
         Icons.tile((TextView) file.view.getChildAt(0), "folder");
-        PUi.add(wrap, file.view, 4);
+        wrap.row(file.view);
         if (Kits.uncheckedCount(a) > 0) {
             PUi.Setting stop = new PUi.Setting(a, "", "Stop using kit files that are not checked", null).chevron(a)
                     .value(Kits.uncheckedCount(a) == 1 ? "1 game builds with one" : Kits.uncheckedCount(a) + " games build with one");
             Icons.tile((TextView) stop.view.getChildAt(0), "close");
             stop.view.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> { Kits.removeUnchecked(a); stop.view.setVisibility(View.GONE); show.run(); }));
-            PUi.add(wrap, stop.view, 4);
+            wrap.row(stop.view);
         }
         unsignedRows(a, wrap, changed);
         PUi.sheet(a, "Build kits", wrap).setPositiveButton("Done", null).show();
@@ -301,22 +298,22 @@ final class KitsUi {
      * Allow unsigned build kits (BUILD-KITS.md, "Unsigned kits"): off by default; on asks once more with the warning. Off again deletes nothing: the kits stay,
      * unused. Remove unsigned kits when there are any. Only here and in Use a kit file…'s question: the control interface has no way to either
      */
-    private static void unsignedRows(Activity a, LinearLayout wrap, Runnable changed) {
+    private static void unsignedRows(Activity a, Sheet.Body wrap, Runnable changed) {
         android.widget.Switch sw = new android.widget.Switch(a);
         sw.setText(PUi.joined("Allow unsigned build kits", "Off: only kits a release names. " + UNSIGNED_WARNING));
         sw.setChecked(Kits.unsignedAllowed(a));
         sw.setMinHeight(PUi.dp(a, 48));
-        PUi.add(wrap, sw, 12);
+        wrap.group(sw);
         java.util.List<String> games = Kits.unsignedGames(a);
         PUi.Setting remove = new PUi.Setting(a, "", "Remove unsigned kits", null).chevron(a)
                 .value(games.size() == 1 ? "1 game has one" : games.size() + " games have one");
         Icons.tile((TextView) remove.view.getChildAt(0), "close");
         remove.view.setVisibility(games.isEmpty() ? View.GONE : View.VISIBLE);
-        remove.view.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> new android.app.AlertDialog.Builder(a).setTitle("Remove unsigned kits?")
+        remove.view.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> new Sheet(a).setTitle("Remove unsigned kits?")
                 .setMessage("Games that build with one take their signed kit again. A game only an unsigned kit adds is no longer listed from the next start. Builds stay.")
                 .setPositiveButton("Remove", (d, w) -> { Kits.removeUnsigned(a); remove.view.setVisibility(View.GONE); changed.run(); Library.kitsChanged(); })
                 .setNegativeButton("Cancel", null).show()));
-        PUi.add(wrap, remove.view, 4);
+        wrap.row(remove.view);
         boolean[] quiet = {false};
         sw.setOnCheckedChangeListener((x, on) -> {
             if (quiet[0]) return;
@@ -324,14 +321,14 @@ final class KitsUi {
             if (!on) {
                 Kits.allowUnsigned(a, false);
                 if (!Kits.unsignedGames(a).isEmpty())
-                    new android.app.AlertDialog.Builder(a).setTitle("Unsigned build kits off")
+                    new Sheet(a).setTitle("Unsigned build kits off")
                             .setMessage("The unsigned kits stay on this phone, unused. Games that built with one need a signed kit: rebuild them. A game only an unsigned kit "
                                     + "adds is not supported from the next start of the app.").setPositiveButton("OK", null).show();
                 changed.run();
                 Library.kitsChanged();
                 return;
             }
-            new android.app.AlertDialog.Builder(a).setTitle("Allow unsigned build kits?").setMessage(UNSIGNED_WARNING)
+            new Sheet(a).setTitle("Allow unsigned build kits?").setMessage(UNSIGNED_WARNING)
                     .setPositiveButton("Allow", (d, w) -> { Kits.allowUnsigned(a, true); changed.run(); Library.kitsChanged(); })
                     .setNegativeButton("Cancel", null)
                     .setOnDismissListener(d -> { quiet[0] = true; sw.setChecked(Kits.unsignedAllowed(a)); quiet[0] = false; })
@@ -354,17 +351,13 @@ final class KitsUi {
      */
     private static void progress(Activity a, Runnable after) {
         if (shown != null && shown.isShowing() && shown.getWindow().getDecorView().isAttachedToWindow()) return;   // (not one of an activity Android made again)
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        TextView head = PUi.body(a, "");
+        Sheet.Body box = new Sheet.Body(a);
+        TextView head = box.text("");
         head.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        PUi.add(box, head, 0);
         android.widget.ProgressBar bar = PUi.progress(a);
         bar.setMax(1000);
-        PUi.add(box, bar, 14, PUi.fill());
-        TextView amount = PUi.small(a, ""), game = PUi.small(a, "");
-        PUi.add(box, amount, 8);
-        PUi.add(box, game, 2);
+        box.group(bar);
+        TextView amount = box.note(""), game = box.note("");
         android.app.AlertDialog d = PUi.sheet(a, "Downloading build kits", box).setPositiveButton("Hide", null).setNegativeButton("Cancel", null).show();
         shown = d;
         android.widget.Button yes = d.getButton(android.app.AlertDialog.BUTTON_POSITIVE), no = d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE);
@@ -373,7 +366,7 @@ final class KitsUi {
             Kits.Tally t = KitsAhead.run();
             if (a.isDestroyed() || t == null) { KitsAhead.unlisten(fill[0]); return; }
             boolean on = t.end == null;
-            d.setTitle(on ? "Downloading build kits" : "Build kits");
+            Sheet.title(d, on ? "Downloading build kits" : "Build kits");
             amount.setVisibility(on && t.of > 0 ? View.VISIBLE : View.GONE);
             game.setVisibility(on && t.now != null ? View.VISIBLE : View.GONE);
             bar.setIndeterminate(on && t.of == 0);

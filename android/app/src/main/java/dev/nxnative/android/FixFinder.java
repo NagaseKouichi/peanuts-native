@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * The fix finder ("Try this setting"): dm/tools/advanced_fix.tsv as the launcher reads it (the APK's assets/advanced/; build.gradle copies it; dm/tools/advanced_fix.py checks
- * it and writes wiki/Troubleshooting.md's table from it). A run's end (the log digest's rule, or for an end no log line explains the verdict's kind as "exit:&lt;kind&gt;") picks
+ * it and writes peanuts-docs/players/troubleshooting/start-and-crashes.md's table from it). A run's end (the log digest's rule, or for an end no log line explains the verdict's kind as "exit:&lt;kind&gt;") picks
  * the first row of the table for it whose Advanced row the player can set for this game, takes its value, is still Auto, and was not offered for this game before. Pure Java:
  * dm/tools/tests/test_android_fixfinder.py runs it on the JVM; FixOffer puts it on the exit notice.
  */

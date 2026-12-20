@@ -1,0 +1,9 @@
+# Android: fresh save through the logos to "press any button" (A), Right to Continue (a first start has New Game locked), A, then
+# A through Leshy's first lines into the first card battle, the board and the hand on the table from about 95 s (Odin 2, Turnip T30,
+# 2026-12-08). The game presents at 30 fps (its own interval 2). The presses are in seconds, at least 3 s apart.
+android_save	new
+android_keys	48:A,52:Right,56:A,82:A,85:A,88:A,91:A
+android_secs	120
+android_reach	3000@115
+android_window	100	15
+android_shots	98,118

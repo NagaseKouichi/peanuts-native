@@ -34,6 +34,7 @@ import dev.nxnative.android.R;
 import dev.peanuts.ui.Feel;
 import dev.peanuts.ui.Icons;
 import dev.peanuts.ui.PUi;
+import dev.peanuts.ui.Sheet;
 
 /**
  * The game page's amiibo area (dev.peanuts.ui.GamePage, GameAreas.AMIIBO): the game's amiibo switch first (AmiiboSwitch: amiibo is on only where the
@@ -375,16 +376,15 @@ public final class AmiiboPage {
     // ---- Import ----
 
     private static void importSheet(Activity a) {
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
+        Sheet.Body box = new Sheet.Body(a);
         AlertDialog[] d = new AlertDialog[1];
-        PUi.add(box, PUi.body(a, "Your own amiibo, from this device. Peanuts reads which amiibo each file is; it needs no keys and never downloads any."), 0);
+        box.text("Your own amiibo, from this device. Peanuts reads which amiibo each file is; it needs no keys and never downloads any.");
         PUi.Setting files = new PUi.Setting(a, "", "Files", Feel.row(v -> { d[0].dismiss(); pick(a, false); })).value(".bin files, or ZIP packs of them").chevron(a);
         Icons.tile((TextView) files.view.getChildAt(0), "list");
-        PUi.add(box, files.view, 12);
+        box.row(files.view);
         PUi.Setting folder = new PUi.Setting(a, "", "A folder", Feel.row(v -> { d[0].dismiss(); pick(a, true); })).value("Every .bin in it and its folders").chevron(a);
         Icons.tile((TextView) folder.view.getChildAt(0), "folder");
-        PUi.add(box, folder.view, 4);
+        box.row(folder.view);
         d[0] = PUi.sheet(a, "Import amiibo", box).setNegativeButton("Cancel", null).create();
         Feel.dialog(d[0]);
         d[0].show();
@@ -409,12 +409,11 @@ public final class AmiiboPage {
         if (uris.isEmpty()) return true;
         // a folder of many files is read one by one through Android's picker: seconds with nothing on screen until the toast. A sheet with the
         // sliding bar shows meanwhile; Back hides it, and the import goes on to its toast
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        PUi.add(box, PUi.body(a, "Reading the amiibo you picked."), 0);
+        Sheet.Body box = new Sheet.Body(a);
+        box.text("Reading the amiibo you picked.");
         android.widget.ProgressBar bar = dev.peanuts.ui.Strip.card(a);
         bar.setIndeterminate(true);
-        PUi.add(box, bar, 14);
+        box.group(bar);
         AlertDialog wait = PUi.sheet(a, "Import", box).create();
         wait.show();
         new Thread(() -> {

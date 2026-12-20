@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.1.1	2026-12-10	0.2.0	8da4ba621b910163c0bf539d828392288f931860d9d2c6f1430632fedd7d172e
+changed	A setting that only repeated the app's default is gone. Nothing changes in play.	igawa6	2349
 version	1.1.0	2026-11-30	0.1.10	b6920b07a3f729406531d40a7ea5711ff7b6780df0be91c99a792f3181892572
 about	The frame rate data comes from the FPSLocker Warehouse.
 new	Frame rate caps from 20 to 60 fps. 60 fps is the default.	igawa6

@@ -39,6 +39,4 @@ shader_note	CRISIS CORE –FINAL FANTASY VII– REUNION shaders (provisional pro
 # picture for one frame while its mane and its shadow stayed, with no draw skipped by the replay: the engine culled it. About 23 of the 77 samples-passed reports a frame
 # read 0 samples on Turnip, the case of Batman: Arkham Knight's blinking decals (docs/reference/rendering.md). With every report written 1 nothing is culled by them
 option	DM_VK_NO_OCCLUSION	Object flicker fix	Counts every object as visible so characters and enemies do not vanish for a frame. Restart the game to apply.	restart
-# Enable on Turnip where hardware occlusion queries return false-zero counts (README.md, docs/reference/rendering.md)
-recommend	driver.id=18	option.DM_VK_NO_OCCLUSION=on
 # PEANUTS end

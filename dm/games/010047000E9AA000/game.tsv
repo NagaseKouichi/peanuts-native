@@ -1,0 +1,24 @@
+# PEANUTS: new profile (not in Banana Native). AO Tennis 2 (Big Ant Studios' engine on NVN, SDK 8.3.0), update v458752 (display version 1.7.0). Started from the NSP
+# PEANUTS: script's provisional profile (memory measured on the device: README.md, Status). Shaders: one blob
+# PEANUTS: read by shader_split.py's chained / bigant_shaders (Tiebreak's readers); see README.md.
+title_id	010047000E9AA000
+program_id	010047000E9AA000
+
+name	AO Tennis 2
+ipa	AOTennis2.ipa
+app_category	public.app-category.sports-games
+
+build	v458752	1.7.0	main=01eb7a6de827bfd9d12cc4e5dfcca722	sdk=e064f7b5c9d79ad0cfa35a2ddd7041be
+package	v458752
+shader_versions	v458752
+
+modules	main sdk
+romfs_marker	data/7a/ca4c8c4c324373
+
+# Measured peak: 3,976,110 kB total PSS (dumpsys meminfo) in a match replay on the AYN Thor, Turnip 27.0.0-R2, 2026-12-10; mem_stack and app_pool are left at the defaults
+mem_reserve	0x100000000
+mem_alias	0x10000000
+sys_resource	0x0
+
+shader_groups	/data/=data
+shader_note	AO Tennis 2 shaders (data/e4/5e4095ee55f1e2, Big Ant's shader blob)

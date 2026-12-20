@@ -126,7 +126,11 @@ final class Prepare {
         p.on(percent.hold(SystemClock.elapsedRealtime()), STEP_TEXT[0]);
         // 1. a job already there for this dump?
         String id = titleId;
-        try { id = Upstream.titleIdOf(dump); } catch (ReflectiveOperationException | RuntimeException e) { /* DumpCheck says what is wrong */ }
+        // A game of a collection (Upstream.collectionProgram): its own program is the job's game, as PackService builds program n after program 0. The .nup's
+        // own title is the menu's, which has no profile: checked as the game, it stopped every build of the collection
+        int program = Upstream.collectionProgram(dump, titleId);
+        if (program > 0) id = titleId.toUpperCase(java.util.Locale.ROOT);   // as DumpCheck.checkProgram names its work folder
+        else try { id = Upstream.titleIdOf(dump); } catch (ReflectiveOperationException | RuntimeException e) { /* DumpCheck says what is wrong */ }
         if (id == null || id.isEmpty()) id = titleId;
         File jf = Upstream.jobFileOf(Upstream.workOf(dump, id));
         boolean anyBuild = false;
@@ -152,7 +156,7 @@ final class Prepare {
         // found in review, the DQ3 HD-2D case — ~10 minutes lost on a build the sheet never warned about). Now it only goes on when the sheet's own
         // Version row got the player's explicit "Build anyway" for this request (consent); a resumed job that was already marked tryAnyway (anyBuild from the
         // existing job.json) still resumes as it was, since that choice was already made once
-        Object r = Upstream.dumpCheck(dump, fresh, anyBuild);
+        Object r = program > 0 ? Upstream.dumpCheckProgram(dump, program, fresh) : Upstream.dumpCheck(dump, fresh, anyBuild);
         String error = (String) Upstream.get(r, "error");
         if (error != null && !anyBuild && Boolean.TRUE.equals(Upstream.get(r, "otherBuild"))) {
             if (!consent && !had) {
@@ -198,6 +202,7 @@ final class Prepare {
                 // already prepared by an earlier run: the game only needs listing
                 p.on(percent.prepared(SystemClock.elapsedRealtime()), "Already built");
                 Upstream.addGame(c, existing);
+                if (program == 0) startProgramDue(r, dumpR);   // a collection's game starts no other game's build: each card builds its own (PackService.nextProgram)
                 return Upstream.jobPack(existing);
             }
             else if (!s.equals("done") && !s.isEmpty()) throw new BuildListener.Failure("These game files already have an unfinished build of another version. Let that build "
@@ -227,11 +232,13 @@ final class Prepare {
                 boolean kitFix = Kits.asks(fix), kitCode = Kits.FIX_BUILD.equals(fix) || Kits.FIX_CODE.equals(fix), kitShaders = Kits.FIX_BUILD.equals(fix) || Kits.FIX_SHADERS.equals(fix);
                 boolean code = blocking != null || noOrig(packDir) || Boolean.FALSE.equals(Upstream.packCode(c, pack, dumpR)) || kitCode, sh = shaders != null || stale || needsShaderRepair(packDir, id) || kitShaders;
                 job = Upstream.jobAdopt(r, packDir, code, sh);
+                if (program > 0) Upstream.jobProgram(job, program);
                 Upstream.jobSave(job);
                 Upstream.jobRemember(c, Upstream.jobFile(job));
                 if (!code && !sh) {
                     p.on(percent.prepared(SystemClock.elapsedRealtime()), "The game's build is up to date, nothing to do");
                     Upstream.addGame(c, job);
+                    if (program == 0) startProgramDue(r, dumpR);   // (a collection's game: none, as above)
                     return packDir;
                 }
                 log("prepare: redoing " + (code ? "code " : "") + (sh ? "shaders " : "") + "of " + packDir + (blocking != null ? " (" + blocking + ")" : "") + (shaders != null ? " (" + shaders + ")" : "")
@@ -240,6 +247,7 @@ final class Prepare {
         }
         if (job == null) {
             job = Upstream.jobCreate(r, destination != null ? destination : Upstream.appPack(c, id));
+            if (program > 0) Upstream.jobProgram(job, program);
             Upstream.jobSave(job);
             Upstream.jobRemember(c, Upstream.jobFile(job));
         }
@@ -317,6 +325,8 @@ final class Prepare {
                 String fix = o.optString("fix"), cause = o.optString("cause");
                 // a game file the split found damaged (issue #561): the same file stops the same way again, so the card offers the game's sheet, not Retry
                 if (dev.nxnative.android.PrepareText.CAUSE_DAMAGED.equals(cause)) throw new BuildListener.Failure(err, BuildListener.FILE_DAMAGED);
+                // PEANUTS: a guest Vulkan game's other version (#2184): every try stops the same way, so the card offers the game's sheet (add the update it names), not Retry
+                if (dev.nxnative.android.PrepareText.CAUSE_GUEST_VULKAN.equals(cause)) throw new BuildListener.Failure(err, BuildListener.VERSION_UNPLAYABLE);
                 // Not pressed for the player when the cause is theirs to mend (add-on content that was not imported): the build stops with the card's words,
                 // and the card offers Import again with the DLC, and Try anyway as a choice
                 if (AutoRelax.asks(fix, cause, o.optBoolean("try_anyway"))) {
@@ -406,8 +416,11 @@ final class Prepare {
      * found to come from add-on content that was not imported (job.json's "addon_missing": the count and the total, kept from that failure), how many it lacks
      */
     private static void note(File pack, JSONObject job) {
-        org.json.JSONArray a = job.optBoolean("try_anyway") ? job.optJSONArray("addon_missing") : null;
-        try { PackNote.built(pack, a == null ? 0 : a.optLong(0), a == null ? 0 : a.optLong(1)); }
+        org.json.JSONArray a = job.optBoolean("try_anyway") ? job.optJSONArray("addon_missing") : null, f = job.optJSONArray("shaders_failed");
+        try {
+            PackNote.built(pack, a == null ? 0 : a.optLong(0), a == null ? 0 : a.optLong(1));
+            if (f != null) PackNote.failed(pack, f.optLong(0), f.optLong(1));   // only a job whose shaders step ran says it: a code-only redo keeps the row
+        }
         catch (IOException e) { Log.w(TAG, "prepare: the pack's note: " + e.getMessage()); }
     }
 
@@ -432,6 +445,24 @@ final class Prepare {
         } catch (ReflectiveOperationException | RuntimeException e) { return true; }   // cannot judge: as before
     }
 
+    /**
+     * The game's own build fits and nothing runs for it, but another program of its .nup that this app has a profile for has no build yet (a 0.2.0 build whose
+     * program 1 found no build kit, #2666, #2603): that program's job starts now in the packer, as the on-device panel does (Ondevice.programDue). Program n is
+     * otherwise built only after a packer run of the game's own (PackService.nextProgram), which "Already built" never starts. A start the packer drops (it runs
+     * another job) is tried again at the next Build: the job is made again while the program has no build
+     */
+    private void startProgramDue(Object dumpResult, File dump) {
+        try {
+            File jf = Upstream.programDue(c, dumpResult);
+            if (jf == null) return;
+            Upstream.jobRemember(c, jf);
+            c.startForegroundService(Upstream.packStart(c, jf));
+            log("prepare: another program of " + dump.getName() + " has no build yet: its build starts now (" + jf + ")");
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            log("prepare: another program of " + dump.getName() + " has no build, and its build could not start: " + e);
+        }
+    }
+
     /** A valid version header alone accepted old packs whose decoder silently omitted a whole shader group (issue #78). */
     private boolean needsShaderRepair(File pack, String titleId) throws IOException {
         if (PackNote.without(pack) != null) return false;   // the player's explicit choice to build without add-on content
@@ -447,6 +478,13 @@ final class Prepare {
         catch (IOException e) {   // a library that cannot be read, is another game's or has a cut entry table is what this repair is for: its shaders are made again
             log("prepare: the shader library of " + titleId + " cannot be checked (" + e.getMessage() + "): rebuilding shaders");
             return true;
+        }
+        // the shaders this app's translator could not make (Try anyway wrote the library without them) fail again in every build: not a library to repair (#1818)
+        // shortcut: a count, not the keys (the job keeps only counts); a cut library missing as many other shaders would pass, upgrade if one is ever seen
+        long[] failed = PackNote.failed(pack);
+        if (missing > 0 && failed != null && missing <= failed[0]) {
+            log("prepare: " + missing + " required static shaders are absent from " + titleId + ", the ones its last build could not make: kept as it is");
+            return false;
         }
         if (missing > 0) log("prepare: " + missing + " required static shaders are absent from " + titleId + ": rebuilding shaders");
         return missing > 0;

@@ -1,3 +1,5 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	32f6ccb20915f25e74837409a8d37293afeaf9a08cc2ef80d88ecffbcedd1d53
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-27	0.1.9	cc7539b4892fadf87b1909aacb3cb66e1bb528d1cb0a89a4d67b95915b2a07e7
 new	Builds update 1.14.0, at 60 fps.	marojiro	747

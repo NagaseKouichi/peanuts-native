@@ -13,8 +13,7 @@ name	Fire Emblem: Three Houses
 # PEANUTS: handheld: the game renders at 1280x720 instead of 1920x1080; on the AYN Thor (Adreno 740) its 1080p frame took about 17.4 ms of GPU time (47-54 fps), handheld holds close to 60 (2026-11-14)
 op_mode	handheld
 # Console mode: handheld for speed only (1080p docked took 17.4 ms of GPU a frame on the AYN Thor), so the player may choose (dev.nxnative.android.ScreenMode)
-screen_mode_free	1
-screen_mode_note	Docked is 1080p and runs below 60 fps on some devices.
+screen_mode	free	Docked is 1080p and runs below 60 fps on some devices.
 ipa	FireEmblemThreeHouses.ipa
 app_category	public.app-category.role-playing-games
 # camera on the right stick in the monastery and in battle

@@ -1,6 +1,7 @@
 # Android: load the Spring Day 4 06:00 autosave, leave Noby’s house, and walk toward the fields.
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
 android_save	spring-4
-android_keys	f1526:A~.19,f2498:A~.19,f3926:A~.19,f7376:L-.88/-.5~1.35,f8714:L.2/-1~.62,f10384:L-.95/.25~2.2
+android_keys	f763:A~.19,f1249:A~.19,f1963:A~.19,f3688:L-.88/-.5~1.35,f4357:L.2/-1~.62,f5192:L-.95/.25~2.2
 android_secs	105
 android_reach	5400@100
 android_window	93	10

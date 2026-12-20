@@ -1,0 +1,10 @@
+# Fresh save through logos and title screen into gameplay (30 fps, present interval 2).
+# Measured on Android (Samsung Galaxy Z Fold 8 SM-F971N, Turnip_Gen8_V39-patched, 2026-12-15): 29.9 fps median (~1,800 frames/min). Not run on macOS.
+save	new
+keys	f300:A*20/60
+secs	90
+quick	70
+reach	1200@60
+window	50	30
+shots	30,60,80
+hang	20

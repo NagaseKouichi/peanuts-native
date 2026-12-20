@@ -86,7 +86,7 @@ public final class PlayTogether {
 
     static void sheet(Activity a, Game g) {
         String titleId = g.titleId;
-        LinearLayout box = LocalPage.column(a);
+        dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(a);
         LinearLayout head = PUi.row(a);   // the game's cover beside the title, as on the board
         TextView cover = PUi.tile(a, g.name, 64);
         cover(a, cover, titleId);
@@ -99,14 +99,14 @@ public final class PlayTogether {
         words.addView(PUi.small(a, LocalText.where(g.name)));
         PUi.add(words, PUi.chip(a, LdnGames.tested(titleId) ? "Tested" : "Not tested yet"), 6, PUi.wrap());
         head.addView(words, PUi.weight());
-        box.addView(head);
+        box.group(head);
         AlertDialog[] d = new AlertDialog[1];
-        View host = PUi.add(box, row(a, "users", LocalText.HOST, LocalText.HOST_LINE, v -> { d[0].dismiss(); host(a, g); }), 16);
-        View join = PUi.add(box, row(a, "link", LocalText.JOIN, null, v -> { d[0].dismiss(); join(a, g); }), 10);
+        View host = box.group(row(a, "users", LocalText.HOST, LocalText.HOST_LINE, v -> { d[0].dismiss(); host(a, g); }));
+        View join = box.add(row(a, "link", LocalText.JOIN, null, v -> { d[0].dismiss(); join(a, g); }), 10);   // filled tiles, not a list's rows: their own gap between them
         TextView nearby = (TextView) join.getTag();
-        if (LocalStart.linkPlaySet(a, titleId)) PUi.add(box, PUi.small(a, LocalText.LINK_PLAY), 14);
-        else PUi.add(box, PUi.small(a, LocalText.PLAY_ALONE), 14);   // Play is a ready start (LocalGame) unless Link Play keeps it
-        PUi.add(box, PUi.small(a, LocalText.READY_NOTE), 14);
+        if (LocalStart.linkPlaySet(a, titleId)) box.note(LocalText.LINK_PLAY);
+        else box.note(LocalText.PLAY_ALONE);   // Play is a ready start (LocalGame) unless Link Play keeps it
+        box.note(LocalText.READY_NOTE);
         d[0] = PUi.sheet(a, null, box).setNegativeButton(LocalText.CLOSE, null).create();
         Feel.dialog(d[0]);
         LocalPage.keys(d[0]);
@@ -391,7 +391,7 @@ public final class PlayTogether {
                 if (a.isFinishing() || !p.d.isShowing()) return;
                 p.busy(false);
                 if (reached) { room(a, g, list, RoomsView.find(list, to.host(), to.port), true, to, closeJoin); return; }
-                AlertDialog q = new AlertDialog.Builder(a).setTitle("Couldn't reach the room").setMessage(LocalText.REACH)
+                AlertDialog q = new dev.peanuts.ui.Sheet(a).setTitle("Couldn't reach the room").setMessage(LocalText.REACH)
                         .setPositiveButton(LocalText.TRY_AGAIN, Feel.confirm((x, w) -> probe(a, p, g, to, list, closeJoin)))
                         .setNeutralButton("Start anyway", (x, w) -> start(a, p, g, to, closeJoin))
                         .setNegativeButton(LocalText.BACK, null).create();
@@ -464,7 +464,7 @@ public final class PlayTogether {
                 if (a.isFinishing()) return;
                 p.busy(false);
                 if (!LocalStart.arm(a, g.titleId, join)) {
-                    AlertDialog d = new AlertDialog.Builder(a).setTitle("The game was not started")
+                    AlertDialog d = new dev.peanuts.ui.Sheet(a).setTitle("The game was not started")
                             .setMessage(LocalStart.NOT_ARMED.substring(LocalStart.NOT_ARMED.indexOf(". ") + 2)).setNegativeButton("OK", null).create();
                     LocalPage.keys(d);
                     d.show();

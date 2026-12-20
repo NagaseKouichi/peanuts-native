@@ -1,5 +1,5 @@
-"""Which launcher badge a build takes. build.gradle adds src/variant-test/res (a "T" dot at the icon's lower right) to main's res in every build that is
-not a play or live one, the Peanuts app (-PnxApp=peanuts) too, and src/peanuts/res to the Peanuts app's release and debug build types, whose res
+"""Which launcher badge a build takes. build.gradle adds src/variant-test/res (a "T" dot at the icon's lower right) to main's res in every build,
+the Peanuts app (-PnxApp=peanuts) too, and src/peanuts/res to the Peanuts app's release and debug build types, whose res
 overrides main's by name. The overlay's empty ic_launcher_badge*.xml therefore win: Peanuts Native shows the clean peanut, while the test app built
 without -PnxApp keeps its T."""
 import re
@@ -13,11 +13,11 @@ OVERLAY = 'src/peanuts/res'
 ANDROID = '{http://schemas.android.com/apk/res/android}'
 
 
-def variant_dirs():
-    """(play, test): the res dir build.gradle adds to main for a play or live build, and the one it adds to every other build."""
-    m = re.search(r"res\.srcDirs \+= nxPlay \|\| nxLive \? '([^']+)' : '([^']+)'", (APP / 'build.gradle').read_text(encoding='utf-8'))
+def variant_dir():
+    """The res dir build.gradle adds to main in every build: the test app's badge."""
+    m = re.search(r"res\.srcDirs \+= '(src/variant-[^']+)'", (APP / 'build.gradle').read_text(encoding='utf-8'))
     assert m, "build.gradle's variant res line changed: check which badge the Peanuts app takes now"
-    return m.group(1), m.group(2)
+    return m.group(1)
 
 
 def take(name, dirs):
@@ -48,7 +48,7 @@ class LauncherBadge(unittest.TestCase):
         self.assertIn(f"debug {{ res.srcDirs += '{OVERLAY}' }}", line)
 
     def test_peanuts_app_shows_no_badge(self):
-        dirs = [OVERLAY, 'src/main/res', variant_dirs()[1]]   # build type over main; -PnxApp=peanuts is neither play nor live
+        dirs = [OVERLAY, 'src/main/res', variant_dir()]   # build type over main
         names = badges(dirs)
         self.assertEqual(names, ['ic_launcher_badge', 'ic_launcher_badge_mono'])
         for n in names:
@@ -57,7 +57,7 @@ class LauncherBadge(unittest.TestCase):
             self.assertEqual(drawn(f), [], f'{n} draws something')
 
     def test_test_app_keeps_its_t(self):
-        dirs = ['src/main/res', variant_dirs()[1]]
+        dirs = ['src/main/res', variant_dir()]
         for n in badges(dirs):
             self.assertTrue(drawn(take(n, dirs)), f'{n} of the test app draws nothing')
 

@@ -39,12 +39,15 @@ final class DrsSlider {
 
     /** A dialog with the slider; with dfltLabel non-null a switch of that label first ("Default (Settings: 40%)", "Recommended (50%)"; on: set.accept(null)). done after OK */
     static void dialog(Context c, String suffix, int index, String dfltLabel, boolean own, Consumer<Integer> set, Runnable done) {
-        LinearLayout box = new LinearLayout(c);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad = Ui.dp(c, 20); box.setPadding(pad, pad / 2, pad, 0);
+        dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(c);
+        String[] steps = new String[Prefs.DRS.length];   // in the slider's order: the smallest size first
+        for (int v = 0; v < steps.length; v++) steps[v] = Prefs.DRS_NAMES[pos(v)];
         int[] cur = {index};
         AlertDialog[] dlg = new AlertDialog[1];
-        LinearLayout slider = view(c, index, t -> { if (dlg[0] != null) dlg[0].setTitle(t + suffix); }, i -> cur[0] = i);
+        LinearLayout slider = dev.peanuts.ui.Sheet.slider(c, null, steps, pos(index), null, null, v -> {
+            cur[0] = pos(v);
+            if (dlg[0] != null) dev.peanuts.ui.Sheet.title(dlg[0], title(cur[0]) + suffix);
+        });
         CheckBox dflt = null;
         if (dfltLabel != null) {
             dflt = new CheckBox(c);
@@ -52,11 +55,11 @@ final class DrsSlider {
             dflt.setChecked(!own);
             slider.setAlpha(own ? 1f : 0.4f);
             dflt.setOnCheckedChangeListener((b, on) -> slider.setAlpha(on ? 0.4f : 1f));
-            box.addView(dflt);
+            box.group(dflt);
         }
-        box.addView(slider);
+        box.group(slider);
         CheckBox d = dflt;
-        dlg[0] = new PadFocus.Builder(c).setTitle(title(index) + suffix).setView(box)
+        dlg[0] = new dev.peanuts.ui.Sheet(c).setTitle(title(index) + suffix).setView(box)
                 .setPositiveButton("OK", (x, w) -> { set.accept(d != null && d.isChecked() ? null : cur[0]); done.run(); })
                 .setNegativeButton("Cancel", null).show();
     }

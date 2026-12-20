@@ -30,6 +30,7 @@ import dev.peanuts.ui.BottomScreen;
 import dev.peanuts.ui.Feel;
 import dev.peanuts.ui.Icons;
 import dev.peanuts.ui.PUi;
+import dev.peanuts.ui.Sheet;
 
 /**
  * A game's Mods &amp; Cheats (SPEC-mod-menu.md, Package B 6; David's canvas, page "Mod-Menü"): a page in place of the game's page (GameSettings.build's PEANUTS
@@ -52,7 +53,7 @@ import dev.peanuts.ui.PUi;
 public final class CheatsPage {
     private CheatsPage() {}
 
-    static final String CHEATS = "cheats", MODS = "mods";
+    static final String CHEATS = "cheats", MODS = "mods", GET = "get";   // GET: Get mods, the store (dev.peanuts.ui.ModCatalogUi), a page of its own in place of the tabs
 
     /** The game the page is open for, null: the game's own page shows */
     private static Game openFor;
@@ -62,6 +63,7 @@ public final class CheatsPage {
     private static int gameScroll;      // where the game's page was when the page opened, for Back
     private static boolean toTop;       // the page shows anew (opened, another tab): at its top
     private static boolean inArea;      // the page is an area of the game's page in areas (dev.peanuts.ui.GamePage): no top of its own, Back and L1 / R1 are the area's
+    private static String getEntry;     // Get mods: the entry whose page shows, null: the store's cards
 
     /** A game as the game's page has it */
     static final class Game {
@@ -103,6 +105,12 @@ public final class CheatsPage {
 
     /** MainActivity.onBackPressed (through SettingsPage.onBack): Mods & Cheats closes to the game's page; true when it did */
     public static boolean onBack(Activity a) {
+        if (GET.equals(tab) && openFor != null && a == owner) {   // Get mods, in the page or in the area: an entry back to the cards, the cards back to Mods
+            if (getEntry != null) getEntry = null; else tab = MODS;
+            toTop = true;
+            rebuild();
+            return true;
+        }
         if (inArea) return false;   // the game's page in areas: Back goes to its tiles (GamePage.onBack)
         if (openFor == null || a != owner) return false;
         close();
@@ -114,12 +122,26 @@ public final class CheatsPage {
         if (inArea) return false;   // the game's page in areas: L1 / R1 step its areas
         if (openFor == null || !openFor.titleId.equals(titleId)) return false;
         tab = tab.equals(CHEATS) ? MODS : CHEATS;
+        getEntry = null;
         toTop = true;
         return true;
     }
 
+    /** Get mods (dev.peanuts.ui.ModCatalogUi.row, in the Mods tab): the store shows in place of the tabs; false when the page does not show */
+    public static boolean getMods() {
+        if (openFor == null || again == null) return false;
+        tab = GET;
+        getEntry = null;
+        toTop = true;
+        again.run();
+        return true;
+    }
+
+    /** Leaving the page leaves Get mods: it opens on its tabs again */
+    private static void leaveGet() { if (GET.equals(tab)) tab = MODS; getEntry = null; }
+
     /** Home or Settings shows (BottomScreen.home, SettingsPage.lay): the page is closed */
-    public static void left() { openFor = null; inArea = false; dev.peanuts.settings.ModsSection.listChanged = null; }
+    public static void left() { openFor = null; inArea = false; leaveGet(); dev.peanuts.settings.ModsSection.listChanged = null; }
 
     /**
      * The game's page in areas (dev.peanuts.ui.GamePage): the page's content in the area Mods &amp; Cheats (pane: the area's column under its title):
@@ -140,6 +162,7 @@ public final class CheatsPage {
         if (!inArea) return;
         inArea = false;
         openFor = null;
+        leaveGet();
         dev.peanuts.settings.ModsSection.listChanged = null;
     }
 
@@ -161,6 +184,7 @@ public final class CheatsPage {
 
     private static void close() {
         openFor = null;
+        leaveGet();
         dev.peanuts.settings.ModsSection.listChanged = null;
         BottomScreen.explain(owner, null);
         if (again == null) return;
@@ -297,6 +321,7 @@ public final class CheatsPage {
 
     /** The page; own: with its top (Back, the titles) kept at the top (its own page), else the bar alone (an area of the game's page) */
     private static void page(Activity a, LinearLayout content, Game g, boolean own) {
+        if (GET.equals(tab)) { store(a, content, g, own); return; }
         Model m = new Model(a, g);
         boolean wide = a.getResources().getConfiguration().screenWidthDp >= 600;
         int mods = modsCount(a, g);
@@ -357,6 +382,62 @@ public final class CheatsPage {
             cheats(a, content, m);
         }
         if (own) stick(content, top);
+    }
+
+    /**
+     * Get mods: a top of its own (Back, the store or the entry, the game); in the area no Back of its own, since the game page's Back (Back key, its arrow) comes
+     * here first (onBack) and leads back to the tabs, and a smaller title under the area's; then the store
+     * (dev.peanuts.ui.ModCatalogUi.store). An install or a removal builds it again (listChanged), so a card says Installed
+     */
+    private static void store(Activity a, LinearLayout content, Game g, boolean own) {
+        Set<String> builds = CheatsBridge.builds(g.titleId, g.packDir);
+        String version = null;   // the newest the pack has: a pack of the base and an update plays the update
+        for (String b : builds) {
+            String v = CheatsBridge.version(g.titleId, b);
+            if (v == null) continue;
+            boolean dotted = v.matches("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}"), had = version != null && version.matches("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
+            if (version == null || dotted && (!had || dev.peanuts.build.KitNotes.compare(v, version) > 0)) version = v;
+        }
+        String entry = dev.peanuts.ui.ModCatalogUi.name(a, g.titleId, getEntry);
+        if (entry == null) getEntry = null;   // the list changed under it
+        LinearLayout top = new LinearLayout(a);
+        top.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout head = PUi.row(a);
+        head.setMinimumHeight(PUi.dp(a, own ? 56 : 44));
+        if (own) head.addView(PUi.back(a, v -> onBack(a)));
+        LinearLayout titles = new LinearLayout(a);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setPadding(own ? PUi.dp(a, 14) : 0, 0, PUi.dp(a, 8), 0);
+        TextView t = PUi.text(a, entry == null ? "Get mods" : entry, own ? 22 : 18, R.color.bn_text, 800);
+        t.setAccessibilityHeading(true);
+        titles.addView(t);
+        TextView sub = PUi.text(a, PUi.joined(entry == null ? null : "Get mods", g.name, version), 13, R.color.bn_text_2, 400);
+        sub.setSingleLine(true);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        titles.addView(sub);
+        head.addView(titles, PUi.weight());
+        top.addView(head);
+        content.addView(top);
+        dev.peanuts.settings.ModsSection.listChanged = CheatsPage::rebuild;
+        dev.peanuts.ui.ModCatalogUi.store(a, content, g.titleId, g.name, version, g.gameDir, g.packDir, modsDir(a, g), getEntry, id -> {
+            getEntry = id;
+            toTop = true;
+            rebuild();
+        });
+        BottomScreen.explain(a, null);
+        if (own) stick(content, top);
+    }
+
+    /** The game's mods folder, null when it has no build yet */
+    private static File modsDir(Context c, Game g) {
+        try {
+            File pack = g.packDir == null || g.packDir.isEmpty() ? null : new File(g.packDir);
+            File game = g.gameDir == null || g.gameDir.isEmpty() ? null : new File(g.gameDir);
+            if (pack == null || !new File(pack, "pack.tsv").isFile()) return null;
+            return ModStore.gameDir(ModRuntime.modsRoot(ModRuntime.home(c, g.titleId, game, pack.getParentFile())), g.titleId);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /**
@@ -614,21 +695,20 @@ public final class CheatsPage {
      * one that runs at its new place is kept to its own version with "Only for &lt;version&gt;", and one kept so is used here again with "Use here too"
      */
     private static void details(Activity a, Model m, CheatSources.Block b, CheatFile.Cheat c, String source, String from) {
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
+        Sheet.Body box = new Sheet.Body(a);
         LinearLayout chips = PUi.row(a);
         chips(a, chips, b, c);
-        box.addView(chips);
-        PUi.add(box, PUi.body(a, CheatFile.describe(c)), 12);
-        PUi.add(box, PUi.small(a, "From " + source + (from.startsWith("From ") ? ", " + from.substring(5) : "") + "." + (c.group.isEmpty() ? "" : " In " + c.group + ".")), 8);
+        box.group(chips);
+        box.text(CheatFile.describe(c));
+        box.note("From " + source + (from.startsWith("From ") ? ", " + from.substring(5) : "") + "." + (c.group.isEmpty() ? "" : " In " + c.group + "."));
         boolean moved = b != null && b.movedFrom != null, own = MncfWords.OWN_ONLY.equals(c.reason);
         String made = moved ? m.versionOf(b.movedFrom) : null;
-        if (moved && c.reason == null) PUi.add(box, PUi.small(a, "Made for " + made + ". Its place was found again in " + m.versionWords() + " by the code around it, and the code there is the code it was made for."), 8);
+        if (moved && c.reason == null) box.note("Made for " + made + ". Its place was found again in " + m.versionWords() + " by the code around it, and the code there is the code it was made for.");
         if (!c.lines.isEmpty()) {
             TextView code = PUi.text(a, String.join("\n", c.lines), 13, R.color.bn_text_2, 400);
             code.setTypeface(Typeface.MONOSPACE);
             code.setTextIsSelectable(true);
-            PUi.add(box, code, 12);
+            box.group(code);
         }
         AlertDialog.Builder db = PUi.sheet(a, c.name, box).setPositiveButton("Close", null);
         if (moved && !c.master && (c.reason == null || own) && !b.id.startsWith("mod:") && !b.id.equals(CheatSources.APP)) {
@@ -653,29 +733,28 @@ public final class CheatsPage {
         boolean app = s == null && b != null && b.id.equals(CheatSources.APP);
         if (s == null && !app) { tab = MODS; rebuild(); return; }   // a mod's cheats: the mod is switched on the Mods tab
         boolean on = s != null ? s.enabled : m.appOn;
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
+        Sheet.Body box = new Sheet.Body(a);
         CheatFile.Parsed p = b == null || b.pending ? null : b.parsed;
         String what = p == null ? "No cheats for " + m.versionWords() + "." : count(p.switchable(), "cheat") + " for " + m.versionWords() + ", build " + shortBuild(m.build) + ".";
-        PUi.add(box, PUi.body(a, what + (app ? " They come with the app for this game." : " " + fromWords(s.from) + ".")), 0);
-        if (p != null && !p.credits.isEmpty()) PUi.add(box, PUi.small(a, "Credit: " + CheatFile.credit(p)), 8);
-        if (s != null && !s.checks().isEmpty()) PUi.add(box, PUi.small(a, "Ready for game updates: Peanuts keeps the code around each cheat's place. After an update, each cheat runs at its new place only where the code there is the code it was made for."), 8);
+        box.text(what + (app ? " They come with the app for this game." : " " + fromWords(s.from) + "."));
+        if (p != null && !p.credits.isEmpty()) box.note("Credit: " + CheatFile.credit(p));
+        if (s != null && !s.checks().isEmpty()) box.note("Ready for game updates: Peanuts keeps the code around each cheat's place. After an update, each cheat runs at its new place only where the code there is the code it was made for.");
         if (!otherBuilds.isEmpty()) {
-            PUi.add(box, PUi.section(a, "For another version"), 16);
+            box.group(PUi.section(a, "For another version"));
             for (String bid : otherBuilds) {
                 String v = CheatsBridge.version(m.g.titleId, bid);
                 int n = 0;
                 try { String text = s.text(bid); if (text != null) n = CheatFile.parse(text, -1).switchable(); } catch (IOException ignored) { }
-                PUi.add(box, PUi.small(a, PUi.joined(count(n, "cheat"), v != null ? v : null, "build " + bid)), 6);
+                box.note(PUi.joined(count(n, "cheat"), v != null ? v : null, "build " + bid));
             }
-            PUi.add(box, PUi.small(a, "They start to work when the game is that version."), 6);
+            box.note("They start to work when the game is that version.");
         }
         AlertDialog[] shown = new AlertDialog[1];
         if (s != null && !s.files().isEmpty()) {
             PUi.Setting save = new PUi.Setting(a, "", "Save as a ZIP", Feel.row(v -> { shown[0].dismiss(); CheatImportUi.saveZip(a, s); }))
                     .value("Its files as you added them, in Atmosphère's folders").chevron(a);
             Icons.tile((TextView) save.view.getChildAt(0), "folder");
-            PUi.add(box, save.view, 12);
+            box.row(save.view);
         }
         AlertDialog.Builder d = PUi.sheet(a, name, box).setNegativeButton("Close", null);
         d.setPositiveButton(on ? "Turn off" : "Turn on", Feel.confirm((x, w) -> {

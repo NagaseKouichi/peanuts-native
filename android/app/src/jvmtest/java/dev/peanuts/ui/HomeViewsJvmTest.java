@@ -40,6 +40,14 @@ public final class HomeViewsJvmTest {
         check("Thor", HomeViews.dock(731, 411, 411), false);
         check("tablet upright", HomeViews.dock(800, 1280, 800), false);
 
+        // the library's buttons that show (Find, Sort, View, Build all): what is left of Home's bar is drawn without a gap where one went
+        check("no games: none", Arrays.toString(HomeViews.tools(false, true, true, true)), "[false, false, false, false]");
+        check("one game: View only", Arrays.toString(HomeViews.tools(true, false, false, false)), "[false, false, true, false]");
+        check("one game, Find has words to clear", Arrays.toString(HomeViews.tools(true, false, true, false)), "[true, false, true, false]");
+        check("several games", Arrays.toString(HomeViews.tools(true, true, false, false)), "[true, true, true, false]");
+        check("several, something to build", Arrays.toString(HomeViews.tools(true, true, false, true)), "[true, true, true, true]");
+        check("one game to build", Arrays.toString(HomeViews.tools(true, false, false, true)), "[false, false, true, true]");
+
         // columns
         check("Grid on the Thor, a phone on its side, upright", HomeViews.columns(GRID, 731) + "," + HomeViews.columns(GRID, 600) + "," + HomeViews.columns(GRID, 411), "4,3,2");
         check("Covers", HomeViews.columns(COVERS, 731) + "," + HomeViews.columns(COVERS, 600) + "," + HomeViews.columns(COVERS, 411), "6,5,4");

@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        A game profile makes a game better than on the console; it should never be what makes the game work. When a game needs a key or a DM_ switch to draw or run correctly, the cause is in the shared core, and this form asks for that fix so every game gets it (peanuts/docs/ARCHITECTURE.md). You can keep the key in your profile pull request meanwhile: link this issue in it. The maintainer reads these in the triage pass. Write in English if you can; another language is fine too.
+        A game profile makes a game better than on the console; it should never be what makes the game work. When a game needs a key or a DM_ switch to draw or run correctly, the cause is in the shared core, and this form asks for that fix so every game gets it (peanuts-docs/project/ARCHITECTURE.md). You can keep the key in your profile pull request meanwhile: link this issue in it. The maintainer reads these in the triage pass. Write in English if you can; another language is fine too.
   - type: input
     id: game
     attributes:
@@ -48,7 +48,7 @@ body:
     id: log
     attributes:
       label: "Log, if you can"
-      description: "Drag in the log of a run without the key (hold the game's cover, Storage, Share log)."
+      description: "Drag in the log of a run without the key: hold the game's cover › **Help** › **Share log…** and pick **Newest game run** when it asks."
   - type: checkboxes
     id: rules
     attributes:

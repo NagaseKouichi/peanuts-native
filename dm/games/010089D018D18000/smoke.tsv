@@ -1,6 +1,7 @@
 # From the tutorial-clear save in slot 1, through Select Plaza into As Large As Possible 1.
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
 android_save	tutorial-clear
-android_keys	f90:A~0.16*22/30,27:Plus~2.4,36:Plus~2.4,45:Plus~2.4,54:Plus~2.4,70:LLeft+RLeft~.28,72:LUp+RUp~.5,75:A~.16,106:Plus~2.40,123:Plus~.24,131:LRight~1.14,133:LDown~.42,135:A~.16,137:Plus~2.40,142:A~.16,151:Plus~2.40,165:LUp~2
+android_keys	f45:A~0.16*22/15,27:Plus~2.4,36:Plus~2.4,45:Plus~2.4,54:Plus~2.4,70:LLeft+RLeft~.28,72:LUp+RUp~.5,75:A~.16,106:Plus~2.40,123:Plus~.24,131:LRight~1.14,133:LDown~.42,135:A~.16,137:Plus~2.40,142:A~.16,151:Plus~2.40,165:LUp~2
 android_reach	4500@180
 android_secs	195
 android_shots	138,178

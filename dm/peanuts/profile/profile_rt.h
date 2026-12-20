@@ -15,12 +15,6 @@
 #define DM_PROFILE_MESH_PREPASS_CUT_CAP 64
 #define DM_PROFILE_FPS_STEPS_CAP 8
 #define DM_PROFILE_DRS_CTL_CAP 8
-#define DM_PROFILE_RES_LEVELS_CAP 8
-#define DM_PROFILE_RES_LEVELS_LISTS 12
-#define DM_PROFILE_RENDER_CFG_CAP 4
-#define DM_PROFILE_RENDER_CFG_SLOTS 8   // dm/host/render_cfg.h RCFG_MAX
-#define DM_PROFILE_RT_POOL_CAP 4
-#define DM_PROFILE_RT_POOL_TIERS 4   // dm/host/rt_pool.h RTP_TIERS
 
 // Natural C alignment, not packed (found in review: #pragma pack(1) let call sites take a typed pointer into an unaligned uint64_t field -
 // UB even though AArch64 tolerates the actual load). gen_runtime_profile.py's Packer mirrors these same alignment rules field by field when it writes a
@@ -31,19 +25,10 @@ typedef struct { char build[48]; char ver[16]; } dm_pf_display_version_t;
 typedef struct { char build[48]; uint64_t wfn, hfn; uint32_t w, h; } dm_pf_window_fn_t;
 typedef uint64_t dm_pf_mesh_prepass_cut_t[4];   // {prepass key, colour key, map, has} - exactly the DM_GAME_MESH_PREPASS_CUT row shape (uint64_t[][4]), so the
                                                  // three vka_draw.c call sites can index g_profile.mesh_prepass_cut[i][0..3] the same way they index the old static array
-typedef struct { uint64_t off; uint32_t len; } dm_pf_res_level_t;
-typedef struct { char build[48]; uint64_t table; uint32_t n, nl; dm_pf_res_level_t l[DM_PROFILE_RES_LEVELS_LISTS]; } dm_pf_res_levels_t;
 typedef struct { char build[48]; uint64_t params, pick, budget, preset; } dm_pf_drs_ctl_t;
 // Field names match dm/host/hle_fpslock.c's own steps_row_t exactly (ptr_off, mode, count, nderef, deref), so DM_RUNTIME_PROFILE's lock_find() can point
 // its local steps_row_t-shaped pointer straight at g_profile.fps_steps without a field-by-field translation at that call site.
 typedef struct { char build[48]; uint64_t ptr_off; uint32_t mode, count; uint32_t nderef; uint64_t deref[3]; } dm_pf_fps_steps_t;
-
-// render_cfg / rt_pool rows: the same fields, in the same order, as dm/host/render_cfg.h rcfg_row_t and dm/host/rt_pool.h rtpool_row_t, with the build/module
-// strings held inline instead of pointed to (loader.c dm_pf_rcfg_rows / dm_pf_rtpool_rows build those host row types over these at first use)
-typedef struct { char build[48]; uint64_t table; uint32_t n, stride, out_off, ren_off; uint32_t sz[DM_PROFILE_RENDER_CFG_SLOTS][4];
-                 uint32_t orig_w, orig_h, max_w, max_h, min_h; } dm_pf_render_cfg_t;
-typedef struct { char build[48]; char module[16]; uint64_t off; uint32_t word, base_mb, nt;
-                 uint32_t mb[DM_PROFILE_RT_POOL_TIERS], max_w[DM_PROFILE_RT_POOL_TIERS], max_h[DM_PROFILE_RT_POOL_TIERS]; uint32_t out_h; } dm_pf_rt_pool_t;
 
 // One title's profile, loaded once at host start (nxhost_main, before anything else reads it) from DM_PROFILE_PATH (profile_rt_load).
 // Field names mirror DM_GAME_* macro names lower-cased; dm/peanuts/profile/game_profile_generic.h is what call sites actually see
@@ -90,17 +75,9 @@ typedef struct {
     uint64_t shader_key_skip_len;
     uint32_t render_cond;
     uint32_t tex_dirty_upload;
-    uint32_t tex_dyn_slots;
     uint32_t tex_soft;
     uint32_t gpu_ts_segment;   // game.tsv gpu_timestamps: 0 not set (the host's default, segment), 1 segment, 2 submission (dm/gfx/nvn/nvn_gpu_ts.h)
-    uint32_t draw_barriers_game;
     uint32_t vconv_range;
-    uint32_t av1_dav1d;
-    uint32_t has_shared_font_ttf;   // presence macro: absent (has=0) -> the host decides by SDK version, as today (hle_sdk16.c)
-    uint32_t shared_font_ttf;
-    uint32_t has_nvn_api;   // presence macro: absent (has=0) -> decided by SDK version (hle_nvn.c)
-    uint32_t nvn_api_major;
-    uint32_t nvn_api_minor;
     uint32_t nmod;
     char modules[DM_PROFILE_MODULES_CAP][32];
     uint32_t ndisplay_versions;
@@ -117,29 +94,21 @@ typedef struct {
     dm_pf_fps_steps_t fps_steps[DM_PROFILE_FPS_STEPS_CAP];
     uint32_t ndrs_ctl;
     dm_pf_drs_ctl_t drs_ctl[DM_PROFILE_DRS_CTL_CAP];
-    uint32_t nres_levels;
-    dm_pf_res_levels_t res_levels[DM_PROFILE_RES_LEVELS_CAP];
-    uint32_t low_ram_place_part_mb;
-    uint32_t low_ram_img_cache_max_mb;
-    uint32_t low_ram_app_pool_mb;
-    uint32_t place_join_mb;
     uint32_t push_desc_qcom_old_off;   // game.tsv push_desc_qcom_old off (vka_pso.c layout_slow)
-    char render_default_out[16];
-    uint32_t render_quality[4];
-    uint32_t nrender_cfg;
-    dm_pf_render_cfg_t render_cfg[DM_PROFILE_RENDER_CFG_CAP];
-    uint32_t nrt_pool;
-    dm_pf_rt_pool_t rt_pool[DM_PROFILE_RT_POOL_CAP];
-    uint64_t tex_pool_range;   // PEANUTS: game.tsv tex_pool_range (hle_nvn.c texpool_range)
     uint32_t avc_low_latency;   // PEANUTS: game.tsv avc_low_latency (movie_avc_android.c)
     uint32_t movie_nv12_colorspace;   // PEANUTS: game.tsv movie_nv12_colorspace (hle_movie.c)
     uint32_t sb_gw;   // PEANUTS: game.tsv sb_gw on (vka_draw.c stage_writes)
     uint32_t image_raw32;   // PEANUTS: profile image_raw32 (vka_tex.c id_view)
     uint32_t tbuf_copy_off;   // PEANUTS: game.tsv tbuf_copy off (vka_draw.c tbuf_view)
-    uint32_t sparse_plain_all;   // PEANUTS: profile sparse_plain_all (vka_tex.c storage_mode / vka_tex_mirror_mip)
-    uint32_t avc_reorder;   // PEANUTS: game.tsv avc_reorder (movie_avc_android.c open_codec)
+    uint32_t sparse_plain_all;   // PEANUTS: profile sparse_plain_all: 0 not set (the replay's default, on), 1 on, 2 off (vka_sparse_plain.h; vka_tex.c storage_mode / vka_tex_mirror_mip)
     uint32_t baseline;   // PEANUTS: game.tsv baseline (vka_ctl.c gate_default: below a default gate's epoch the game keeps its old default)
     uint32_t address_space;   // game.tsv address_space, the NPDM's address space type: 39 = the Switch's 64 GB alias region (hle_svc.c mem_init_once, guest_layout.h)
+    uint32_t ikb_appear_delay;   // PEANUTS: game.tsv ikb_appear_delay (hle_swkbd.c h_ikb_Appear)
+    uint32_t ikb_word_guard;   // PEANUTS: game.tsv ikb_word_guard (hle_swkbd.c h_ikb_UnsetWords)
+    uint32_t audio_clock_own;   // PEANUTS: game.tsv audio_clock own (peanuts.c peanuts_tick: the audio follower counts no frames)
+    uint32_t depth_mode;   // PEANUTS: game.tsv depth_mode: 0 not set, 1 gl (near = -w), 2 zero (near = 0) (vka_pso.c pcl_open, the first launch's shader parts)
+    uint32_t mem_fileback;   // game.tsv mem_fileback on (vka_mem.c fb_kinds)
+    uint32_t pool_giveback_async;   // game.tsv pool_giveback async (vka_mem.c giveback_async)
 // END GENERATED: struct-fields
 } dm_game_profile_t;
 
@@ -153,9 +122,6 @@ _Static_assert(offsetof(dm_game_profile_t, window_fn) % 8 == 0, "dm_pf_window_fn
 _Static_assert(offsetof(dm_game_profile_t, mesh_prepass_cut) % 8 == 0, "dm_pf_mesh_prepass_cut_t is uint64_t[4]: must be 8-byte aligned");
 _Static_assert(offsetof(dm_game_profile_t, fps_steps) % 8 == 0, "dm_pf_fps_steps_t has uint64_t members: must be 8-byte aligned");
 _Static_assert(offsetof(dm_game_profile_t, drs_ctl) % 8 == 0, "dm_pf_drs_ctl_t has uint64_t members: must be 8-byte aligned");
-_Static_assert(offsetof(dm_game_profile_t, res_levels) % 8 == 0, "dm_pf_res_levels_t has uint64_t members: must be 8-byte aligned");
-_Static_assert(offsetof(dm_game_profile_t, render_cfg) % 8 == 0, "dm_pf_render_cfg_t has uint64_t members: must be 8-byte aligned");
-_Static_assert(offsetof(dm_game_profile_t, rt_pool) % 8 == 0, "dm_pf_rt_pool_t has uint64_t members: must be 8-byte aligned");
 _Static_assert(sizeof(dm_game_profile_t) % 8 == 0, "the whole struct must round to its own (8-byte) alignment, like any C array of it would");
 
 extern dm_game_profile_t g_profile;   // the loaded profile; zeroed (all "off"/0/"") until profile_rt_load succeeds

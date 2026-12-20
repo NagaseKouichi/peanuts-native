@@ -1,0 +1,8 @@
+# Android: continue from the Your House save past the autosave notice and title screen into gameplay.
+# Frame steps halved for #2462 (phone-written before the doubled-frame fix).
+android_save	house
+android_keys	f175:A~.2,f275:A~.2,f375:A~.2,f450:A~.2
+android_secs	80
+android_reach	1500@70
+android_window	50	20
+android_shots	55,70

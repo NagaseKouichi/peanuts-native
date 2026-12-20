@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.2	2026-12-10	0.2.0	da371faaea636a22d5c0c77797401935db8988502f2477cdbd435ea7b3065362
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.1	2026-12-01	0.1.10	b7d43bc1226f7b986b7edf2d6c1a525e19587dc5275316b40a193d7077809c77
 changed	A Turnip driver is suggested on Qualcomm's own driver.	igawa6
 version	1.0.0	2026-12-01	0.1.10

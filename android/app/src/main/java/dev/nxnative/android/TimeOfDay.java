@@ -6,8 +6,7 @@ import android.content.Context;
 import android.widget.Toast;
 
 /**
- * The game's clock (Prefs.timeOverride → DM_TIME): Settings › System › Time of day for every game, and the same row on the Game tab of a game whose
- * profile has time_of_day 1 (a day/night cycle that follows the user clock). One setting; the next game start hands the host the chosen time, which
+ * The game's clock (Prefs.timeOverride → DM_TIME): Settings › System › Time of day for every game. One setting; the next game start hands the host the chosen time, which
  * the game's user clock then runs on from. The phone's own clock is never changed.
  */
 final class TimeOfDay {
@@ -22,7 +21,7 @@ final class TimeOfDay {
     /** The choice dialog (a date and time, or the phone's clock); done runs after a change so the caller redraws its row */
     static void dialog(Activity a, Runnable done) {
         String[] items = {"Pick a date and time…", "The phone's clock"};
-        new AlertDialog.Builder(a).setTitle("Time of day")
+        new dev.peanuts.ui.Sheet(a).setTitle("Time of day")
                 .setItems(items, (d, w) -> { if (w == 0) pickDate(a, done); else { Prefs.timeOverride(a, null); done.run(); } })
                 .setNegativeButton("Cancel", null).show();
     }

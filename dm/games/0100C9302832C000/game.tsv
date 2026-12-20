@@ -39,8 +39,8 @@ shader_note	K-Pop Rising - Dream to Shine shaders (provisional profile)
 # The exact-build plan passes 1 for the 60 fps mode. Game owned keeps Unity's original timing.
 fps_limit_present	1
 fps_modes	60
-fps_plan	3c966c75aa7f1891bf92292df79a2d37	m0x31fc070	40008052	20008052
-fps_plan	3c966c75aa7f1891bf92292df79a2d37	m0x31fc380	40008052	20008052
+fpslocker_plan	3c966c75aa7f1891bf92292df79a2d37	m0x31fc070	40008052	20008052
+fpslocker_plan	3c966c75aa7f1891bf92292df79a2d37	m0x31fc380	40008052	20008052
 
 # ---- Graphics ----
 # PEANUTS: Qualcomm's own driver crashes or draws this game wrong (README.md); the launcher suggests Turnip there

@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 
 /**
  * The in-app updater's decisions, plain Java (no Android; checked on the JVM by dm/tools/tests/test_android_update.py with UpdateCheckJvmTest): where releases
- * are published (SOURCES: GitHub, then the Forgejo mirror at git.eden-emu.dev), their releases APIs' JSON as Release objects (parse), which release is newer than
+ * are published (SOURCES: GitHub), their releases APIs' JSON as Release objects (parse), which release is newer than
  * this app across every source that answered (pick), the version numbers, the asset's host (only the source's own download hosts) and its SHA-256 digest (the
  * notes: ReleaseNotes).
  */
@@ -51,14 +51,10 @@ final class UpdateCheck {
                 "https://" + FORGEJO_HOST + "/" + repo + "/releases", FORGEJO_HOST);
     }
 
-    static final String REPO = "moceure/BananaNative";
+    static final String REPO = "igawa6/peanuts-native";
 
-    /**
-     * Every source the release app asks, in order. The same release is published on each; all are asked and the highest version wins, so a source that is down
-     * or behind never hides a newer release, and on a tie the earlier source is taken. GitHub first (its digest lets the download be checked by SHA-256);
-     * git.eden-emu.dev since GitHub suspended the moceure account (2026-11-08), so an app keeps finding updates while either one is unreachable.
-     */
-    static final List<Source> SOURCES = Arrays.asList(github(REPO), forgejo(REPO));
+    /** The release source of the app: GitHub's releases of REPO (the Forgejo form above is for an update.txt in a test app) */
+    static final List<Source> SOURCES = Arrays.asList(github(REPO));
 
     /** One release: tag_name, draft, prerelease, body and its assets, and the source that listed it */
     static final class Release {

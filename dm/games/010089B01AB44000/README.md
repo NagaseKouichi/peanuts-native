@@ -14,7 +14,7 @@ Update 1.0.1 (v65536) over the base game, SDK 14.3.1. Unity 2020.3.43f1 IL2CPP o
 ## Memory
 
 - `nninitStartup` gives application pool − used memory to StandardAllocator: one 3.12 GB address region at alias +0.06 GB (`[mem] address region 3.12 GB at alias +0.06 GB, returning to main+0x4d4350`). Unity's own allocator then reserves its blocks as address regions after it.
-- **Resolved: a write at NULL + 0x7fffe0 or NULL + 0xffffe0 when a new game starts loading** (`main+0x9cb5b8`). The function at `main+0x9cb524` grows a Unity heap by one block (`[x19+0xf0]`, 8 MB or 16 MB): it reserves the block through the allocator object at `[x19+0x100]` (vtable slot 0), commits it (slot 2) and takes its base (slot 4). The base came back null (x0 = 0, x21 = 0), and the code writes the block's header at base + size − 0x20 without checking. The alias region was full: its high-water mark was +4.27 GB of 4.375 GB, with 1.25 GB mapped. With a 16 GB alias region the same route maps up to +5.26 GB (1.75 GB mapped) by the first tutorial and goes on. On Android the larger region is only address space. The 5 GB block was an iPhone limit ([Sizing the pool and alias region for virtual address memory](../../../docs/reference/memory.md#sizing-the-pool-and-alias-region-for-virtual-address-memory)).
+- **Resolved: a write at NULL + 0x7fffe0 or NULL + 0xffffe0 when a new game starts loading** (`main+0x9cb5b8`). The function at `main+0x9cb524` grows a Unity heap by one block (`[x19+0xf0]`, 8 MB or 16 MB): it reserves the block through the allocator object at `[x19+0x100]` (vtable slot 0), commits it (slot 2) and takes its base (slot 4). The base came back null (x0 = 0, x21 = 0), and the code writes the block's header at base + size − 0x20 without checking. The alias region was full: its high-water mark was +4.27 GB of 4.375 GB, with 1.25 GB mapped. With a 16 GB alias region the same route maps up to +5.26 GB (1.75 GB mapped) by the first tutorial and goes on. On Android the larger region is only address space. The 5 GB block was an iPhone limit ([Sizing the pool and alias region for virtual address memory](../../../peanuts-docs/reference/memory.md#sizing-the-pool-and-alias-region-for-virtual-address-memory)).
 
 ## Text
 
@@ -28,4 +28,4 @@ Update 1.0.1 (v65536) over the base game, SDK 14.3.1. Unity 2020.3.43f1 IL2CPP o
 
 ## Found on this game
 
-- [Sizing the pool and alias region for virtual address memory](../../../docs/reference/memory.md#sizing-the-pool-and-alias-region-for-virtual-address-memory): the hardware pool's StandardAllocator region left Unity 1.2 GB of a 4.375 GB alias region; a 16 GB alias region on Android.
+- [Sizing the pool and alias region for virtual address memory](../../../peanuts-docs/reference/memory.md#sizing-the-pool-and-alias-region-for-virtual-address-memory): the hardware pool's StandardAllocator region left Unity 1.2 GB of a 4.375 GB alias region; a 16 GB alias region on Android.

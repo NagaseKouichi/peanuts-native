@@ -1,4 +1,4 @@
-"""Observation gate numbers are append-only (peanuts/obs-gates.tsv, peanuts/docs/ARCHITECTURE.md P4): a pack keeps the numbers it was rewritten with, so the
+"""Observation gate numbers are append-only (peanuts/obs-gates.tsv, peanuts-docs/project/ARCHITECTURE.md P4): a pack keeps the numbers it was rewritten with, so the
 host and the rewriter must never renumber or reuse one. The C enums (dm/host/dm.h, a mod library's dm/mods/<name>/*.h) and the Python copies (patch_nso.py, nso_code.py) agree with the pinned list."""
 import re
 import unittest

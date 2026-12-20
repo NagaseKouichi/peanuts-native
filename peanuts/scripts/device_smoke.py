@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # A boot smoke check of two builds of the app on one Android device over adb, game by game, along each game's route (dm/games/<id>/smoke.tsv): the multi-game check a
-# change to shared runtime code asks for before it lands (peanuts/docs/ARCHITECTURE.md, the regress guardrail of pr_ready.py). regress.py does the same on a Mac with
+# change to shared runtime code asks for before it lands (peanuts-docs/project/ARCHITECTURE.md, the regress guardrail of pr_ready.py). regress.py does the same on a Mac with
 # the Mac host; this runs the APKs a pull request ships, on a phone.
 #
 # Usage: python3 peanuts/scripts/device_smoke.py run --package <app id> --baseline <apk> --candidate <apk> --games <id>[,<id>...] --build-dir <folder on the device>
@@ -16,7 +16,7 @@
 # Per game, after --warmup runs of the baseline that are reported but not judged (default 1: the first start after an install builds caches and loads
 # shaders the later ones find), for each letter of --order (A the baseline APK, B the candidate): install that APK when another is installed, Prepare the game when the app has no pack
 # to play for it (or Play says so), put the save copy and env-<id>.txt (DM_SAVE, the route's DM_KEYS) in place and check both on the device, Play through the app's
-# control door (peanuts/docs/CONTROL.md), then follow the route by the clock of the host's start (the log's "DM_CTL: reading" line): a "stats" control line every few
+# control door (peanuts-docs/development/CONTROL.md), then follow the route by the clock of the host's start (the log's "DM_CTL: reading" line): a "stats" control line every few
 # seconds and at the route's reach, window and shot seconds, a "screenshot" at each shot second, the game process checked at each, and Stop at `secs`. Code mods of the
 # game are off for the runs (each mod.json's "enabled", put back after). The device is put back as found afterwards: the APK, shared_prefs, env-<id>.txt, ctl.txt, the
 # app files a start changes and the mods' mod.json, each pushed with `adb push` and compared on the device; what differs is listed in the report and exits 2.

@@ -175,7 +175,6 @@ static inline size_t avc_sps_with_bound(const uint8_t *nal, size_t n, unsigned r
     }
     return o;
 }
-static inline size_t avc_sps_with_reorder(const uint8_t *nal, size_t n, unsigned reorder, uint8_t *out, size_t cap) { return avc_sps_with_bound(nal, n, reorder, 0, out, cap); }
 
 // ---------- H.264 SPS: decode order equal to output order ----------   // PEANUTS(upstream-candidate)
 // 1 when no picture of the stream can be reordered: pic_order_cnt_type 2 (H.264 8.2.1.3: output order is decode order, in any profile) or Baseline profile, as
@@ -211,7 +210,7 @@ static inline int avc_sps_in_order(const uint8_t *nal, size_t n) {
 
 // ---------- H.264: the reorder bound a stream needs, measured by the host ----------
 // An SPS without VUI bitstream_restriction leaves max_num_reorder_frames at the level's whole DPB, and MediaCodec then keeps that many pictures before its first output
-// (avc_sps_with_reorder). The host measures what the stream really needs: max_num_reorder_frames is, by its definition (H.264 E.2.1), the most pictures that precede one
+// (avc_sps_with_bound). The host measures what the stream really needs: max_num_reorder_frames is, by its definition (H.264 E.2.1), the most pictures that precede one
 // picture in decode order and follow it in output order. Output order is PicOrderCnt (8.2.1), read from each picture's first slice header; the packets' times in decode order
 // give a second count, and the larger of the two is used (a larger bound only delays pictures, it never reorders them). Only streams this can be read for are measured:
 // pic_order_cnt_type 0, frame pictures only, an SPS without HRD parameters or a bound of its own, and the PPS that SPS goes with. Everything else keeps what it has today
@@ -369,7 +368,7 @@ static inline int avc_rm_bound(const avc_rmeter *m) {
     int d = avc_rm_depth(m);
     return m->bad || !m->pictures || d >= (int)m->dpb ? -1 : d;
 }
-// max_dec_frame_buffering for that bound: the reference frames plus the pictures waiting for output (at most the bound), within the level's DPB. avc_sps_with_reorder's
+// max_dec_frame_buffering for that bound: the reference frames plus the pictures waiting for output (at most the bound), within the level's DPB. A decbuf of 0 gives
 // max(bound, max_num_ref_frames) can be short of that when a picture waits for output that is no reference
 static inline unsigned avc_rm_decbuf(const avc_rmeter *m, int bound) {
     unsigned d = m->s.refs + (unsigned)bound;

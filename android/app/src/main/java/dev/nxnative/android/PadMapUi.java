@@ -6,7 +6,6 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.function.Consumer;
@@ -19,7 +18,7 @@ import java.util.function.Consumer;
 final class PadMapUi {
     private PadMapUi() {}
 
-    /** Settings › Button mapping: the default of every game */
+    /** The Controllers page's Button mapping for every game: the default of every game, under each controller's own buttons */
     static void forDefault(Activity a, Runnable done) {
         edit(a, "Button mapping", "For every game without its own mapping, from its next start.", Prefs.padMap(a), 0,   // PEANUTS: 0, Xbox button label swap removed
                 spec -> { Prefs.padMapDefault(a, spec); done.run(); }, "Reset to default", () -> { Prefs.padMapReset(a); done.run(); });   // PEANUTS: padMapReset (was padMapDefault(a, ""))
@@ -40,14 +39,13 @@ final class PadMapUi {
 
     private static void edit(Activity a, String title, String note, String spec, int labelled, Consumer<String> save, String resetName, Runnable reset) {
         PadMap m = PadMap.parse(spec, labelled);
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(Ui.small(a, note + " Tap a Switch button, then press the controller button for it."));
+        dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(a);
+        box.text(note + " Tap a Switch button, then press the controller button for it.");
         Ui.Setting[] rows = new Ui.Setting[PadMap.SWITCH.length];
         Runnable refresh = () -> { for (int sw : PadMap.EDIT_ORDER) rows[sw].value("Controller: " + m.pressedBy(sw)); };
         for (int sw : PadMap.EDIT_ORDER) {
             rows[sw] = new Ui.Setting(a, "🎮", "Switch " + PadMap.SWITCH_NAMES[sw], v -> capture(a, sw, src -> { m.assign(src, sw); refresh.run(); })).chevron(a);
-            Ui.add(box, rows[sw].view, 0);
+            box.row(rows[sw].view);
         }
         refresh.run();
         Ui.sheet(a, title, box).setPositiveButton("Save", (x, w) -> save.accept(m.edited() ? m.spec() : ""))

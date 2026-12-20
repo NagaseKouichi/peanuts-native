@@ -120,7 +120,7 @@ application pool `0xCD500000` are retained as the base layout. The NPDM declares
 `main.npdm`, META +0xc = `0x37`), which `address_space 39` states: the host then
 gives the alias region the Switch's 64 GB, reserved without commit, and the
 block grows to `0x1028000000` with the heap and stack regions unchanged
-([The Switch's alias region for a 39-bit address space](../../../docs/reference/memory.md#the-switchs-alias-region-for-a-39-bit-address-space)).
+([The Switch's alias region for a 39-bit address space](../../../peanuts-docs/reference/memory.md#the-switchs-alias-region-for-a-39-bit-address-space)).
 
 The game directly reserves 60 GB, then a 4 GB plus 128 KB first arena. In the
 64 GB alias region both are the game's own, as on the Switch. Until then the
@@ -185,11 +185,11 @@ beside the original game. No compiler or chain changes are needed.
 
 ## Found on this game
 
-- [Monolith archive and shader containers](../../../docs/reference/shaders.md#monolith-arh1-xbc1-and-hcpsslct-shader-containers): ARH2 and mixed Maxwell/NVN2 HCPS programs.
-- [Reused completion-array addresses](../../../docs/reference/rendering.md#reused-completion-array-addresses-reported-as-duplicate-effects-android): allocator address reuse caused a false duplicate-effects diagnostic.
-- [Integer unbound-image placeholders](../../../docs/reference/rendering.md#integer-unbound-image-placeholders-using-normalized-views-android): cold-start integer descriptors fell back to normalized views.
+- [Monolith archive and shader containers](../../../peanuts-docs/reference/shaders.md#monolith-arh1-xbc1-and-hcpsslct-shader-containers): ARH2 and mixed Maxwell/NVN2 HCPS programs.
+- [Reused completion-array addresses](../../../peanuts-docs/reference/rendering.md#reused-completion-array-addresses-reported-as-duplicate-effects-android): allocator address reuse caused a false duplicate-effects diagnostic.
+- [Integer unbound-image placeholders](../../../peanuts-docs/reference/rendering.md#integer-unbound-image-placeholders-using-normalized-views-android): cold-start integer descriptors fell back to normalized views.
 
-- [Reviewed dynamic timing plans](../../../docs/reference/frame-rate.md#reviewed-dynamic-timing-plans-on-android): exact-build timing fixes and 30/60/120 fps controls.
+- [Reviewed dynamic timing plans](../../../peanuts-docs/reference/frame-rate.md#reviewed-dynamic-timing-plans-on-android): exact-build timing fixes and 30/60/120 fps controls.
 
 ## Open
 
@@ -204,4 +204,4 @@ beside the original game. No compiler or chain changes are needed.
 
 <!-- PEANUTS end -->
 
-- <!-- PEANUTS --> The [targeted shader split](../../../android/SHADERS.md#targeted-split) uses [1 observed RomFS files](shader_files.tsv) out of 53 on 1.0.2. A full split took 30.4 s and the targeted one 21.3 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- <!-- PEANUTS --> The [targeted shader split](../../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [1 observed RomFS files](shader_files.tsv) out of 53 on 1.0.2. A full split took 30.4 s and the targeted one 21.3 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.

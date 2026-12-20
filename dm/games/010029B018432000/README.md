@@ -10,22 +10,22 @@ The provisional profile's guesses held; the two texture keys were added after th
 
 | Setting | Where | Why |
 |---|---|---|
-| [texture follow](../../../docs/reference/nvn-objects.md#cpu-written-textures-followed-for-every-game-texture-follow-android) (host default on Android since 0.1.11, `DM_VK_TEX_FOLLOW`) | none | RE Engine writes its UI textures (ASTC) into CPU-visible pools in place, as Monster Hunter Rise ([0100B04011742000](../0100B04011742000/README.md)) does; without the upload the language screen's background and buttons were magenta (all-zero ASTC blocks), and with `tex_flush_upload` alone they still were ([CPU writes with no flush, caught by page protection](../../../docs/reference/nvn-objects.md#cpu-writes-with-no-flush-caught-by-page-protection-tex_dirty_upload)). The profile set `tex_flush_upload on` and `tex_dirty_upload on` until then; the Metal host (Mac, iOS) reads only the keys, so there these textures are no longer uploaded. Not run on a phone since the rows went. |
+| [texture follow](../../../peanuts-docs/reference/nvn-objects.md#cpu-written-textures-followed-for-every-game-texture-follow-android) (host default on Android since 0.1.11, `DM_VK_TEX_FOLLOW`) | none | RE Engine writes its UI textures (ASTC) into CPU-visible pools in place, as Monster Hunter Rise ([0100B04011742000](../0100B04011742000/README.md)) does; without the upload the language screen's background and buttons were magenta (all-zero ASTC blocks), and with `tex_flush_upload` alone they still were ([CPU writes with no flush, caught by page protection](../../../peanuts-docs/reference/nvn-objects.md#cpu-writes-with-no-flush-caught-by-page-protection-tex_dirty_upload)). The profile set `tex_flush_upload on` and `tex_dirty_upload on` until then; the Metal host (Mac, iOS) reads only the keys, so there these textures are no longer uploaded. Not run on a phone since the rows went. |
 | `sys_resource 0x0` | `game.tsv` | the NPDM declares no system resource, so there is no virtual address memory: the game sets a heap of the pool − used memory |
 | 4 GB layout: `mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | `game.tsv` | 256 MB alias, 256 MB stacks, 3.25 GB heap region, as Monster Hunter Rise |
-| `mem_used 0x87bc000` (135 MB) | `game.tsv` | the rewritten modules are larger than the default 64 MB of used memory ([Heap sized from the application pool less used memory](../../../docs/reference/memory.md#heap-sized-from-the-application-pool-less-used-memory)) |
+| `mem_used 0x87bc000` (135 MB) | `game.tsv` | the rewritten modules are larger than the default 64 MB of used memory ([Heap sized from the application pool less used memory](../../../peanuts-docs/reference/memory.md#heap-sized-from-the-application-pool-less-used-memory)) |
 
 No `fps_target`: the game runs at 60 on the Switch. No `pad_layout`: the virtual gamepad starts in the default 2D layout.
 
 ## Files and shaders
 
 - One RE Engine PAK, `re_chunk_000.pak` (2.66 GB), and `natives/NSW/runtime.args`. `romfs_marker` is `re_chunk_000.pak`.
-- **Current:** 7,744 shaders from the PAK's SDF definitions and `main` (3,731 pixel, 1,559 vertex, 2,401 compute, 20 geometry, 15 hull, 18 domain) and 8,530 pairs ([SDF definitions in RE Engine PAKs](../../../docs/reference/shaders.md#sdf-definitions-in-re-engine-paks)). 7,739 built on chain `dec5ee141a9f`; the other 5 are compute shaders that do atomics on a 3D image (`16a78d0fd09ccc18`, `33559ae5667779fe`, `7c65836255e05a87`, `a838b76ccc822be7`, `ecef686222a38548`), which SPIRV-Cross's MSL 2.3 emulation indexed with an `int3` (`array subscript is not an integer`), as Octopath Traveler 0's 16. With native image atomics all 5 build (a build of those keys on chain `0ce4b5e8aefb`, 2026-10-27; `33559ae5667779fe` is a compare-and-swap): [Image atomics](../../../docs/reference/shaders.md#image-atomics). The whole library was not rebuilt and none of the 5 was requested in the runs above (a missing one prints a `[RED] failed to load shader` line).
+- **Current:** 7,744 shaders from the PAK's SDF definitions and `main` (3,731 pixel, 1,559 vertex, 2,401 compute, 20 geometry, 15 hull, 18 domain) and 8,530 pairs ([SDF definitions in RE Engine PAKs](../../../peanuts-docs/reference/shaders.md#sdf-definitions-in-re-engine-paks)). 7,739 built on chain `dec5ee141a9f`; the other 5 are compute shaders that do atomics on a 3D image (`16a78d0fd09ccc18`, `33559ae5667779fe`, `7c65836255e05a87`, `a838b76ccc822be7`, `ecef686222a38548`), which SPIRV-Cross's MSL 2.3 emulation indexed with an `int3` (`array subscript is not an integer`), as Octopath Traveler 0's 16. With native image atomics all 5 build (a build of those keys on chain `0ce4b5e8aefb`, 2026-10-27; `33559ae5667779fe` is a compare-and-swap): [Image atomics](../../../peanuts-docs/reference/shaders.md#image-atomics). The whole library was not rebuilt and none of the 5 was requested in the runs above (a missing one prints a `[RED] failed to load shader` line).
 - PR #138 (not merged) built them by flattening the coordinate in `dmsh_build.py` (`x + width × (y + height × z)` into the atomics pointer); that is a change of the chain, so every game's libraries would be rebuilt. It is left out until a run of this game requests one of them.
 
 ## Movies and audio
 
-- The opening logos are H.264 (1280×720) into an NVN texture with PCM sound, through `subsdk0` ([H.264 into an RGBA texture and AAC through AudioToolbox](../../../docs/reference/movies.md#h264-into-an-rgba-texture-and-aac-through-audiotoolbox)).
+- The opening logos are H.264 (1280×720) into an NVN texture with PCM sound, through `subsdk0` ([H.264 into an RGBA texture and AAC through AudioToolbox](../../../peanuts-docs/reference/movies.md#h264-into-an-rgba-texture-and-aac-through-audiotoolbox)).
 - Wwise opens one 6-channel AudioOut. A muted run with `DM_AUDIO_DUMP` had sound under the logos; the language screen is silent.
 
 ## Input
@@ -44,13 +44,13 @@ No `fps_target`: the game runs at 60 on the Switch. No `pad_layout`: the virtual
 
 ## Memory
 
-- **Resolved: 125 to 146 finalized memory pools stayed alive** (`freed but alive` in the memory line: 6.6 to 8.7 GB of zero-copy buffers, so "GPU allocated" read 9.9 to 11.7 GB against 2.2 GB resident). The game frees large pools while it loads its first scenes, and the host's weak-table bookkeeping of freed pools left each buffer in the finalizing thread's autorelease pool, which never drains ([Finalized pool buffers kept by a guest thread's autorelease pool](../../../docs/reference/nvn-objects.md#finalized-pool-buffers-kept-by-a-guest-threads-autorelease-pool)). Now 0, and GPU allocated 2.9 GB in Chapter 1; resident memory unchanged.
+- **Resolved: 125 to 146 finalized memory pools stayed alive** (`freed but alive` in the memory line: 6.6 to 8.7 GB of zero-copy buffers, so "GPU allocated" read 9.9 to 11.7 GB against 2.2 GB resident). The game frees large pools while it loads its first scenes, and the host's weak-table bookkeeping of freed pools left each buffer in the finalizing thread's autorelease pool, which never drains ([Finalized pool buffers kept by a guest thread's autorelease pool](../../../peanuts-docs/reference/nvn-objects.md#finalized-pool-buffers-kept-by-a-guest-threads-autorelease-pool)). Now 0, and GPU allocated 2.9 GB in Chapter 1; resident memory unchanged.
 
 ## Found on this game
 
 General host changes first needed here; each applies to every game:
 
-- **Autorelease pools around the pool and residency bookkeeping** (`mtl_pool_del`, `res_add_at`, `res_remove`): [Finalized pool buffers kept by a guest thread's autorelease pool](../../../docs/reference/nvn-objects.md#finalized-pool-buffers-kept-by-a-guest-threads-autorelease-pool).
+- **Autorelease pools around the pool and residency bookkeeping** (`mtl_pool_del`, `res_add_at`, `res_remove`): [Finalized pool buffers kept by a guest thread's autorelease pool](../../../peanuts-docs/reference/nvn-objects.md#finalized-pool-buffers-kept-by-a-guest-threads-autorelease-pool).
 
 ## Open
 

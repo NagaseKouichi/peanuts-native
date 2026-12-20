@@ -39,6 +39,11 @@ app_pool	0x40000000
 # The game calls nvnDeviceSetDepthMode(near = 0) (log: "depth mode near=0"), so its vertex shaders use the main0_z entries; the pipeline bases made before it runs are made for that mode
 depth_mode	zero
 
+# PEANUTS begin: the frame limit list (30 to 60). Without fps_limit the game offered no cap, so a hot phone could not run it slower
+fps_limit	60
+fps_limit_min	30
+# PEANUTS end
+
 # ---- Shader split (shader_split.py; Unity Shader and ComputeShader objects, read by unityfs.py) ----
 # everything is under Data/: the player's serialized files and the StreamingAssets bundles
 shader_groups	/Data/=data

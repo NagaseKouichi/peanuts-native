@@ -1,3 +1,5 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	be8bba20c6139a6cfe35f0169adc2b0c5a59379494654757cb636995143d2c83
+changed	A setting that only repeated the app's default is gone. Nothing changes in play.	igawa6	2349
 version	1.0.0	2026-11-27	0.1.9	f86eb6fc12876c138684a30588aa6cc8449044855277d2e433130abdfcc01dab
 new	Builds the base game 1.0.0 and update 1.8.7, at 30 or 60 fps. 60 fps is the default. Play it with a Turnip driver.		714

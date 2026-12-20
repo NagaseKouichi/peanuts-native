@@ -9,7 +9,7 @@ program_id	0100000000010000
 name	Super Mario Odyssey
 ipa	SuperMarioOdyssey.ipa
 app_category	public.app-category.action-games
-screen_mode_note	Handheld turns off this game's motion moves.
+screen_mode	default	Handheld turns off this game's motion moves.
 pad_layout	full
 
 # ---- Versions ----

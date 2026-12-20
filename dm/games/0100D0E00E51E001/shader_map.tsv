@@ -1,0 +1,37 @@
+# kind: evidence  Hotline Miami shaders (GLSLC in RomFS + main) → control section + code area keys (dm/gfx/tools/shader_split.py)
+# column 5 records where each key first appears; no PC shader pairing supplied
+package	index	stage	dm_ctl_sha16	source
+ps_other.bin	0	pixel	2a45be79ba441f0c	/hlm_data_switch.wad#GLSLC@0xc8ba9fd
+vs_other.bin	0	vertex	ca1bac1326ebb0a1	/hlm_data_switch.wad#GLSLC@0xc8bdf2d
+ps_other.bin	1	pixel	1b8606a818656994	/hlm_data_switch.wad#GLSLC@0xc8c1b75
+vs_other.bin	1	vertex	2c3d95b1ec2cfb33	/hlm_data_switch.wad#GLSLC@0xc8c380d
+ps_other.bin	2	pixel	513e2079cd206132	/hlm_data_switch.wad#GLSLC@0xc8c7ae5
+vs_other.bin	2	vertex	ff563c5ef7a0f976	/hlm_data_switch.wad#GLSLC@0xc8c977d
+ps_other.bin	3	pixel	098e077d1cf2a32d	/hlm_data_switch.wad#GLSLC@0xc8cc53d
+vs_other.bin	3	vertex	54aa7ca2e0415e24	/hlm_data_switch.wad#GLSLC@0xc8ced5d
+ps_other.bin	4	pixel	4b70893bceffcfa4	/hlm_data_switch.wad#GLSLC@0xc8d2c65
+vs_other.bin	4	vertex	c0d2a3170cabe903	/hlm_data_switch.wad#GLSLC@0xc8d603d
+ps_other.bin	5	pixel	af1c1635f638c0e0	/hlm_data_switch.wad#GLSLC@0xc8d996d
+vs_other.bin	5	vertex	4036021820f00eb2	/hlm_data_switch.wad#GLSLC@0xc8dbe95
+ps_other.bin	6	pixel	9ff7af2465930101	/hlm_data_switch.wad#GLSLC@0xc8df4cd
+ps_other.bin	7	pixel	b64267a8787c3d2c	/hlm_data_switch.wad#GLSLC@0xc8e49f5
+vs_other.bin	6	vertex	594aff40be43a9d9	/hlm_data_switch.wad#GLSLC@0xc8e77f5
+vs_other.bin	7	vertex	d7ae799cc91d92e9	/hlm_data_switch.wad#GLSLC@0xc8ed385
+ps_other.bin	8	pixel	38f5ede37e5dd975	/hlm_data_switch.wad#GLSLC@0xc8f0a1d
+vs_other.bin	8	vertex	7136794977b5d7bd	/hlm_data_switch.wad#GLSLC@0xc8f270d
+ps_other.bin	9	pixel	7d2c370a91fdb83b	/hlm_data_switch.wad#GLSLC@0xc8f4a9d
+vs_other.bin	9	vertex	de44884a4f23f149	/hlm_data_switch.wad#GLSLC@0xc8f79ed
+ps_other.bin	10	pixel	7b6fdadee9eb9e98	/hlm_data_switch.wad#GLSLC@0xc8fb72d
+vs_other.bin	10	vertex	13548af6d34a1e5a	/hlm_data_switch.wad#GLSLC@0xc8fe00d
+ps_other.bin	11	pixel	83509a7678cb01b8	/hlm_data_switch.wad#GLSLC@0xc901d4d
+ps_other.bin	12	pixel	73f0a7dcd52533fc	/hlm_data_switch.wad#GLSLC@0xc907e1d
+vs_other.bin	11	vertex	0ba34ee2cdc226a3	/hlm_data_switch.wad#GLSLC@0xc90a7f5
+ps_other.bin	13	pixel	649391fe10d5517c	/hlm_data_switch.wad#GLSLC@0xc90e4bd
+ps_other.bin	14	pixel	2e9ae74b2964e211	/hlm_data_switch.wad#GLSLC@0xc91094d
+vs_other.bin	12	vertex	73e1f271e9c3c9ef	/hlm_data_switch.wad#GLSLC@0xc913e65
+vs_other.bin	13	vertex	1e42bac02bb64b20	/hlm_data_switch.wad#GLSLC@0xc918c3d
+ps_other.bin	15	pixel	e9e129efe7daf8c1	/hlm_data_switch.wad#GLSLC@0xc91c905
+vs_other.bin	14	vertex	fabcc1a5eac19f7e	/hlm_data_switch.wad#GLSLC@0xc91e7cd
+ps_other.bin	16	pixel	a57943fb8a51dd9b	/hlm_data_switch.wad#GLSLC@0xc920ad5
+vs_other.bin	15	vertex	3752bb8e847d645d	/hlm_data_switch.wad#GLSLC@0xc923c4d
+ps_other.bin	17	pixel	68380e90528169fb	/hlm_data_switch.wad#GLSLC@0xc925e95

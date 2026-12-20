@@ -1,3 +1,5 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	df54f8cbd8f8da678f9feb4a8c4c08b4fec9d1c708b2648e23a0335f18e4233f
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-29	0.1.10	798e58959ec6cc9358e697b329fe44b8d95cfe40c3a90967113776621cefda13
 new	Builds the base game 1.0.0, at 30 or 60 fps. 30 fps is the default. The first start prepares shaders of the game.	Sed-El	623

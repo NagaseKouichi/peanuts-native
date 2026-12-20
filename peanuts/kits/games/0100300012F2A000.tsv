@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.2	2026-12-10	0.2.0	7ab13a35229ddb91218e4df9d857060c067634a587f99da0c5824a5ea21c7245
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.1	2026-11-28	0.1.10	1fdc4a37db67215150c7362466ebd7cec6a1c386134131c5807ba10056a7cd20
 fixed	More memory, against a crash when a map is loaded.	igawa6
 version	1.0.0	2026-11-25	0.1.8

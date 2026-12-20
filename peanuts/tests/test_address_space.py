@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GAME = ROOT / 'dm/games/game.py'
 GEN = ROOT / 'dm/peanuts/profile/gen_runtime_profile.py'
 HOST = ROOT / 'dm/host'
-SET = {t: 39 for t in ('010014C011146000', '0100429011144000', '0100317013770000', '0100453019AA8000', '010067300059A000', '01006A800016E000', '010074F013262000', '01003DC0144B6000', '01009B50139A8000')}   # title ID: the address_space its profile states
+SET = {t: 39 for t in ('01007E301AA90000', '01005EA01C0FC001', '01005EA01C0FC000', '0100B36008F90000', '010014C011146000', '0100429011144000', '0100317013770000', '0100453019AA8000', '010067300059A000', '01006A800016E000', '010074F013262000', '01003DC0144B6000', '01009B50139A8000', '01008C8012920000', '01006C5015E84000', '010043B013C5C000', '0100210019428000', '0100BD400DC52000', '0100B0500FE4E000', '010075001CDAA000', '0100AA400A238000', '01006C5012DCE000', '0100A0902789A000', '0100BB8017F24000', '0100CF401A98E000')}   # title ID: the address_space its profile states
 ID = '0100000000F0F000'
 TSV = ('title_id\t' + ID + '\nname\tTest\nprogram_id\t' + ID + '\nmodules\tmain\nromfs_marker\tromfs.img\n'
        'mem_reserve\t0x100000\nmem_alias\t0x100000\nmem_stack\t0x100000\napp_pool\t0x100000\n')
@@ -102,7 +102,7 @@ class RunRegion(unittest.TestCase):   # the host's partition and the code that n
         self.assertRegex(src, r'void dm_guest_alias_range\(uint64_t \*base, size_t \*cap\)')
 
     def test_no_profile_size_for_the_range(self):   # a run's alias region is its own (address_space 39, DM_ALIAS_SIZE), not the profile's mem_alias
-        for f in ('hle_render.c', 'hle_cheats.c'):
+        for f in ('hle_cheats.c',):
             src = (HOST / f).read_text()
             self.assertNotIn('DM_GAME_MEM_ALIAS', src, f)
             self.assertIn('dm_guest_alias_range', src, f)

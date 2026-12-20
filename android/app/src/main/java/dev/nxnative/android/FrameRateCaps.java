@@ -83,10 +83,11 @@ final class FrameRateCaps {
     /** The host's rates mask (nxhost_fps_cap_status, hle_fpslock.c dm_fps_lock_rates): bit 0 15, 1 20, 2 30, 3 40, 4 45, 5 60 */
     static int rateBit(int fps) { return fps == 15 ? 0 : fps == 20 ? 1 : fps == 30 ? 2 : fps == 40 ? 3 : fps == 45 ? 4 : fps == 60 ? 5 : -1; }
     /**
-     * The fps_target list's caps a game offers (0 = Game owned, always). hostRates: the rates the host said it holds (the mask above, live while the game runs, else the last
-     * run's), -1 when no run has said yet. Without an answer: 60, 30, 20 and 15, and 40 and 45 when the profile's engine rows hold any rate (fps_rates); with one: the rates it
-     * holds (0: none, the game picks its own rate). Nothing above 60 on this list: the host's target takes 15 to 60 only (hle_fpslock.c target_ok). A profile's fps_modes
-     * restricts the list as it does the frame limit list (DRAGON BALL: Sparking! ZERO: 60 only, its battle step is fixed at 1/60 s).
+     * The fps_target list's caps a game offers (0 = Game owned, always). hostRates: the rates the host holds (the mask above: its answer while the game runs, else the last
+     * run's, else what it will hold by startRates), -1 when that is not known before a run: Game owned alone then, the menus say the others are unknown until the first run
+     * (GitHub issue #2238: a cap offered before then could do nothing). 0: none, the game picks its own rate. Nothing above 60 on this list: the host's target takes 15 to
+     * 60 only (hle_fpslock.c target_ok). A profile's fps_modes restricts the list as it does the frame limit list (DRAGON BALL: Sparking! ZERO: 60 only, its battle step is
+     * fixed at 1/60 s).
      */
     static int[] targetCaps(Profile p, int hostRates) {
         int[] menu = targetMenu();
@@ -97,14 +98,40 @@ final class FrameRateCaps {
             boolean ok;
             if (v == 0) ok = true;
             else if (v > 60) ok = false;
-            else if (hostRates >= 0) ok = (hostRates & 1 << rateBit(v)) != 0;
-            else ok = v == 60 || v == 30 || v == 20 || v == 15 || (v == 40 || v == 45) && p != null && ("," + p.fpsRates + ",").contains("," + v + ",");
+            else ok = hostRates >= 0 && (hostRates & 1 << rateBit(v)) != 0;
             if (ok && v > 0 && p != null && !p.fpsModes.isEmpty()) ok = ("," + p.fpsModes + ",").contains("," + v + ",");
             if (ok) { on[i] = true; n++; }
         }
         int[] out = new int[n]; int k = 0;
         for (int i = 0; i < menu.length; i++) if (on[i]) out[k++] = menu[i];
         return out;
+    }
+    static final int VSYNC_RATES = 1 | 2 | 4 | 32, ALL_RATES = 63;   // 60, 30, 20 and 15 (divisors of 60); all six
+    /** The fps_lock kinds that hold only divisors of 60 (hle_fpslock.c rate_ok: the vsync kinds and ticks_u32); every other kind holds any rate */
+    private static final java.util.Set<String> VSYNC_KINDS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "vsyncs_i32", "min_vsyncs_i32", "extra_vsyncs_u8", "interval_i32", "interval_mode_u32", "ticks_u32"));
+    /**
+     * Before a game's first run (no answer from the host yet): the rates the host will hold (the mask above), from what it reads at the start (hle_fpslock.c lock_find,
+     * dm_fps_lock_rates). fixups: the header of the pack's main.fixups.tsv (dev.peanuts.mods.MncfMain.header, names upper case), null without a pack. With it: the profile's
+     * fps_lock rows of that main's build (BUILD_ID), a target frame rate the rewriter found (FPS_TARGET_PTR: any rate) and Unreal's frame limit or present interval
+     * (UE_CVAR: 60, 30, 20 and 15). Without one: all six when every main the app builds has an fps_lock row of a rate kind (fps_rates). -1: not known before a run (none of
+     * these: a game that keeps its own rate, or a Frostbite main, which the host finds only in the running game).
+     */
+    static int startRates(Profile p, java.util.Map<String, String> fixups) {
+        if (fixups == null) return p != null && !p.fpsRates.isEmpty() ? ALL_RATES : -1;
+        int m = 0;
+        String build = fixups.get("BUILD_ID");
+        if (p != null && build != null && !p.fpsLocks.isEmpty())
+            for (String row : p.fpsLocks.split(";")) {
+                String[] f = row.split(",");
+                if (f.length > 1 && f[0].equalsIgnoreCase(build)) m |= VSYNC_KINDS.contains(f[1]) ? VSYNC_RATES : ALL_RATES;
+            }
+        if (fixups.containsKey("FPS_TARGET_PTR")) m |= ALL_RATES;
+        // shortcut: Unreal's frame limit variable holds 40 and 45 too (the profile's ue_fps_cvar, which this table lacks), so those come with the first run's answer;
+        // carry ue_fps_cvar in the profile table to offer them up front
+        for (String k : new String[] {"T.MAXFPS", "PROJECT.FRAMERATELIMIT", "RHI.SYNCINTERVAL", "NVN.SYNCINTERVAL"})
+            if (fixups.containsKey("UE_CVAR:" + k)) m |= VSYNC_RATES;
+        return m > 0 ? m : -1;
     }
     /** A stored fps_target cap as one the list offers: -1 (Default) and 0 (Game owned) as they are, else the highest offered at or below it, else the lowest offered; a list
      *  of Game owned alone (a game that picks its own rate) leaves it as it is, the menus then show Game owned (Prefs.ownRate) */

@@ -17,6 +17,9 @@ import java.util.Map;
  *     shaders and the pack again. A build that finishes takes the row away.</li>
  * <li><b>without</b> n total: the pack was built by Try anyway without n of the total shaders the app knows for the game, because they come from add-on content
  *     that was not imported. The game sheet says so and offers Import again.</li>
+ * <li><b>failed</b> n total: the build's shaders step could not make n of its total shaders with this app's translator (Try anyway wrote the library
+ *     without them: "more than 64 bindings in one stage"). A build again makes the same n fail, so {@link Prepare} does not count them as a library to repair
+ *     (#1818). Kept until a shaders step runs again.</li>
  * </ul>
  * No Android class here: the JVM tests drive it.
  */
@@ -24,7 +27,7 @@ public final class PackNote {
     private PackNote() {}
 
     public static final String FILE = "peanuts-pack.tsv";
-    private static final String STALE = "stale", WITHOUT = "without";
+    private static final String STALE = "stale", WITHOUT = "without", FAILED = "failed";
 
     private static Map<String, String> read(File packDir) {
         Map<String, String> rows = new LinkedHashMap<>();
@@ -73,9 +76,23 @@ public final class PackNote {
         write(packDir, rows);
     }
 
+    /** A shaders step finished into this pack and could not make failed of its total shaders (0: it made every one) */
+    public static void failed(File packDir, long failed, long total) throws IOException {
+        if (packDir == null || !packDir.isDirectory()) return;
+        Map<String, String> rows = read(packDir);
+        if (failed > 0) rows.put(FAILED, failed + "\t" + total);
+        else rows.remove(FAILED);
+        write(packDir, rows);
+    }
+
+    /** {shaders the last shaders step could not make, its shaders}, null when it made every one (or the pack says nothing) */
+    public static long[] failed(File packDir) { return pair(read(packDir).get(FAILED)); }
+
     /** {shaders the pack was built without, the shaders the app knows for the game}, null when the pack lacks none for add-on content (or says nothing) */
-    public static long[] without(File packDir) {
-        String v = read(packDir).get(WITHOUT);
+    public static long[] without(File packDir) { return pair(read(packDir).get(WITHOUT)); }
+
+    /** "n&lt;TAB&gt;total" as {n, total}, null when n is not above 0 or does not read */
+    private static long[] pair(String v) {
         if (v == null) return null;
         String[] c = v.split("\t");
         try {

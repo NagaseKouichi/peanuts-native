@@ -879,7 +879,7 @@ public:
     void location(const char *label, uint64_t address) const noexcept { print_location(label, address); }
     uint64_t symbol(std::string_view name) const noexcept;
     uint64_t data_symbol(std::string_view name) const noexcept;
-    bool uses_frame_clock() const noexcept { return modules_.front()->uses_frame_clock(); }
+    unsigned present_interval(unsigned requested) noexcept { return modules_.front()->present_interval(requested); }
     void record_presented_frame() noexcept { modules_.front()->record_presented_frame(); }
 
 private:
@@ -2765,7 +2765,7 @@ bool windows_linear_unchanged(uint64_t address, uint64_t size, uint64_t &ticket)
 
 unsigned windows_guest_present_interval(unsigned requested) noexcept
 {
-    return active && active->uses_frame_clock() ? 1 : requested;
+    return active ? active->present_interval(requested) : requested;
 }
 
 void windows_guest_graphics_wait(int64_t start, int64_t grant, int64_t end, const char *owner, const char *caller) noexcept

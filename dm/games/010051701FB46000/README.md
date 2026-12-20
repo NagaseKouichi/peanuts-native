@@ -64,15 +64,15 @@ Update 1.1.1 (v131072) over the base game, SDK 18.3.5. Unity 2022.3.54f1 IL2CPP 
 
 General host changes first needed here; each applies to every game:
 
-- **`svcGetInfo` type 24, FreeThreadCount** (`thr_limit_used`): [Free thread count (`svcGetInfo` type 24)](../../../docs/reference/threads.md#free-thread-count-svcgetinfo-type-24).
-- **Movie decoder output slots per decoder kind** (`MD_NOUT`, `MD_NOUT_AAC`, `MD_NOUT_VIDEO`): [Output slot counts per decoder kind](../../../docs/reference/movies.md#output-slot-counts-per-decoder-kind), [Audio output slots for players that hold every output](../../../docs/reference/movies.md#audio-output-slots-for-players-that-hold-every-output).
+- **`svcGetInfo` type 24, FreeThreadCount** (`thr_limit_used`): [Free thread count (`svcGetInfo` type 24)](../../../peanuts-docs/reference/threads.md#free-thread-count-svcgetinfo-type-24).
+- **Movie decoder output slots per decoder kind** (`MD_NOUT`, `MD_NOUT_AAC`, `MD_NOUT_VIDEO`): [Output slot counts per decoder kind](../../../peanuts-docs/reference/movies.md#output-slot-counts-per-decoder-kind), [Audio output slots for players that hold every output](../../../peanuts-docs/reference/movies.md#audio-output-slots-for-players-that-hold-every-output).
 - **`nvnSyncSetDebugLabel`** as a no-op (no other source describes it).
-- **`ReadFile` re-prepared on EFAULT** against the dirty-page tracker (`h_fs_ReadFile`): [ReadFile into write-protected texture pool pages](../../../docs/reference/services.md#readfile-into-write-protected-texture-pool-pages).
-- **Unity `ComputeShader` objects** (`unity_compute`, `COMPUTE_2022_3`): [Unity ComputeShader objects](../../../docs/reference/shaders.md#unity-computeshader-objects).
+- **`ReadFile` re-prepared on EFAULT** against the dirty-page tracker (`h_fs_ReadFile`): [ReadFile into write-protected texture pool pages](../../../peanuts-docs/reference/services.md#readfile-into-write-protected-texture-pool-pages).
+- **Unity `ComputeShader` objects** (`unity_compute`, `COMPUTE_2022_3`): [Unity ComputeShader objects](../../../peanuts-docs/reference/shaders.md#unity-computeshader-objects).
 - **`present_interval display`** for a game that steps by frame time: [dm/games/README.md, Keys](../README.md#keys).
-- The spin-wait search takes the movie library's thread loop wider in this game's `subsdk0`: [development.md, Power](../../../docs/development.md#power).
+- The spin-wait search takes the movie library's thread loop wider in this game's `subsdk0`: [development.md, Power](../../../peanuts-docs/development/development.md#power).
 
 ## Open
 
-- docs/development.md says audio decoders have 64 output slots and the 03 entry says video keeps 8; the host now has 32 for AAC (`MD_NOUT_AAC`) and 16 for video (`MD_NOUT_VIDEO`). No source says the intro was played again after those changes.
+- peanuts-docs/development/development.md says audio decoders have 64 output slots and the 03 entry says video keeps 8; the host now has 32 for AAC (`MD_NOUT_AAC`) and 16 for video (`MD_NOUT_VIDEO`). No source says the intro was played again after those changes.
 - The built-in VR blit's geometry shader does not build.

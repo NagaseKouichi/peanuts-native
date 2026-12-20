@@ -1,0 +1,9 @@
+# Android: fresh save past the logos to the content notice (from about 18 s), A on its default answer; the opening titles, then the
+# first scene under the player's control ("Walk with L", the opening credits over it) from about 46 s (Odin 2, Turnip T30, 2026-12-08).
+# The presses are in seconds, 4 s apart; the ones after the notice only repeat what the hands-off run pressed, and do nothing in play.
+android_save	new
+android_keys	26:A,30:A,34:A,38:A,42:A
+android_secs	72
+android_reach	3900@70
+android_window	50	15
+android_shots	55,70

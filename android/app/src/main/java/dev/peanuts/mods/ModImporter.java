@@ -83,6 +83,20 @@ public final class ModImporter {
                     + "an Atmosphère-layout folder (atmosphere/contents/<title ID>/...), a Ryujinx-layout folder with one mod (mods/contents/<title ID>/<mod>/...), or its zip.");
             if (layout.mismatchedTitleId != null) return Result.fail("This mod is for title ID " + layout.mismatchedTitleId + ", not this game ("
                     + titleId.toUpperCase(Locale.ROOT) + "). Not imported.");
+            // A pick named after one of the game's add-ons (atmosphere/contents/<add-on ID>/ picked on its own) holds that add-on's files, which went over the
+            // game's own RomFS instead (#2569)
+            int pickAddOn = layout.root == staging && layout.addOns.isEmpty() && layout.romfs.isDirectory()
+                    ? addOnIndex(displayName != null && !displayName.isBlank() ? displayName : staging.getName(), titleId) : 0;
+            if (pickAddOn > 0) { layout.addOns.put(pickAddOn, layout.romfs); layout.romfs = null; }
+            // Folders for the SD card alone are read only by a mod's code (Cobalt's mods for Fire Emblem Engage). Without a plugin of their own or such a mod for
+            // the game, nothing ever reads them: a game mod in a layout this does not know went in there and stayed at "Next start" (#2602)
+            if (layout.root == null && layout.exefsPatches == null && layout.addOns.isEmpty() && !layout.sdcard.isEmpty() && !hasNro(staging)
+                    && ModStore.list(modsRoot, titleId).stream().noneMatch(m -> m.hasCode() || m.hasNros())) {
+                List<String> names = new ArrayList<>();
+                for (File d : layout.sdcard) names.add(d.getName());
+                return Result.fail("No romfs, exefs or cheats folder for the game is in it. Its folders (" + String.join(", ", names) + ") would be SD card files, which only a mod "
+                        + "with code reads, and this game has no such mod. If they are the game's own files, put them in a folder named romfs and add that folder. Not installed.");
+            }
             String npdmId = layout.exefs == null ? null : npdmTitleId(new File(layout.exefs, "main.npdm"));
             if (npdmId != null && !npdmId.equalsIgnoreCase(titleId)) return Result.fail("This mod is for another game: its exefs/main.npdm is for title ID "
                     + npdmId + ", not this game (" + titleId.toUpperCase(Locale.ROOT) + "). Not installed.");
@@ -184,13 +198,7 @@ public final class ModImporter {
         return out;
     }
 
-    /** The index of the add-on of titleId that a folder name is the title ID of, or 0 when it is not one: an add-on's ID is the game's with 0x1000 added
-     *  to its last four hex digits' upper part and its index in the last three (Fire Emblem: Three Houses 010055D009F78000, its add-on 2 010055D009F79002) */
-    static int addOnIndex(String name, String titleId) {
-        if (!name.matches("[0-9A-Fa-f]{16}") || !titleId.matches("[0-9A-Fa-f]{16}")) return 0;
-        long v = Long.parseUnsignedLong(name, 16), base = Long.parseUnsignedLong(titleId, 16);
-        return (v & ~0xFFFL) == (base & ~0xFFFL) + 0x1000 ? (int) (v & 0xFFF) : 0;
-    }
+    static int addOnIndex(String name, String titleId) { return ModStore.addOnIndex(name, titleId); }
 
     /** The add-on folders among dirs, each with a romfs/ in it, into l.addOns */
     /** PEANUTS: whether dir has a folder named as a title ID (16 hex digits): Atmosphère's contents/ */
@@ -210,11 +218,18 @@ public final class ModImporter {
     private static Layout detect(File staging, String titleId) {
         Layout l = detectHere(staging, titleId);
         if (l != null && (l.root != null || l.exefsPatches != null || !l.addOns.isEmpty() || l.mismatchedTitleId != null)) return l;
-        // PEANUTS: a download unpacked into a folder of its own once more (<name>/<name>/atmosphere/...): the one folder inside is the mod. Without this its
-        // atmosphere/ went in as SD card files, its game files and code under sdcard/, where no mod kit knows them and no check of its code reaches (CTGP Deluxe 1.1.1)
-        File[] kids = staging.listFiles(), dirs = staging.listFiles(File::isDirectory);
-        if (kids != null && dirs != null && dirs.length == 1 && kids.length == 1) {
-            Layout in = detect(dirs[0], titleId);
+        // PEANUTS: a download unpacked into a folder of its own once more (<name>/<name>/atmosphere/..., even beside a README or __MACOSX): the one real folder
+        // inside is the mod. Without this its atmosphere/ went in as SD card files, where no mod kit knows them and no check of its code reaches (CTGP Deluxe 1.1.1)
+        File[] dirs = staging.listFiles(File::isDirectory);
+        File only = null;
+        int nDirs = 0;
+        if (dirs != null) for (File d : dirs) {
+            String n = d.getName();
+            if (n.startsWith(".") || n.equalsIgnoreCase("__MACOSX")) continue;
+            only = d; nDirs++;
+        }
+        if (nDirs == 1) {
+            Layout in = detect(only, titleId);
             if (in != null && (in.root != null || in.exefsPatches != null || !in.addOns.isEmpty() || in.mismatchedTitleId != null)) return in;
         }
         return l;
@@ -423,6 +438,13 @@ public final class ModImporter {
     private static boolean hasFiles(File dir) {
         File[] kids = dir.listFiles();
         return kids != null && kids.length > 0;
+    }
+
+    /** Whether a .nro (a plugin a mod's code loads, ModStore.Mod.nros) is anywhere in dir */
+    private static boolean hasNro(File dir) {
+        File[] kids = dir.listFiles();
+        if (kids != null) for (File k : kids) if (k.isDirectory() ? hasNro(k) : k.getName().toLowerCase(Locale.ROOT).endsWith(".nro")) return true;
+        return false;
     }
 
     private static boolean hasIps(File exefsPatches) {

@@ -9,6 +9,7 @@ import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PathMeasure;
 import android.graphics.PixelFormat;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
@@ -416,31 +417,39 @@ final class Winter {
 
     // ---- The start ring: a wreath ----
 
-    /** ThemeRing: a wreath around the cover, its band w dp wide inside the ring's bounds; berries, lights and a bow at the bottom */
-    static void ring(Canvas c, Paint p, float cx, float cy, float r, float d, int alpha) {
-        float w = 7 * d, rr = r - w / 2 - 1 * d;
+    /**
+     * ThemeRing: a wreath around the cover along the frame (corner: its corner radius at the ring's bounds), its band w dp wide inside the ring's
+     * bounds; berries, lights and a bow at the bottom
+     */
+    static void ring(Canvas c, Paint p, float cx, float cy, float r, float d, int alpha, float corner) {
+        float w = 7 * d, rr = r - w / 2 - 1 * d, k = ThemeRing.cornerAt(corner, rr - r);
+        Path band = new Path();
+        band.addRoundRect(cx - rr, cy - rr, cx + rr, cy + rr, k, k, Path.Direction.CW);
+        PathMeasure along = new PathMeasure(band, true);
+        float len = along.getLength();
+        float[] at = new float[2], tan = new float[2];   // a place on the band and its direction; outward is (tan[1], -tan[0]) on a clockwise path
         p.setShader(null);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setColor(0xFF174A30);
         p.setAlpha(alpha);
         p.setStrokeWidth(w);
-        c.drawCircle(cx, cy, rr, p);
+        c.drawPath(band, p);
         p.setStrokeWidth(1.5f * d);   // the needles: short strokes across the band, slanted both ways, three greens
         int[] greens = {0xFF2F7D52, 0xFF3C9562, 0xFF24663F};
         for (int i = 0; i < 160; i++) {
-            double a = i * 2 * Math.PI / 160, tilt = (i % 2 == 0 ? 0.05 : -0.04);
-            float in = rr - w * (i % 2 == 0 ? 0.6f : 0.45f), out = rr + w * (i % 2 == 0 ? 0.45f : 0.6f);
+            along.getPosTan(i * len / 160, at, tan);
+            float tilt = (i % 2 == 0 ? 0.05f : -0.04f) * rr, in = w * (i % 2 == 0 ? 0.6f : 0.45f), out = w * (i % 2 == 0 ? 0.45f : 0.6f);
             p.setColor(greens[i % 3]);
             p.setAlpha(alpha);
-            c.drawLine(cx + (float) Math.cos(a) * in, cy + (float) Math.sin(a) * in, cx + (float) Math.cos(a + tilt) * out, cy + (float) Math.sin(a + tilt) * out, p);
+            c.drawLine(at[0] - tan[1] * in, at[1] + tan[0] * in, at[0] + tan[1] * out + tan[0] * tilt, at[1] - tan[0] * out + tan[1] * tilt, p);
         }
         p.setStyle(Paint.Style.FILL);
         for (int i = 0; i < 16; i++) {
-            double a = i * 2 * Math.PI / 16 + 0.2;
-            if (Math.abs(Math.sin(a) - 1) < 0.08) continue;   // the bow's place
+            along.getPosTan((i + 0.5f) * len / 16, at, tan);
+            if (at[1] > cy + rr / 2 && Math.abs(at[0] - cx) < 0.4f * rr) continue;   // the bow's place
             boolean berry = i % 2 == 0;
-            float off = (berry ? 1.5f : -1.5f) * d, x = cx + (float) Math.cos(a) * (rr + off), y = cy + (float) Math.sin(a) * (rr + off);
+            float off = (berry ? 1.5f : -1.5f) * d, x = at[0] + tan[1] * off, y = at[1] - tan[0] * off;
             if (berry) {
                 p.setColor(0xFFD7263D);
                 p.setAlpha(alpha);
@@ -456,13 +465,13 @@ final class Winter {
                 c.drawCircle(x, y, 1.6f * d, p);
             }
         }
-        // the bow, at the bottom, its tails inside the bounds
-        float bx = cx, by = cy + r - 11 * d;
+        // the bow, on the band at the bottom (the cover hides what lies inside the band), its loops flat along the band, its tails below the frame
+        float bx = cx, by = cy + rr;
         Path bow = new Path();
         bow.moveTo(bx, by);
-        bow.cubicTo(bx - 12 * d, by - 11 * d, bx - 15 * d, by + 4 * d, bx, by);
+        bow.cubicTo(bx - 13 * d, by - 7 * d, bx - 15 * d, by + 5 * d, bx, by);
         bow.moveTo(bx, by);
-        bow.cubicTo(bx + 12 * d, by - 11 * d, bx + 15 * d, by + 4 * d, bx, by);
+        bow.cubicTo(bx + 13 * d, by - 7 * d, bx + 15 * d, by + 5 * d, bx, by);
         bow.moveTo(bx - 1 * d, by);
         bow.lineTo(bx - 6 * d, by + 8 * d);
         bow.lineTo(bx - 3.5f * d, by + 7 * d);

@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	fdb0b0ca77f1d29ab705ea568b46cb60f372f94489ae3fe75d06daa8f1c6b426
+changed	The character rendering fix is on for every game now, so this kit no longer has it as an option. Characters look the same.	igawa6	1933
 version	1.0.0	2026-11-30	0.1.10	b390852b2829ff073a822ec3ce46d50d9bcc31722058038fd9ccbe1414ecc498
 about	The profile comes from Banana Native.
 new	Builds update 1.1. Characters are not black, with an option that fixes them.		904,970

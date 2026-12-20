@@ -1,6 +1,5 @@
 package dev.nxnative.android;
 
-import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -16,15 +15,15 @@ import java.util.ArrayList;
 /**
  * A controller in the launcher, in the style of the in-game panel (SidePanel): the D-pad moves the View focus (Android's own focus search, so the tile grid moves in
  * two dimensions), A presses what has the focus (Android's confirm), B goes back one level (a dialog cancels, a page returns to the list: MainActivity.dispatchKeyEvent,
- * the dialogs through {@link Builder}), L1 / R1 switch a game page's tabs. The focus is drawn as a frame in the app's accent colour (not touch mode, where nothing has the
- * focus): {@link #watch} for a window, the list of a choice dialog through {@link Builder}. Touch is unchanged.
+ * the dialogs through dev.peanuts.ui.Sheet), L1 / R1 switch a game page's tabs. The focus is drawn as a frame in the app's accent colour (not touch mode, where nothing has the
+ * focus): {@link #watch} for a window, the list of a choice dialog through dev.peanuts.ui.Sheet. Touch is unchanged.
  */
 public final class PadFocus {
     private PadFocus() {}
 
     /** The focus frame: a two-tone ring (white outside, dark inside) over a faint accent fill, rounded. Two tones so it shows on anything, the yellow primary buttons
      *  and the dark and cream pages alike: a single accent ring vanished on a button of the same yellow. The same look in a row, a tile, a tab, a button and a dialog's list */
-    static Drawable frame(Context c) {
+    public static Drawable frame(Context c) {
         Drawable theme = dev.peanuts.ui.ThemeParts.focusFrame(c);   // a theme of parts draws its own (a ring of glass); null: this frame
         if (theme != null) return theme;
         GradientDrawable outer = new GradientDrawable();
@@ -67,37 +66,5 @@ public final class PadFocus {
     static View first(ArrayList<View> l) {
         for (View v : l) if (v.isSelected()) return v;
         return l.isEmpty() ? null : l.get(0);
-    }
-
-    /** An AlertDialog builder whose dialogs work with a controller: B cancels, the focus frame shows, a choice list shows its selection */
-    static class Builder extends AlertDialog.Builder {
-        Builder(Context c) { super(c); }
-        Builder(Context c, int theme) { super(c, theme); }
-
-        // PEANUTS begin: a confirm button that does something clicks (dev.peanuts.ui.Feel; an OK without a listener stays as quiet as Cancel)
-        @Override public Builder setPositiveButton(CharSequence text, android.content.DialogInterface.OnClickListener l) { super.setPositiveButton(text, dev.peanuts.ui.Feel.confirm(l)); return this; }
-        // PEANUTS end
-
-        @Override public AlertDialog create() {
-            AlertDialog d = super.create();
-            dev.peanuts.ui.Feel.dialog(d);   // PEANUTS: a choice picked in the dialog's list clicks
-            d.setOnKeyListener((di, k, e) -> {
-                if (!isBack(k)) return false;
-                if (e.getAction() == KeyEvent.ACTION_UP) di.cancel();
-                return true;
-            });
-            return d;
-        }
-
-        @Override public AlertDialog show() {
-            AlertDialog d = super.show();
-            Window w = d.getWindow();
-            if (w != null) watch(w);
-            ListView l = d.getListView();
-            if (l != null) l.setSelector(frame(d.getContext()));
-            View f = d.getCurrentFocus();
-            if (f != null && !f.isInTouchMode() && w != null) f.requestFocus();   // the frame shows on what the dialog focused first
-            return d;
-        }
     }
 }

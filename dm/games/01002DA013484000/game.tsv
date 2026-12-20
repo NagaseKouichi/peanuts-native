@@ -42,17 +42,17 @@ depth_mode	zero
 # README "Frame rate" records the source and remaining validation.
 fps_limit	60
 fps_limit_max	120
-fps_memory	5441af3c89f97e1d25a8ccf14c742bf8	time_ratio_f32	@0x181bd38	1	30:2
-fps_memory	5441af3c89f97e1d25a8ccf14c742bf8	frame_ms_f32	@0x181bd3c	1	0
-fps_plan	5441af3c89f97e1d25a8ccf14c742bf8	clock	-	1
+fpslocker	5441af3c89f97e1d25a8ccf14c742bf8	time_ratio_f32	@0x181bd38	1	30:2
+fpslocker	5441af3c89f97e1d25a8ccf14c742bf8	frame_ms_f32	@0x181bd3c	1	0
+fpslocker_plan	5441af3c89f97e1d25a8ccf14c742bf8	clock	-	1
 # Read the measured 30 Hz step both for continuous motion and the fractional
 # whole-tick accumulator. Leave the original angular-velocity multiply intact.
-fps_plan	5441af3c89f97e1d25a8ccf14c742bf8	m0x104a4f8	00ad201e	00394dbd
-fps_plan	5441af3c89f97e1d25a8ccf14c742bf8	m0x104a4fc	00390dbd	1f2003d5
-fps_plan	5441af3c89f97e1d25a8ccf14c742bf8	m0x104a520	013d0dbd	1f2003d5
+fpslocker_plan	5441af3c89f97e1d25a8ccf14c742bf8	m0x104a4f8	00ad201e	00394dbd
+fpslocker_plan	5441af3c89f97e1d25a8ccf14c742bf8	m0x104a4fc	00390dbd	1f2003d5
+fpslocker_plan	5441af3c89f97e1d25a8ccf14c742bf8	m0x104a520	013d0dbd	1f2003d5
 # The first frame, before a present can update the memory rows, starts at 60.
-fps_plan	5441af3c89f97e1d25a8ccf14c742bf8	m0x181bd38	0000803f	0000003f
-fps_plan	5441af3c89f97e1d25a8ccf14c742bf8	m0x181bd3c	56550542	55558541
+fpslocker_plan	5441af3c89f97e1d25a8ccf14c742bf8	m0x181bd38	0000803f	0000003f
+fpslocker_plan	5441af3c89f97e1d25a8ccf14c742bf8	m0x181bd3c	56550542	55558541
 # PEANUTS begin: picture shapes, untested candidates (aspect_plan, dm/host/aspect_plan.h): Game settings > Display > Fill
 # NOT SEEN ON A DEVICE. Every place the 1.0.1 pack's main has the width,height pairs in data (a scan of the code on 2026-11-21, no community patch behind them):
 # the 3D view may follow the screen, the 2D layer may not, or the game may draw wrongly or not start with Fill. Fit is unchanged. Take out the

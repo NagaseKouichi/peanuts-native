@@ -14,6 +14,7 @@ enum {
 // destination is then drawn; a stencil or depth-stencil one is not done (gl_FragDepth writes no stencil), nor is a colour one (no format of the games' needs it so far)
 static inline int t2t_path(int exact, int skind, int dkind, int compressed, int ms, int blit_dst) {
     if (exact) return T2T_COPY;
+    if (skind == 5 && dkind == 3 && !compressed && !ms) return T2T_DEPTH_DRAW;   // depth-stencil into depth: no copy or blit converts between depth formats; the draw samples the depth plane
     if (skind != dkind || (skind && skind < 3) || compressed || ms) return T2T_NONE;
     if (!blit_dst) return dkind == 3 ? T2T_DEPTH_DRAW : T2T_NONE;
     return T2T_BLIT;

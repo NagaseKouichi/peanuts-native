@@ -1,8 +1,8 @@
 package dev.nxnative.android;
 
 /**
- * Button mapping (Game settings › Button mapping, Settings › Button mapping): which physical gamepad button presses which Switch button, as the host's DM_PAD_MAP
- * (dm/host/android/input_map.c, docs/env_switches.tsv). Pure Java, no Android classes, so the JVM test (PadMapJvmTest) checks it.
+ * Button mapping (Game settings › Button mapping, the Controllers page's Button mapping for every game; each controller's own goes over it): which physical gamepad button presses which Switch button, as the host's DM_PAD_MAP
+ * (dm/host/android/input_map.c, peanuts-docs/reference/env_switches.tsv). Pure Java, no Android classes, so the JVM test (PadMapJvmTest) checks it.
  * <p>
  * A source is an Android button by its key name without KEYCODE_ (SOURCES; Android names face buttons by position, as on an Xbox pad); the analog triggers count as
  * BUTTON_L2 / BUTTON_R2 and the hat as DPAD_*, as in the host. A target is a Switch button (SWITCH, by its DM_BTN_* bit) or NONE (-1). The spec lists every source

@@ -12,6 +12,9 @@
 
 void nx_err(const char *fmt, ...) __attribute__((format(printf, 1, 2)));   // sets nximport_last_error()
 #define NX_FAIL(...) do { nx_err(__VA_ARGS__); goto fail; } while (0)
+// PEANUTS: moves a file or a folder into place (nx_direct.c): by one rename, else entry by entry, a file that will not move copied. 0, or -1 with nx_err set
+enum { NX_MOVE_ANY = 0, NX_MOVE_FILES = 1, NX_MOVE_COPY = 2 };   // NX_MOVE_FILES: no rename of a folder; NX_MOVE_COPY: no rename at all (the fallbacks, for the test)
+int nx_move_tree(const char *src, const char *dst, int how);
 
 // ---- keys (nximport_keys)
 typedef struct NxTitleKey { uint8_t rights[16], key[16]; } NxTitleKey;
@@ -154,9 +157,12 @@ typedef struct NxTitle {
     char program[33], control[33], data[33];   // NCA ids (hex, "" none)
     uint8_t program_sha[32], control_sha[32], data_sha[32];   // their SHA-256 as the CNMT records it (the whole NCA's)
     uint64_t program_size, control_size, data_size;           // and their sizes
+    uint32_t programs;                                          // a base's or an update's program indices (bit n: a Program record of index n), whichever is read
     const NxContainer *c; const NxEntry *meta;
     char name[256], publisher[256];
 } NxTitle;
+extern int nx_program, nx_program_max;   // the program index a base's and an update's records are read for (nximport_set_program; 0: the game itself); PEANUTS: nx_program_max,
+                                         // the highest program index (1-15) a base or update CNMT read since names (nximport_write_nup_take writes programs 1 to it)
 int nx_container_titles(NxContainer *c, NxTitle **out, int *count);   // every CNMT in the container (malloc'd array)
 int nx_title_control(const NxTitle *t, NxNca *control);               // opens the control NCA (-1 none)
 

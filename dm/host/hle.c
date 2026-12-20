@@ -114,6 +114,7 @@ int gate_obs_present(int id) { return id > 0 && id < OBS_MAX && g_obs_have[id]; 
 int gate_obs_attached(int id) { return id > 0 && id < OBS_MAX && g_obs_fn[id]; }   // a callback serves it (hle_mod.c opens a mod library for a gate none serves)
 uint64_t dm_guest_x18(void) { return (uint64_t)(uintptr_t)dm_slot_get(18); }   // the guest's x18 at a gate, for a mod library (dm_mod.h)
 int gate_obs_max(void) { return OBS_MAX; }   // for hle_mod.c, which has no dm.h
+const char *dm_main_build_id(void) { return dm_main_build(); }   // dm.h's inline, for a mod library (dm_mod.h main_build)
 uint8_t *dm_module_base(const char *name, uint64_t *size) {   // a loaded module's base and size, for a mod library (dm_mod.h)
     for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, name)) { if (size) *size = g_mod[i].size; return g_mod[i].base; }
     if (size) *size = 0;

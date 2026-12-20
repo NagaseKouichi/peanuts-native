@@ -31,7 +31,7 @@ Source: [Fl4sh9174 Switch emulator mods](https://github.com/Fl4sh9174/Switch-Emu
 
 ## Found on this game
 
-- [Reviewed community FPS timing plans on Android](../../../docs/reference/frame-rate.md#reviewed-community-fps-timing-plans-on-android): exact-build clock and activity corrections, including Game owned and supported target bounds.
+- [Reviewed community FPS timing plans on Android](../../../peanuts-docs/reference/frame-rate.md#reviewed-community-fps-timing-plans-on-android): exact-build clock and activity corrections, including Game owned and supported target bounds.
 
 <!-- PEANUTS begin: picture shapes -->
 ## Picture shapes (Android)
@@ -40,7 +40,7 @@ Source: [Fl4sh9174 Switch emulator mods](https://github.com/Fl4sh9174/Switch-Emu
 
 <!-- PEANUTS end -->
 
-- <!-- PEANUTS --> The [targeted shader split](../../../android/SHADERS.md#targeted-split) uses [12 observed RomFS files](shader_files.tsv) out of 18,022 on 1.3.0. A full split took 12.9 s and the targeted one 2.6 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- <!-- PEANUTS --> The [targeted shader split](../../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [12 observed RomFS files](shader_files.tsv) out of 18,022 on 1.3.0. A full split took 12.9 s and the targeted one 2.6 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
 
 ## Engine frame-limit row (`fps_lock`)
 

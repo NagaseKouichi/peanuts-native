@@ -58,7 +58,7 @@ public final class Json {
      * IllegalArgumentException for text that is not JSON.
      */
     public static Object read(String text) {
-        int[] at = {0};
+        int[] at = {0, 0};   // the position, and how many arrays and objects are open
         Object v = parse(text, at);
         skip(text, at);
         if (at[0] != text.length()) throw new IllegalArgumentException("JSON: text after the value at " + at[0]);
@@ -71,6 +71,15 @@ public final class Json {
         skip(s, at);
         if (at[0] >= s.length()) throw new IllegalArgumentException("JSON: no value at " + at[0]);
         char c = s.charAt(at[0]);
+        if (c != '{' && c != '[') return parseValue(s, at, c);
+        if (++at[1] > MAX_DEPTH) throw new IllegalArgumentException("JSON: nested deeper than " + MAX_DEPTH + " at " + at[0]);   // not a StackOverflowError
+        try { return parseValue(s, at, c); }
+        finally { at[1]--; }
+    }
+
+    private static final int MAX_DEPTH = 64;
+
+    private static Object parseValue(String s, int[] at, char c) {
         if (c == '{') {
             Map<String, Object> m = new java.util.LinkedHashMap<>();
             at[0]++;

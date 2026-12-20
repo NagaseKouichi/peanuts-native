@@ -1,4 +1,4 @@
-// PEANUTS: the control interface's companion command (peanuts/docs/CONTROL.md): what the catalog screen does for one game, without the screen
+// PEANUTS: the control interface's companion command (peanuts-docs/development/CONTROL.md): what the catalog screen does for one game, without the screen
 package dev.peanuts.ctl;
 
 import android.content.Context;

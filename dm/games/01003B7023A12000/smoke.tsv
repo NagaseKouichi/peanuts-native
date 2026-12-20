@@ -1,0 +1,8 @@
+# Fresh save: skip the opening movie, choose New Game and advance the Simplified Chinese opening story.
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
+android_save	new
+android_keys	f585:A,f650:A,f710:Plus,f755:A,f800:A*120/60,f1005:Plus,f1105:Plus,f1255:Plus
+android_secs	126
+android_reach	2500@115
+android_window	95	20
+android_shots	45,67,93,115,122

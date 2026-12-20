@@ -26,7 +26,7 @@
 #include <string.h>
 
 enum { VKTB_NONE, VKTB_PLACE, VKTB_CPU, VKTB_GPU };   // an empty texel buffer; a view of guest memory; a view of the CPU's copy; a view of a copy the GPU makes
-#define VKTB_COPY_MAX (1u << 20)                      // the largest buffer read through a copy
+#define VKTB_COPY_MAX (1u << 20)                      // the largest buffer read through a copy where it could be viewed in place
 
 // One GPU write as the tracker keeps it (vka_tex.c gw_t): [lo, hi), its submission's fence (0: the submission being recorded), tb: a storage texel buffer's stores.
 // 1 = it is such a write, overlaps [a, b) and is not done (done: the newest completed fence)
@@ -42,7 +42,10 @@ static inline int vka_tbuf_path(int storage, uint64_t bytes, int placed, int ali
     int viewable = placed && aligned, copyable = !storage && bytes && bytes <= VKTB_COPY_MAX;
     if (copyable && gw) return viewable ? VKTB_PLACE : placed && !in_pass ? VKTB_GPU : VKTB_CPU;
     if (copyable && (!viewable || copy_sw)) return VKTB_CPU;
-    return viewable ? VKTB_PLACE : VKTB_NONE;
+    if (viewable) return VKTB_PLACE;
+    // PEANUTS: a read-only buffer over 1 MiB that cannot be viewed (it spans two neighbouring pools placed apart, or is outside placed memory) is read through the CPU's
+    // copy as well, kept once per submission (vka_draw.c g_tbc), instead of as an empty texel buffer: models drawn from a 2 MiB buffer texture over two pools were invisible (#2730)
+    return !storage && bytes ? VKTB_CPU : VKTB_NONE;
 }
 
 // ---- A buffer texture read through an image binding (vka_draw.c tbuf_img_gpu): this fork's row image of the CPU's bytes, or upstream's copy the GPU makes

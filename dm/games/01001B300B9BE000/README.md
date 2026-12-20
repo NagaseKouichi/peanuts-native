@@ -14,7 +14,7 @@ The provisional profile's guesses held: no key needed changing. One tool change 
 | `sys_resource 0x1000000` | [`game.tsv`](game.tsv) | the NPDM declares 16 MB of system resource: virtual address memory |
 | 5 GB layout: `mem_reserve 0x140000000`, `mem_alias 0x118000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | `game.tsv` | the game sets no heap; it takes its memory as address regions in the alias region (`nn::os::AllocateAddressRegion`: 0.75 GB from `main+0xa70`, 0.36 GB from `main+0xa36c58` at boot) and maps them. On the Mac they reach alias +3.00 GB in seven minutes of play, within the 4.38 GB alias region |
 | `depth_mode zero` | `game.tsv` | the game calls `nvnDeviceSetDepthMode` with near = 0 at boot |
-| [texture follow](../../../docs/reference/nvn-objects.md#cpu-written-textures-followed-for-every-game-texture-follow-android) (host default on Android since 0.1.11, `DM_VK_TEX_FOLLOW`) | none | the colour lookup textures are uploaded when the CPU fills their guest storage. The profile set `tex_flush_upload on` and `tex_dirty_upload on` until then; the Metal host (Mac, iOS) reads only the keys, so there these textures are no longer uploaded. |
+| [texture follow](../../../peanuts-docs/reference/nvn-objects.md#cpu-written-textures-followed-for-every-game-texture-follow-android) (host default on Android since 0.1.11, `DM_VK_TEX_FOLLOW`) | none | the colour lookup textures are uploaded when the CPU fills their guest storage. The profile set `tex_flush_upload on` and `tex_dirty_upload on` until then; the Metal host (Mac, iOS) reads only the keys, so there these textures are no longer uploaded. |
 | `shader_groups /CPKs/=cpks /Update/=update` | `game.tsv` | the packages; see [Shaders](#shaders) |
 
 No `patches.py`: the rewriter needs no cut.
@@ -27,8 +27,8 @@ Experimental display-paced caps offer 20, 30, 40, 45, 60, 90 and 120 fps, with G
 
 ## Shaders
 
-- Android bundles 123 Vulkan pipeline keys recorded on Thor. With Turnip Gen8 V39 and an empty cache, “Preparing shaders” built 104 pipelines in 2.3 seconds. The next launch reused the cache and skipped the progress screen. [Cold startup](../../../docs/reference/rendering.md#a-draw-skipped-for-its-pipeline-left-a-result-the-game-kept-android)
-- **Current:** 1,324 (562 vertex, 762 pixel, no compute), from the zlib streams of the packages: [Diablo III's console packages](../../../docs/reference/shaders.md#diablo-iiis-console-packages). The split reads all 16 GB in 26 s.
+- Android bundles 123 Vulkan pipeline keys recorded on Thor. With Turnip Gen8 V39 and an empty cache, “Preparing shaders” built 104 pipelines in 2.3 seconds. The next launch reused the cache and skipped the progress screen. [Cold startup](../../../peanuts-docs/reference/rendering.md#a-draw-skipped-for-its-pipeline-left-a-result-the-game-kept-android)
+- **Current:** 1,324 (562 vertex, 762 pixel, no compute), from the zlib streams of the packages: [Diablo III's console packages](../../../peanuts-docs/reference/shaders.md#diablo-iiis-console-packages). The split reads all 16 GB in 26 s.
 - The packages start `D4 C3 B2 A1` (version 7) and are not CRI's CPK despite the extension. Each file in them is stored or one zlib stream behind `{u32 decoded length, u16 stored length}`; the game's SNO assets (`0xdeadbeef` headers) are such streams, and the shader assets hold each program as a control section (0x850 bytes) directly followed by its code area. The archive's own tables (bit-packed, with 64-bit name hashes) are not read; the reader is at `main+0x76088c` and `main+0x7611b0` in 2.7.7.
 - Each shader is a program of one stage (`#D3@` in `SINGLE_STAGE`): the pairs table pairs every vertex shader with a cover of the pixel shaders' inputs.
 - All 34 programs the game asked for on the way to its first menus (dumped with `DM_NVN_SHDUMP` before the reader existed) are among them, 33 in `ClientCommon.cpk`; no draw on the route above asked for a shader the map lacks.
@@ -50,7 +50,7 @@ Experimental display-paced caps offer 20, 30, 40, 45, 60, 90 and 120 fps, with G
 
 General tool changes first needed here; each applies to every game:
 
-- **Diablo III's console packages** (`dm/gfx/tools/d3cpk.py`, `d3cpk_jobs` / `d3cpk_shaders` in `shader_split.py`): [Diablo III's console packages](../../../docs/reference/shaders.md#diablo-iiis-console-packages).
+- **Diablo III's console packages** (`dm/gfx/tools/d3cpk.py`, `d3cpk_jobs` / `d3cpk_shaders` in `shader_split.py`): [Diablo III's console packages](../../../peanuts-docs/reference/shaders.md#diablo-iiis-console-packages).
 
 ## Open
 

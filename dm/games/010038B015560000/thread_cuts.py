@@ -16,13 +16,17 @@ def fft(rt, path, patched):
         nonlocal signals
         if uc.reg_read(rt.UC_ARM64_REG_X0) != event:
             raise AssertionError('event wrapper passed the wrong event pointer')
-        if pc == rt.BASE + 0x651630:
+        if pc == rt.BASE + signal:
             signals += 1
             if waiters:
                 ready.append(waiters.pop(0))
         uc.reg_write(rt.UC_ARM64_REG_PC, uc.reg_read(rt.UC_ARM64_REG_LR))
 
-    for off in (0x651630, 0x651640):
+    # SignalEvent from the wrapper's own unpatched b at main+0x1253c (1.4.0: main+0x651630, 1.5.0: main+0x655b90); the wait is the function after it
+    w = int.from_bytes(vm.mem_read(rt.BASE + 0x1253c, 4), 'little')
+    imm = w & 0x3ffffff
+    signal = 0x1253c + 4 * (imm - (1 << 26) if imm & 0x2000000 else imm)
+    for off in (signal, signal + 0x10):
         vm.hook_add(rt.UC_HOOK_CODE, sdk, begin=rt.BASE + off, end=rt.BASE + off)
     results = []
     for order in ([0], [0, 1], [1, 0]):

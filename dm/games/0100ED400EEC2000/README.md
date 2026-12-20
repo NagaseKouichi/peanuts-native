@@ -29,3 +29,5 @@ The targeted split matches the full split (213 shaders). Peak PSS was measured w
 The first cold-cache scripted attempt crashed on Read Journal with a guest null read at main+0x31b8f4. A manual cold-cache retry loaded the same save and completed the run above. The cause remains open.
 
 Extended Qualcomm play, listening for audio defects, later seasons, livestock, mines and companions remain unverified.
+
+On the release list from 0.2.0 (`peanuts/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->

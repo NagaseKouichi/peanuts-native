@@ -15,7 +15,7 @@ class Busy(unittest.TestCase):
         delete = free[free.index('"Delete", () -> {'):free.index('new Thread(() -> {')]
         self.assertIn('row[0].value("Deleting " + f.getName() + "…");', delete, 'the row says it deletes before the thread starts')
         self.assertIn('row[0].view.setEnabled(false);', delete, 'and takes no second tap')
-        self.assertIn('box.addView(row[0].view);', free)
+        self.assertIn('box.row(row[0].view);', free)
 
     def test_firmware_copy_counts(self):
         copy = self.src[self.src.index('private static void pickedFirmwareZip('):self.src.index('private static String displayName(')]

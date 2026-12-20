@@ -11,91 +11,52 @@
 // packets after its packet, so a picture carries its packet's time (mav1_picture.has_pts); the end of a stream drains them all. DM_AV1_DAV1D=1 keeps dav1d
 #include "hle.h"
 #include <unistd.h>
-#if PLAT_APPLE
-#include <VideoToolbox/VideoToolbox.h>
-#endif
-#if PLAT_ANDROID
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 #include <stdatomic.h>
 #include <math.h>
 #include "android/av_android.h"
-#endif
 #include "dav1d/dav1d.h"
 #include "hle_movie_av1.h"
 
 #define MC_QMAX 40   // pictures waiting to be given: the hardware decoder's, or after it failed the CPU decoder's of the packets it held (mc_fail)
 struct mav1 {
     uint8_t seq[512]; size_t nseq;
-#if PLAT_APPLE
-    CMVideoFormatDescriptionRef fd; VTDecompressionSessionRef vs;
-    CVPixelBufferRef got, locked;
-#endif
-#if PLAT_ANDROID
     AMediaCodec *mc; char mcname[64]; nx_yuv_layout L; int bt709, full, eos_sent, eos_done, pending, ndiag; int64_t next_pts;   // pending: packets in without a picture out; ndiag: pictures probed (mc_keep); next_pts: mav1_set_time
     struct { uint8_t *nv12; int w, h, matrix, full; int64_t pts; } q[MC_QMAX]; int nq;   // pictures taken from the decoder, in order
     uint8_t *cur;   // the picture the last call gave (freed at the next)
     nx_mck keep; const char *fail; long fail_code; uint64_t pkts;   // packets since the last key frame (mc_fail); why and with what the hardware decoder failed; packets of the stream
     int64_t spts[64]; int sh, sn;   // after a failure, while pictures wait in q: the times of the packets given to dav1d, one a picture
-#endif
     int soft;                     // dav1d decodes: no hardware decoder, DM_AV1_DAV1D=1, or a stream the hardware decoder refused (until mav1_reset)
     Dav1dContext *dav1d; Dav1dPicture pic; int has_pic;
     uint8_t *y8, *uv; size_t ny8, nuv;   // dav1d's picture as NV12: the chroma interleaved, and the luma of a 10- or 12-bit stream shifted to 8 bits
     int red;
 };
-#if PLAT_APPLE
-static int fp_dav1d(void) { return 0; }
-static int hw_av1(void) { const char *e = getenv("DM_AV1_DAV1D"); return !(e && *e && *e != '0') && VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1); }
-#elif PLAT_ANDROID
 static _Atomic int g_mc_av1 = -1;   // the phone has a hardware AV1 decoder: -1 not known yet (the first stream finds out), 0 no, 1 yes
-// Profile av1_decoder dav1d (dm/games/README.md): this game's movies decode on dav1d frame-parallel (mav1_send), never on the phone's hardware decoder. Fire Emblem Fortune's
-// Weave's 2560x1440 movies on the Thor's c2.qti.av1.decoder: 22-23 fps with 521 of 1200 frames dropped (NR14_00), dav1d frame-parallel at 30 fps, 0 dropped in 1,500-1,800. DM_AV1_DAV1D_FP=1 / 0 overrides it
-static int fp_dav1d(void) { const char *e = getenv("DM_AV1_DAV1D_FP"); return e && *e ? *e != '0' : DM_GAME_AV1_DAV1D; }
-static int hw_av1(void) { const char *e = getenv("DM_AV1_DAV1D"); return !(e && *e && *e != '0') && atomic_load(&g_mc_av1) != 0 && !fp_dav1d(); }
-#else
-static int fp_dav1d(void) { return 0; }
-static int hw_av1(void) { return 0; }
-#endif
+// DM_AV1_DAV1D=fp: movies decode on dav1d frame-parallel (mav1_send), never on the phone's hardware decoder. Fire Emblem Fortune's
+// Weave's 2560x1440 movies on the Thor's c2.qti.av1.decoder: 22-23 fps with 521 of 1200 frames dropped (NR14_00), dav1d frame-parallel at 30 fps, 0 dropped in 1,500-1,800. Off by default; DM_AV1_DAV1D=0 keeps the hardware decoder
+static int av1_env(void) { const char *e = getenv("DM_AV1_DAV1D"); return e && *e ? (!strcmp(e, "fp") ? 2 : *e != '0') : -1; }   // -1 unset, 0 hardware (no frame-parallel), 1 dav1d, 2 dav1d frame-parallel
+static int fp_dav1d(void) { return av1_env() == 2; }
+static int hw_av1(void) { return av1_env() <= 0 && atomic_load(&g_mc_av1) != 0 && !fp_dav1d(); }
 mav1 *mav1_new(void) { mav1 *a = calloc(1, sizeof *a); if (!a) die("movie: AV1 decoder allocation failed"); a->soft = !hw_av1(); return a; }
-#if PLAT_ANDROID
 const char *mav1_backend(const mav1 *a) { return a->soft ? "dav1d" : a->mcname[0] ? a->mcname : "MediaCodec"; }
-#else
-const char *mav1_backend(const mav1 *a) { return a->soft ? "dav1d" : "VideoToolbox"; }
-#endif
 static void unlock_picture(mav1 *a) {
-#if PLAT_APPLE
-    if (a->locked) { CVPixelBufferUnlockBaseAddress(a->locked, kCVPixelBufferLock_ReadOnly); CVPixelBufferRelease(a->locked); a->locked = NULL; }
-#endif
-#if PLAT_ANDROID
     free(a->cur); a->cur = NULL;
-#endif
     if (a->has_pic) { dav1d_picture_unref(&a->pic); a->has_pic = 0; }
 }
 static void av1_close(mav1 *a) {
-#if PLAT_APPLE
-    if (a->vs) { VTDecompressionSessionWaitForAsynchronousFrames(a->vs); VTDecompressionSessionInvalidate(a->vs); CFRelease(a->vs); a->vs = NULL; }
-    if (a->fd) { CFRelease(a->fd); a->fd = NULL; }
-    if (a->got) { CVPixelBufferRelease(a->got); a->got = NULL; }
-#elif PLAT_ANDROID
     if (a->mc) { AMediaCodec_stop(a->mc); AMediaCodec_delete(a->mc); a->mc = NULL; }
     for (int i = 0; i < a->nq; i++) free(a->q[i].nv12);
     a->nq = 0; a->eos_sent = a->eos_done = a->pending = 0; a->fail = NULL; a->fail_code = 0; a->sn = 0;
-#else
-    (void)a;
-#endif
 }
 void mav1_reset(mav1 *a) {
     unlock_picture(a); av1_close(a); a->nseq = 0; if (a->dav1d) dav1d_flush(a->dav1d); a->soft = !hw_av1();
-#if PLAT_ANDROID
     nx_mck_clear(&a->keep); a->pkts = 0;
-#endif
 }
 void mav1_free(mav1 *a) {
     if (!a) return;
     mav1_reset(a); if (a->dav1d) dav1d_close(&a->dav1d); free(a->y8); free(a->uv);
-#if PLAT_ANDROID
     nx_mck_free(&a->keep);
-#endif
     free(a);
 }
 
@@ -178,38 +139,6 @@ static const uint8_t *find_seq(const uint8_t *p, size_t n, size_t *len) {
     }
     return NULL;
 }
-#if PLAT_APPLE
-static void av1_on_frame(void *ref, void *src, OSStatus st, VTDecodeInfoFlags fl, CVImageBufferRef img, CMTime pts, CMTime dur) {
-    (void)src; (void)fl; (void)pts; (void)dur; mav1 *a = ref;
-    if (st || !img) { if (st && !a->red++) LOG("[RED] movie: AV1 decode error (VideoToolbox %d, first case)", (int)st); return; }
-    if (a->got) CVPixelBufferRelease(a->got);
-    a->got = CVPixelBufferRetain(img);
-}
-static int av1_open(mav1 *a, const uint8_t *seq, size_t n) {
-    av1_close(a);
-    uint8_t rec[4 + sizeof a->seq]; int w = 0, h = 0;
-    if (n > sizeof a->seq || !mav1_av1c(seq, n, rec, &w, &h)) { if (!a->red++) LOG("[RED] movie: an AV1 sequence header the host cannot read (%zu bytes)", n); return 0; }
-    memcpy(rec + 4, seq, n);
-    CFDataRef data = CFDataCreate(NULL, rec, (CFIndex)(4 + n));
-    const void *ak[] = {CFSTR("av1C")}, *av[] = {data};
-    CFDictionaryRef atoms = CFDictionaryCreate(NULL, ak, av, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks); CFRelease(data);
-    const void *ek[] = {kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms}, *ev[] = {atoms};
-    CFDictionaryRef ext = CFDictionaryCreate(NULL, ek, ev, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks); CFRelease(atoms);
-    OSStatus st = CMVideoFormatDescriptionCreate(NULL, kCMVideoCodecType_AV1, w, h, ext, &a->fd); CFRelease(ext);
-    if (st) { if (!a->red++) LOG("[RED] movie: no format description for AV1 (%d)", (int)st); return 0; }
-    int32_t pf = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
-    CFNumberRef num = CFNumberCreate(NULL, kCFNumberSInt32Type, &pf);
-    const void *k[] = {kCVPixelBufferPixelFormatTypeKey}, *v[] = {num};
-    CFDictionaryRef attrs = CFDictionaryCreate(NULL, k, v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks); CFRelease(num);
-    VTDecompressionOutputCallbackRecord cb = {av1_on_frame, a};
-    st = VTDecompressionSessionCreate(NULL, a->fd, NULL, attrs, &cb, &a->vs); CFRelease(attrs);
-    if (st) { if (!a->red++) LOG("[RED] movie: VideoToolbox cannot create an AV1 session (%d)", (int)st); a->vs = NULL; return 0; }
-    memcpy(a->seq, seq, n); a->nseq = n;
-    static int once; if (!once++) LOG("[movie] AV1: VideoToolbox decoding %dx%d, profile %d level %d", w, h, rec[1] >> 5, rec[1] & 31);
-    return 1;
-}
-#endif
-#if PLAT_ANDROID
 // ---- MediaCodec (the phone's hardware AV1 decoder) ----
 #define MC_PENDING_MAX 8   // packets in the decoder without a picture out before a decode waits for one
 static int mc_soft_name(const char *n) { return !strncmp(n, "c2.android.", 11) || !strncmp(n, "OMX.google.", 11) || strstr(n, "dav1d") || strstr(n, "gav1") || strstr(n, ".sw."); }
@@ -407,7 +336,6 @@ static int decode_mc(mav1 *a, const uint8_t *data, size_t n, mav1_picture *out) 
     if (a->fail) { mc_fail(a); return soft_after_fail(a, NULL, 0, out); }
     return mc_pop(a, out);
 }
-#endif
 // ---- dav1d ----
 static void d_log(void *cookie, const char *fmt, va_list ap) {
     (void)cookie; char b[256]; vsnprintf(b, sizeof b, fmt, ap);
@@ -488,35 +416,8 @@ static int decode_dav1d(mav1 *a, const uint8_t *data, size_t n, mav1_picture *ou
 
 int mav1_decode(mav1 *a, const uint8_t *data, size_t n, mav1_picture *out) {
     unlock_picture(a);
-#if PLAT_ANDROID
     if (a->soft && a->nq) return soft_after_fail(a, data, n, out);   // the hardware decoder failed in this stream: its pictures and the replay's first
-#endif
     if (a->soft) return decode_dav1d(a, data, n, out);
-#if PLAT_APPLE
-    size_t seqn = 0; const uint8_t *seq = find_seq(data, n, &seqn);
-    if (seq && (seqn != a->nseq || memcmp(seq, a->seq, seqn) || !a->vs) && !av1_open(a, seq, seqn)) {   // a stream VideoToolbox does not take: dav1d from this temporal unit on (it holds the sequence header)
-        LOG("[movie] AV1: dav1d decodes the stream instead"); av1_close(a); a->soft = 1;
-        return decode_dav1d(a, data, n, out);
-    }
-    if (!a->vs) return 0;   // the stream's first sequence header has not come
-    CMBlockBufferRef bb = NULL; CMSampleBufferRef sb = NULL; size_t ssz = n;
-    OSStatus st = CMBlockBufferCreateWithMemoryBlock(NULL, NULL, n, NULL, NULL, 0, n, 0, &bb);
-    if (!st) st = CMBlockBufferReplaceDataBytes(data, bb, 0, n);
-    if (!st) st = CMSampleBufferCreateReady(NULL, bb, a->fd, 1, 0, NULL, 1, &ssz, &sb);
-    if (!st) st = VTDecompressionSessionDecodeFrame(a->vs, sb, 0, NULL, NULL);   // flags 0: synchronous, the callback has run when this returns
-    if (sb) CFRelease(sb);
-    if (bb) CFRelease(bb);
-    if (st) { if (!a->red++) LOG("[RED] movie: AV1 decode submission failed (%d, first case)", (int)st); return -1; }
-    if (!a->got) return 0;
-    CVPixelBufferRef pb = a->got; a->got = NULL; a->locked = pb;
-    CVPixelBufferLockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
-    CFStringRef m = CVBufferCopyAttachment(pb, kCVImageBufferYCbCrMatrixKey, NULL);
-    *out = (mav1_picture){CVPixelBufferGetBaseAddressOfPlane(pb, 0), CVPixelBufferGetBaseAddressOfPlane(pb, 1), CVPixelBufferGetBytesPerRowOfPlane(pb, 0), CVPixelBufferGetBytesPerRowOfPlane(pb, 1),
-                          (int)CVPixelBufferGetWidthOfPlane(pb, 0), (int)CVPixelBufferGetHeightOfPlane(pb, 0),
-                          !m || CFEqual(m, kCVImageBufferYCbCrMatrix_ITU_R_709_2) ? 2 : CFEqual(m, kCVImageBufferYCbCrMatrix_ITU_R_2020) ? 5 : 1, 0};
-    if (m) CFRelease(m);
-    return 1;
-#elif PLAT_ANDROID
     size_t seqn = 0; const uint8_t *seq = data && n ? find_seq(data, n, &seqn) : NULL;
     if (seq && (seqn != a->nseq || memcmp(seq, a->seq, seqn) || !a->mc) && !mc_open(a, seq, seqn)) {   // no hardware decoder, or one that does not take the stream: dav1d from this temporal unit on
         LOG("[movie] AV1: dav1d decodes the stream"); av1_close(a); a->soft = 1;
@@ -524,20 +425,12 @@ int mav1_decode(mav1 *a, const uint8_t *data, size_t n, mav1_picture *out) {
     }
     if (!a->mc) return 0;   // the stream's first sequence header has not come
     return decode_mc(a, data, n, out);
-#else
-    (void)find_seq;
-    return decode_dav1d(a, data, n, out);
-#endif
 }
 void mav1_set_time(mav1 *a, int64_t ts) {   // the next temporal unit's time, which a picture coming out later carries (MediaCodec); the other backends give a picture in its own call
-#if PLAT_ANDROID
     a->next_pts = ts;
-#else
-    (void)a; (void)ts;
-#endif
 }
 
-// ---- Frame-parallel dav1d (profile av1_decoder dav1d) ----
+// ---- Frame-parallel dav1d (DM_AV1_DAV1D=fp) ----
 // Fire Emblem Fortune's Weave's movies are single-tile 2560x1440, so inside one frame dav1d can only overlap parsing, reconstruction and the post-filters; one frame in flight left a decode waiting for
 // its whole picture. Frame-parallel decoding keeps up to max_frame_delay frames in flight: a picture leaves that many packets later, through the callback, with its packet's
 // timestamp (Dav1dData.m.timestamp). DM_DAV1D_THREADS (task threads, 1-16) and DM_DAV1D_FRAME_DELAY (frames in flight, 1-8); defaults from the Pad 3 A/B (NR14_00 at 50-70 Mbit/s):
@@ -555,7 +448,7 @@ static int fp_ready(mav1 *a) {
     int thr, delay; fp_threads(&thr, &delay);
     st.n_threads = thr; st.max_frame_delay = delay; st.logger.cookie = a; st.logger.callback = d_log;
     if (dav1d_open(&a->dav1d, &st)) { a->dav1d = NULL; if (!a->red++) LOG("[RED] movie: dav1d could not be opened"); return 0; }
-    static int opens; if (opens++ < 64) LOG("[movie] AV1: dav1d %s decoding frame-parallel (profile av1_decoder dav1d / DM_AV1_DAV1D_FP), %d task threads, up to %d frames in flight (DM_DAV1D_THREADS / DM_DAV1D_FRAME_DELAY)",
+    static int opens; if (opens++ < 64) LOG("[movie] AV1: dav1d %s decoding frame-parallel (DM_AV1_DAV1D=fp), %d task threads, up to %d frames in flight (DM_DAV1D_THREADS / DM_DAV1D_FRAME_DELAY)",
                                       dav1d_version(), thr, delay);
     return 1;
 }

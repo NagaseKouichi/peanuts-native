@@ -87,7 +87,7 @@ class GameSettingsPage(unittest.TestCase):
         self.assertIn("Needs Prepare again: patches the game's code", self.gs, 'and why it needs Prepare again: code, not shaders')
         self.assertNotIn('Needs Prepare again (Storage', self.gs)
         self.assertIn('optionIcon(opt.env)', self.gs)
-        for env, icon in (('DM_OOT_MAX_RESOLUTION', '🔭'), ('DM_OOT_TEXTURE_POOL_X2', '🧠'), ('DM_OOT_FPS_UNLOCK', '⏩')): self.assertIn(icon, self.gs, env)
+        for env, icon in (('DM_TEST_MAX_RES', '🔭'), ('DM_TEST_POOL_X2', '🧠'), ('DM_TEST_FPS_STEP', '⏩')): self.assertIn(icon, self.gs, env)
         self.assertNotIn('"Default · "', (SRC / 'PadMapUi.java').read_text(encoding='utf-8'), 'Button mapping never reads Default · Default')
 
     def test_option_descriptions_for_players(self):   # game.tsv option rows: plain sentences for the player, no developer wording

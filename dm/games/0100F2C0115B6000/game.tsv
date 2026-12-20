@@ -37,6 +37,12 @@ mem_stack	0x10000000
 app_pool	0xCD500000
 
 # ---- Graphics ----
+# Streamed textures are written by the CPU straight into pool memory (already in GPU layout) and published with nvnMemoryPoolFlushMappedRange (hle_nvn.c ft_add)
+# Android too, with texture follow on: the terrain's 260x260 RG8 tiles are tracked through these keys, so the mips the GPU renders into them are written back into
+# their storage (vka_tex.c tiled_wb_kind), which the game's own CPU copy moves. Taken by the follow rule alone they get no write-back, and the ground turns dark
+# or into black tiles after a while (0.2.0, issues #2595 and #2556)
+tex_flush_upload	on
+tex_dirty_upload	on
 # 60 fps (30 on the Switch): the host decides each frame's step in whole vsyncs and holds the frame that long (rewriter stubs at FPSLocker's sites, patches.tsv FRAME_STEP);
 # 30 when 60 does not hold, game time = real time. DM_FPS_TARGET=30 (Documents/env.txt on the iPhone) saves power, 0 = the game's own step. Until the host has decided a step
 # (the first frames) the stub steps by the measured frame time

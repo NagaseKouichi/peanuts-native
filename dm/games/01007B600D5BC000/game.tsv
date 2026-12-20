@@ -40,7 +40,6 @@ depth_mode	zero
 # PEANUTS: game logic/physics step per frame at 60 Hz (running at 120 Hz doubles game speed); use LSFG 2x for 120 FPS output.
 fps_target	60
 fps_limit	60
-fps_limit_max	60
 fps_modes	60
 # PEANUTS: see Tested on in README.md (Qualcomm system driver on SM-X800 only exposes Vulkan 1.1; recommend Mesa Turnip)
 recommend	driver.id=8	driver=18

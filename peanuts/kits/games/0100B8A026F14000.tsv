@@ -1,7 +1,7 @@
 # kit notes	format 1
-version	1.0.2	2026-12-07	0.1.11
+version	1.0.2	2026-12-07	0.2.0	6ae091bf6a93c6185122a78d111ce5083e0214e446073c84ef2e4fba8d1b3dce
 changed	Particle effects that pick their textures while the game runs now load through the app's own check for every game, so this kit no longer turns them on. Effects look the same.	igawa6	2057
-version	1.0.1	2026-12-06	0.1.11
+version	1.0.1	2026-12-06	0.2.0
 changed	The fire lighting fix is built in now instead of an option, so there is nothing to turn on. Fire and smoke still do not flash blue and white.	igawa6	1985
 version	1.0.0	2026-12-01	0.1.10	954d6e2d5d931223509f9f39bcff42edd810f10544bf353865478aa2cb15dbfd
 about	The profile comes from Banana Native.

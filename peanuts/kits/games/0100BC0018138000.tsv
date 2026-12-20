@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	e06c3ce8e20efdb6b0b20b93dfe7a6e8ffa7ababe3a2231c8c2fe88eb296210a
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-25	0.1.8	c5ee4c68658ada479400c77d86f9a08dfd371ac03b92e7ffa24608f07b11a728
 about	The profile comes from nxnative.
 new	Builds update 1.0.1, at 60 fps on an AYN Thor.	intermission88	443

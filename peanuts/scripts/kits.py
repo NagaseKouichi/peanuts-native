@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build kits and mod kits for developers (peanuts/docs/BUILD-KITS.md, "Making and checking kits"): make each game's kit, prove it right, compare two releases and try kits
+"""Build kits and mod kits for developers (peanuts-docs/development/BUILD-KITS.md, "Making and checking kits"): make each game's kit, prove it right, compare two releases and try kits
 on a phone. Python 3 and its standard library only; every command exits non-zero on any problem.
 
   kits.py build [--only <title ID>...] [--add <title ID>...] [--version V]
@@ -14,7 +14,7 @@ on a phone. Python 3 and its standard library only; every command exits non-zero
       the unsigned kits into the phone's Download folder (shared storage, never an app's own files): pick one with Use a kit file… and answer the question.
   kits.py verify [<dir>] [--complete] [--only <title ID>...] [--twice [--version V]] [--allow-dev-seeds]
       each kit, the manifest and the game index in <dir> (default android/app/build/nxkits) against the tree and build.gradle's own rules, and no kit's
-      baseline below the newest retired default-gate epoch (docs/env_gates_retired.tsv), and from 0.2.0 on each kit's minimum app version (min-app);
+      baseline below the newest retired default-gate epoch (peanuts-docs/reference/env_gates_retired.tsv), and from 0.2.0 on each kit's minimum app version (min-app);
       --twice runs nxKits twice first and wants the same bytes both times.
   kits.py equivalence [--only <title ID>...]
       from the tree alone: a remote tools.zip with each game's kit placed over it (Kits.place) holds what a bundled tools.zip holds of the game.
@@ -87,6 +87,8 @@ MAX_KIT = 64 << 20   # Kits.MAX_KIT: the app takes no manifest with a larger kit
 TEST_APP = 'dev.nxnative.android.test.peanuts'   # never the Peanuts Native release (dev.nxnative.android.peanuts): players' data
 RELEASE_APP = 'dev.nxnative.android.peanuts'   # install --app refuses it
 INDEX_CODE = 48   # the index column that says the game's profile has code (build.gradle codeOf, Profile.parse, Kits.CODE_COLUMN): "1" with a patches.py
+KIT_GAMES = 'dm/games/'   # kit format (kept for 0.2.0/0.2.1 kit compatibility)
+TOOLS_GAMES = 'dm/games/'   # folder prefix inside tools.zip and the unpacked tools directory
 KIT_TIME = (1980, 2, 1, 0, 0, 0)   # nxKits' fixed entry time, new GregorianCalendar(1980, 1, 1) (months count from 0)
 KIT_COMMENT = b'Developed by @davdxpx'   # every kit's zip comment, as nxKits writes it
 PLAY = ('profile.bin', 'seed', 'programs')
@@ -104,6 +106,11 @@ MOD_HEAD = '# mod kits\tformat 1'
 MOD_PORT_JAVA = 'android/app/src/main/java/dev/peanuts/mods/ModPort.java'
 MOD_MAX_KIT = 1 << 20   # ModKits.MAX_KIT
 MOD_PORT = re.compile('[a-z0-9-]{1,32}')
+CATALOG = 'peanuts/catalog'   # the mods the app offers under Get mods (BUILD-KITS.md, "The catalogue"), one file an entry
+CATALOG_HEAD = '# catalog entry\tformat 1'
+STATES = ('works', 'broken', 'port', 'build', 'untested')   # a status row's state (ModCatalog.Status)
+LICENSES = ('download-install', 'ask-ok')   # what the mod's makers allow: download and install by a player, or more, asked and answered
+OLD_ROW = re.compile(r'[a-z]{1,16}\t[0-9A-F]{16}\t[a-z0-9-]{1,32}\t[^\t]+(\t.*)?')   # the shape every row needs, or an app of 0.1.10 or later drops the whole list
 VERSION = re.compile(r'(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})')
 AUTHORS = r'([A-Za-z0-9][A-Za-z0-9-]{0,38}(,[A-Za-z0-9][A-Za-z0-9-]{0,38})*)?'   # GitHub logins
 # Gradle's default excludes (Ant's DirectoryScanner list): a Zip task such as nxPackTools leaves these out, nxKits' own walk of a folder does not
@@ -199,16 +206,16 @@ def tools_files(repo, g, mode, r, files=None, apk=True):
     inc = [ant(p.replace('$it', g)) for m, scope, p in r['include'] if m == mode and (apk or scope == 'all')]
     out = {}
     for sub, f in (files if files is not None else walk(repo, g)).items():
-        path = f'dm/games/{g}/{sub}'
+        path = f'{TOOLS_GAMES}{g}/{sub}'
         if any(x.match(path) for x in inc) and not any(x.match(path) for x in r['exclude']):
             out[path] = f
     return out
 
 
 def kit_files(repo, g, r, files=None):
-    """What nxKits puts of dm/games/<g>/ into the game's kit: its data, patches.tsv and the files its rows name too, and no code (patches.py comes with the
+    """What nxKits puts of dm/games/<g>/ into the game's kit (under KIT_GAMES): its data, patches.tsv and the files its rows name too, and no code (patches.py comes with the
     APK's tools.zip)"""
-    return {f'dm/games/{g}/{sub}': f for sub, f in (files if files is not None else walk(repo, g)).items()
+    return {f'{KIT_GAMES}{g}/{sub}': f for sub, f in (files if files is not None else walk(repo, g)).items()
             if sub not in r['skip_top'] and not set(sub.split('/')) & r['skip_part'] and not sub.endswith('.py') and not sub.startswith('mod_ports/')}
 
 
@@ -352,7 +359,7 @@ def kit_tsv(g, files, hashes=None, shaders=True):
     names = sorted(files)
     hashes = hashes or {n: sha(files[n]) for n in names}
     digest = lambda part: sha(''.join(f'{n}\t{hashes[n]}\n' for n in names if n.startswith(part) and not is_delta(n)).encode('utf-8'))
-    build, play = digest('dm/games/'), digest('profiles/')
+    build, play = digest(KIT_GAMES), digest('profiles/')
     profile = files.get(f'profiles/{g}.profile.bin')
     head = ['format\t1', f'title_id\t{g}', f'profile_schema\t{profile[:8].hex() if profile else ""}', f'build\t{build}', f'play\t{play}']
     head += [f'shader_inputs\t{shader_inputs(g, files)}'] * shaders
@@ -363,7 +370,7 @@ def shader_inputs(g, files):
     """A kit's shader inputs digest from its own files, as build.gradle's shaderInputsOf makes it from the tree for the game index: a guest Vulkan game's lock
     (guest_spirv, guest_vulkan), else dmsh_chain.py's inputs (its shader tables and game.tsv's nvn_* and shader_* rows), which a library's inputs.tsv names.
     The app checks the pack's library and a newer kit against it (Pack.libraryProblem, Kits.fix)"""
-    gd = f'dm/games/{g}/'
+    gd = f'{KIT_GAMES}{g}/'
     for key, form in (('guest_spirv', 'spirv'), ('guest_vulkan', 'vulkan')):
         rows = [line.rstrip('\t').split('\t')[1:] for line in files.get(gd + 'game.tsv', b'').decode('utf-8').splitlines() if line.startswith(key + '\t')]
         if rows:
@@ -391,7 +398,7 @@ def kit_listing(path, g):
     """A kit's kit.tsv file rows {path: SHA-256} and its game.tsv"""
     _, files = read_kit(path)
     rows = [line.split('\t') for line in files.get('kit.tsv', b'').decode('utf-8').splitlines()]
-    return {c[1]: c[2] for c in rows if c[0] == 'file' and len(c) == 3}, files.get(f'dm/games/{g}/game.tsv', b'')
+    return {c[1]: c[2] for c in rows if c[0] == 'file' and len(c) == 3}, files.get(f'{KIT_GAMES}{g}/game.tsv', b'')
 
 
 # ----- shader delta manifests (BUILD-KITS.md, "Shader updates")
@@ -404,7 +411,7 @@ VK_HEADER = 'dm/gfx/nvn/dmsh_chain_vk.h'   # DMSH_VK_CHAIN: the translator versi
 def is_delta(name):
     """Whether a kit file is its game's shader delta manifest, which neither the build nor the play digest counts: it shortens the shader update after an app
     update and changes no library (vk_android_build.py checks every kept entry against it), so a kit that only gains one asks no phone to rebuild (Kits.fix)"""
-    return name.startswith('dm/games/') and name.endswith('/' + DELTA)
+    return name.startswith(KIT_GAMES) and name.endswith('/' + DELTA)
 
 
 def delta_only(a, b):
@@ -417,7 +424,7 @@ def kit_delta(repo, g, files):
     manifest_problems: every line one of its fixed hex forms, so no path or name rides along) and of this game. One the phones of this tree cannot use (another
     translator version or other shader inputs: they translate every shader, as without one) is named on stderr and not refused, since a chain bump makes every
     manifest so until each is published again"""
-    text = files.get(f'dm/games/{g}/{DELTA}')
+    text = files.get(f'{KIT_GAMES}{g}/{DELTA}')
     if text is None:
         return []
     if str(REPO / 'dm/gfx/tools') not in sys.path:
@@ -496,13 +503,13 @@ def check_kit(repo, d, row, r, seeds, generated, allow_dev_seeds):
         out.append(f'{g}: kit.tsv is not what nxKits writes for these files')
     if build != row['build'] or play != row['play']:
         out.append(f'{g}: the manifest\'s build or play digest is not the kit\'s (build {build}, play {play})')
-    prefix, play_names = f'dm/games/{g}/', {f'profiles/{g}.{x}' for x in PLAY}
+    prefix, play_names = f'{KIT_GAMES}{g}/', {f'profiles/{g}.{x}' for x in PLAY}
     out += [f'{g}: {n} is neither in the game\'s folder nor one of its play files' for n in sorted(files) if not n.startswith(prefix) and n not in play_names]
     out += [f'{g}: {n} is code, which only the APK brings' for n in sorted(files) if n.endswith(('.py', '.pyc'))]
     out += kit_delta(repo, g, files)
     out += table_problems(g, files)
-    # the game's folder: exactly what a bundled tools.zip takes of it from this tree, but its code
-    bundled = {path: sha(f.read_bytes()) for path, f in tools_files(repo, g, 'bundled', r).items() if not path.endswith('.py')}
+    # the game's folder: exactly what a bundled tools.zip takes of it from this tree, but its code (kit entries use KIT_GAMES)
+    bundled = {KIT_GAMES + path[len(TOOLS_GAMES):]: sha(f.read_bytes()) for path, f in tools_files(repo, g, 'bundled', r).items() if not path.endswith('.py')}
     out += [f'{g}: {x}' for x in compare(bundled, {n: sha(b) for n, b in files.items() if n.startswith(prefix)}, 'the tree (tools.zip)', 'the kit')]
     # the play files: profile.bin and seed always, programs with a vk_programs.bin
     for x in ('profile.bin', 'seed'):
@@ -529,7 +536,7 @@ def table_problems(g, files):
     """The kit's patch tables (dm/games/<g>/patches.tsv: data, a kit carries them; a fix may change them) read with the rewriter's own strict reader
     (nso_match.read_patch_table) against the kit's game.tsv and the files its rows name, as the phone's packer reads them after Kits.place: what it refuses,
     and each named file the kit lacks, [] for none or a good one"""
-    prefix = f'dm/games/{g}/'
+    prefix = f'{KIT_GAMES}{g}/'
     tables, game = files.get(prefix + 'patches.tsv'), files.get(prefix + 'game.tsv')
     if tables is None:
         return []
@@ -719,11 +726,11 @@ def equivalence(repo, games):
         if 'game.tsv' not in files:
             out.append(f'{g}: no dm/games/{g}/game.tsv')
             continue
-        hashes = {f'dm/games/{g}/{sub}': sha(f.read_bytes()) for sub, f in files.items()}
-        prefix = f'dm/games/{g}/'
+        hashes = {f'{TOOLS_GAMES}{g}/{sub}': sha(f.read_bytes()) for sub, f in files.items()}
+        prefix, kit_prefix = f'{TOOLS_GAMES}{g}/', f'{KIT_GAMES}{g}/'
         bundled = {p: hashes[p] for p in tools_files(repo, g, 'bundled', r, files)}
         placed = {p: hashes[p] for p in tools_files(repo, g, 'remote', r, files) if not p.startswith(prefix) or p.endswith('.py')}   # place keeps only the code
-        placed.update({p: hashes[p] for p in kit_files(repo, g, r, files) if p.startswith(prefix)})
+        placed.update({prefix + p[len(kit_prefix):]: hashes[prefix + p[len(kit_prefix):]] for p in kit_files(repo, g, r, files) if p.startswith(kit_prefix)})
         out += [f'{g}: {x}' for x in compare(bundled, placed, 'a bundled tools.zip', 'a remote one with the kit placed')]
         # the files its patches.tsv names are read beside it: both APKs must have each, or the game builds without its variant or frame step
         named = table_files(files['patches.tsv'].read_text(encoding='utf-8', errors='replace')) if 'patches.tsv' in files else {}
@@ -1073,7 +1080,7 @@ def check_baselines(repo, d, app, rows):
     game without a baseline row (0) through, and a gate that retires later changes no game.tsv, so nxGenericProfiles does not run game.py again"""
     if str(REPO / 'dm/tools') not in sys.path:
         sys.path.insert(0, str(REPO / 'dm/tools'))   # here, not at the top: the subcommands that check no floor run without dm/tools
-    import env_switches  # the default gates' table and the window F to E (docs/development.md "Default gates")
+    import env_switches  # the default gates' table and the window F to E (peanuts-docs/development/development.md "Default gates")
     floor, out = env_switches.window(repo)[0], []
     for g, row in rows.items():
         b = row.get('baseline')
@@ -1085,7 +1092,7 @@ def check_baselines(repo, d, app, rows):
         except Problem:
             continue   # no kit, or not a zip: check_kit says so
         try:
-            kit = game_baseline(files.get(f'dm/games/{g}/game.tsv', b''), f'{g}: its kit\'s game.tsv')
+            kit = game_baseline(files.get(f'{KIT_GAMES}{g}/game.tsv', b''), f'{g}: its kit\'s game.tsv')
         except Problem as e:
             out.append(str(e))
             continue
@@ -1154,7 +1161,7 @@ def reader_knows(repo):
 def kit_holds(g, files):
     """What of FIRSTS a kit's files hold, as (what, name): its patches.tsv's format, row kinds, binding keys and rules, and its profile.bin's form"""
     out = set()
-    tables, profile = files.get(f'dm/games/{g}/patches.tsv'), files.get(f'profiles/{g}.profile.bin')
+    tables, profile = files.get(f'{KIT_GAMES}{g}/patches.tsv'), files.get(f'profiles/{g}.profile.bin')
     first = True
     for line in (tables or b'').decode('utf-8', 'replace').split('\n'):
         if not line.strip() or line.startswith('#'):
@@ -1400,7 +1407,7 @@ def mod_notes(repo, title, port):
 # ----- mod kits: a kit and the list
 
 def mod_entry(title, port):
-    return f'dm/games/{title}/mod_ports/{port}.tsv'
+    return f'{KIT_GAMES}{title}/mod_ports/{port}.tsv'
 
 
 def mod_kit_tsv(title, port, version, needs, recipe):
@@ -1456,6 +1463,75 @@ def mod_read_list(path):
     return kits, mods, notes + [(x,) for x in later]
 
 
+# ----- the catalogue (BUILD-KITS.md, "The catalogue"): peanuts/catalog/<title ID>/<entry>.tsv into the list's entry rows
+
+def https(u):
+    """Whether u is an https link the app opens: a host, no spaces, no user part"""
+    return bool(re.fullmatch(r'https://[a-z0-9.-]+\.[a-z]{2,}(/[^\s@]*)?', u))
+
+
+def catalog_entry(repo, path):
+    """An entry file's rows for the list, (entry, title ID, entry, field, value...); Problem with what is wrong"""
+    path = Path(path)
+    title, name = path.parent.name, path.stem
+    where = f'{CATALOG}/{title}/{path.name}'
+    if not ID.fullmatch(title) or not MOD_PORT.fullmatch(name):
+        raise Problem(f'{where}: not {CATALOG}/<title ID>/<entry>.tsv with an entry of a-z, 0-9 and -')
+    lines = path.read_bytes().decode('utf-8').replace('\r\n', '\n').split('\n')
+    if lines[0] != CATALOG_HEAD:
+        raise Problem(f'{where}: its first line is not "{CATALOG_HEAD.replace(chr(9), " ")}"')
+    rows, seen = [], {}
+    ports = {port for t, port, _ in mod_recipes(repo) if t == title}
+    for n, line in enumerate(lines[1:], 2):
+        if not line or line.startswith('#'):
+            continue
+        c = line.split('\t')
+        f, v = c[0], c[1:]
+        bad = lambda why: Problem(f'{where}:{n}: {why}')
+        if not v or any(not x or x != x.strip() for x in v):
+            raise bad('a field without a value, or with spaces around one')
+        if any(g in x for x in v for g in ('\u00b7', '\u2013', '\u2014', '\u2022')):
+            raise bad('no dashes or separator glyphs in words for players')
+        if f in ('name', 'by') and len(v) == 1:
+            pass
+        elif f == 'site' and len(v) == 1 and https(v[0]):
+            pass
+        elif f == 'license' and len(v) == 1 and v[0] in LICENSES:
+            pass
+        elif f == 'kit' and len(v) == 1:
+            if v[0] not in ports:
+                raise bad(f'no mod port {v[0]} for {title} (dm/games/{title}/mod_ports/)')
+        elif f == 'source' and v[0] == 'page' and len(v) == 2 and https(v[1]):
+            pass
+        elif f == 'status' and len(v) in (6, 7) and VERSION.fullmatch(v[0]) and VERSION.fullmatch(v[1]) and v[2] in STATES and re.fullmatch(r'\d{4}-\d{2}-\d{2}', v[3]):
+            if v[2] == 'works' and v[4] == '-':
+                raise bad('works needs the device it was played on')
+        else:
+            raise bad(f'not a field this format has, or not in its form: {f}')
+        if f not in ('source', 'status') and f in seen:
+            raise bad(f'{f} twice')
+        seen[f] = v
+        rows.append(('entry', title, name, f, *v))
+    for f in ('name', 'by', 'license', 'source', 'status'):
+        if f not in seen:
+            raise Problem(f'{where}: no {f} row')
+    if any(r[3] == 'status' and r[6] == 'port' for r in rows) and 'kit' not in seen:
+        raise Problem(f'{where}: a status port needs the kit row that converts the mod')
+    for r in rows:
+        if not OLD_ROW.fullmatch('\t'.join(r)):
+            raise Problem(f'{where}: a row an app of 0.1.10 or later would not read: {r}')
+    return rows
+
+
+def catalog_rows(repo, only=()):
+    """Every entry of the tree, as the list's lines, by title ID and entry"""
+    out = []
+    for p in sorted((Path(repo) / CATALOG).glob('*/*.tsv')):
+        if not only or p.parent.name in only:
+            out += ['\t'.join(r) for r in catalog_entry(repo, p)]
+    return out
+
+
 # ----- mod kits: the commands
 
 def mod_make(repo, only=()):
@@ -1482,6 +1558,7 @@ def mod_make(repo, only=()):
         out[name] = data
         mods += [({'name': 'mod'}.get(c[0], c[0]), title, port, c[1]) for c in sorted((c for c in mod_rows(text) if c[0] in ('name', 'match')), key=lambda c: c[0] != 'name')]
         notes += [(title, port, x['version'], *n) for x in (v, *older) for n in x['notes']]
+    notes += [(line,) for line in catalog_rows(repo, only)]   # the catalogue's entry rows: a kind an earlier app passes over
     return out, mod_list_text(kits, mods, notes)
 
 
@@ -1520,7 +1597,8 @@ def mod_merge(published, new):
     kits, mods, notes = mod_read_list(new)
     kits = [r for r in kits if version_key(r['version']) >= (1, 0, 0)]
     ports = {(r['title'], r['port']) for r in kits}
-    mods, notes = [r for r in mods if r[1:3] in ports], [n for n in notes if n[:2] in ports and version_key(n[2]) >= (1, 0, 0)]
+    later = [n for n in notes if len(n) == 1]   # later kinds of rows as the tree has them: its catalogue is the one published, entries taken out go
+    mods, notes = [r for r in mods if r[1:3] in ports], [n for n in notes if len(n) > 1 and n[:2] in ports and version_key(n[2]) >= (1, 0, 0)] + later
     if not published:
         return mod_list_text(kits, mods, notes)
     old, old_mods, old_notes = mod_read_list(published)
@@ -1532,7 +1610,7 @@ def mod_merge(published, new):
         if k not in have:
             kits.append(r)
     mods += [r for r in old_mods if not any(x[1:3] == r[1:3] for x in mods)]
-    notes += [n for n in old_notes if len(n) == 1 or not any(x[:3] == n[:3] for x in notes)]
+    notes += [n for n in old_notes if len(n) == 1 and not n[0].startswith('entry\t') and n not in notes or len(n) > 1 and not any(x[:3] == n[:3] for x in notes)]
     return mod_list_text(kits, mods, notes)
 
 

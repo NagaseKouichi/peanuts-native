@@ -35,7 +35,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The control interface's commands (peanuts/docs/CONTROL.md). {@link Command}, the activity only adb's shell may start, hands each command to
+ * The control interface's commands (peanuts-docs/development/CONTROL.md). {@link Command}, the activity only adb's shell may start, hands each command to
  * {@link #receive}. A command that needs no screen runs there and then. One that works on the launcher's screen waits in a queue inside this process while
  * the launcher is brought to the front with a plain intent; the launcher takes commands only from that queue ({@link #attach}), never from an intent's
  * extras, so another app that starts the exported launcher cannot make one up. Every command calls what the matching tap calls.
@@ -272,7 +272,7 @@ public final class Ctl {
             case "job": pause(r, res); break;
             case "game": {
                 String a = r.action();
-                if (a.equals("stop")) stopGame(res); else if (a.equals("ctl")) gameCtl(r, res); else gameLive(r, res);   // gameLive: pending until the game answers
+                if (a.equals("stop")) stopGame(res); else if (a.equals("ctl")) gameCtl(r, res); else gameLive(r, res);   // stopGame, gameLive: pending until the game answers
                 break;
             }
             case "companion": {   // pending until its thread has the answer; a change is in the library rows of the write that follows
@@ -328,7 +328,7 @@ public final class Ctl {
         boolean fill = ch.key.equals("display") && Integer.valueOf(2).equals(ch.value);
         if (fill && !Up.fillable(app, id)) throw new Request.Bad("not_for_this_game", "This game has no Fill. Display offers Fit and Stretch.");
         Up.apply(app, ch, id);
-        res.ok(null).put("key", ch.key).put("stored", ch.value == null ? "default" : ch.key.equals("display") ? Settings.DISPLAYS.get((Integer) ch.value) : ch.value).put("effective", ch.effective);
+        res.ok(null).put("key", ch.key).put("stored", ch.value == null ? "default" : ch.key.equals("display") ? Settings.DISPLAYS.get((Integer) ch.value) : ch.key.equals("menu_layout") ? Settings.MENU_LAYOUTS.get((Integer) ch.value) : ch.value).put("effective", ch.effective);
         if (own) res.put("title_id", id);
         Object now = Up.resolved(app, ch.key, id);
         if (now != null) res.put("resolved", now);   // what the game (every game, without title_id) starts with, the default worked out
@@ -336,6 +336,8 @@ public final class Ctl {
             res.put("label", Up.displayLabel(app, id));
             if (fill && Up.fillUntested(id)) res.ok("Fill is untested on this game. It may look wrong or not start. Set display to fit to go back.").put("untested", true);
         }
+        if (ch.key.equals("menu_layout") && Integer.valueOf(PeanutsPrefs.LAYOUT_BOTTOM).equals(ch.value) && !dev.peanuts.Companion.hasSecondDisplay(app))
+            res.ok("Stored, but this device has no second screen now, so the in-game menu shows at the right until it has one.");
         if (ch.key.equals("bottom_screen_games") && !PeanutsPrefs.bottomScreen(app)) res.ok("Stored, but the bottom screen is off in Settings › Library, so games do not use it until it is on.");
     }
 
@@ -369,9 +371,12 @@ public final class Ctl {
     }
 
     /**
-     * game, do=stop: what the in-game panel's Stop does to the process, from outside it: the run's record gets the player's "stopped" line (so the launcher
-     * shows no "stopped unexpectedly" notice), then the process named by that record is ended. Only that process: a game process the record does not name
-     * is left alone.
+     * game, do=stop: the in-game panel's Stop, from outside the game. The game is asked to do it itself (GameLink.stop: marked as stopped by the player, the
+     * play time written, its screen finished, then its process ended), and the result stays pending until it answers. Ending the process from here instead
+     * left its screen in the task, and on some phones Android restarted the game for it at once (the Odin 2: every Stop). When the game does not answer in
+     * GameLive.ANSWER_MS (its screen is starting, or it hangs) the process named by the run's record is ended from here, as before: the record gets the
+     * player's "stopped" line first (so the launcher shows no "stopped unexpectedly" notice). Only that process: a game process the record does not name is
+     * left alone.
      */
     private static void stopGame(Result res) throws Request.Bad {
         int pid = gamePid();
@@ -379,13 +384,36 @@ public final class Ctl {
             if (GameReturn.processAlive(app, ":game", -1)) throw new Request.Bad("no_record", "A game process runs but its run record does not name it, so it is not ended from here. Stop it in the game's own panel.");
             throw new Request.Bad("not_running", "No game runs.");
         }
+        Intent i = new Intent(GameLive.ACTION).setPackage(app.getPackageName()).addFlags(Intent.FLAG_RECEIVER_FOREGROUND).putExtra("do", GameLive.STOP);
+        boolean[] over = {false};
+        Runnable late = () -> {
+            if (over[0]) return;
+            over[0] = true;
+            try { killGame(pid, res); } catch (Request.Bad e) { res.fail(e.code, e.getMessage()); }
+            done(res);
+        };
+        app.sendOrderedBroadcast(i, null, new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent x) {
+                if (over[0]) return;   // answered after the wait ended: the process was ended from here already
+                over[0] = true;
+                UI.removeCallbacks(late);
+                if (getResultCode() == Activity.RESULT_OK) res.ok("The game was stopped as its panel's Stop does: marked as stopped by the player, its play time written, then its screen and process ended. Unsaved progress is lost.").put("pid", pid).put("answered", true);
+                else try { killGame(pid, res); } catch (Request.Bad e) { res.fail(e.code, e.getMessage()); }   // no receiver: the game's screen is not there
+                done(res);
+            }
+        }, UI, Activity.RESULT_CANCELED, null, null);
+        UI.postDelayed(late, GameLive.ANSWER_MS);
+    }
+
+    /** The game's process ended from the launcher's: the stop without the game's answer */
+    private static void killGame(int pid, Result res) throws Request.Bad {
         try {
             Files.write(new File(app.getFilesDir(), "last-exit.txt").toPath(), "state=stopped\n".getBytes(StandardCharsets.UTF_8), StandardOpenOption.APPEND);
         } catch (IOException e) {
-            throw new Request.Bad("unwritable", "The run's record could not be marked as stopped, so the game is left running: " + e.getMessage());
+            throw new Request.Bad("unwritable", "The game did not answer, and the run's record could not be marked as stopped, so the game is left running: " + e.getMessage());
         }
         android.os.Process.killProcess(pid);
-        res.ok("The game was stopped as its panel's Stop does: marked as stopped by the player, then its process ended. Unsaved progress is lost.").put("pid", pid);
+        res.ok("The game did not answer, so its process was ended from the launcher (marked as stopped by the player first). Unsaved progress is lost.").put("pid", pid).put("answered", false);
     }
 
     /**

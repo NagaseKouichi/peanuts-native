@@ -8,6 +8,16 @@ typedef struct { int work, tc_flag, tc_cb, tc_cb_ud, tc_ud; } swkbd_layout_t;   
 extern swkbd_layout_t g_swkbd_layout;
 void swkbd_layout_read(const uint32_t *init_utf8, const uint32_t *tc_cb, const uint32_t *tc_cb_ud);
 void *guest_sym(const char *name) { (void)name; return NULL; }   // loader.c; the HLE entry asks it for the SDK's setters, which the cases below hand to swkbd_layout_read directly
+void *swkbd_ikb_hook(const char *name);
+static int g_ikb_rel, g_ikb_u16, g_ikb_u8, g_ikb_u8_len, g_ikb_u8_cur;
+static char g_ikb_u8_str[64];
+static void ikb_on_rel(void) { g_ikb_rel++; }
+static void ikb_on_u16(const void *a) { (void)a; g_ikb_u16++; }
+static void ikb_on_u8(const void *a) {
+    const uint8_t *b = a; g_ikb_u8++;
+    snprintf(g_ikb_u8_str, sizeof g_ikb_u8_str, "%s", (const char *)b);
+    memcpy(&g_ikb_u8_len, b + 0x7d4, 4); memcpy(&g_ikb_u8_cur, b + 0x7e0, 4);
+}
 int front_text_input(const char *t, const char *s, const char *g, const char *i, int m, char *o, int c) { (void)t; (void)s; (void)g; (void)i; (void)m; (void)o; (void)c; return -1; }
 
 static int fails, checks;
@@ -171,6 +181,72 @@ int main(void) {
     printf("14 an SDK without the setters keeps the first layout and no text check\n");
     swkbd_layout_read(NULL, NULL, NULL);
     CHECK(g_swkbd_layout.work == 0x4d0 && g_swkbd_layout.tc_flag == -1, "defaults: work %#x flag %d", g_swkbd_layout.work, g_swkbd_layout.tc_flag);
+    // PEANUTS end
+
+
+    // PEANUTS begin: InlineKeyboard UTF-8 dispatch, delay countdown, and ikb_word_guard (cases 15 to 17)
+    {
+        void (*ikb_appear)(void *, const void *) = swkbd_ikb_hook("Appear");
+        int (*ikb_calc)(void *) = swkbd_ikb_hook("Calc");
+        void (*ikb_set_enter)(void *, void *) = swkbd_ikb_hook("SetEnter");
+        void (*ikb_set_enter_u8)(void *, void *) = swkbd_ikb_hook("SetEnterU8");
+        void (*ikb_set_u8_mode)(void *, unsigned) = swkbd_ikb_hook("SetUtf8Mode");
+        void (*ikb_set_rel)(void *, void *) = swkbd_ikb_hook("SetReleased");
+        Result (*ikb_set_words)(void *, const void *) = swkbd_ikb_hook("SetWords");
+        Result (*ikb_unset_words)(void *) = swkbd_ikb_hook("UnsetWords");
+
+        printf("15 InlineKeyboard UTF-8 dispatch + SetUtf8Mode avoids double-firing UTF-16 and handles multi-byte text\n");
+        char kb1[16] = {0}, appear_arg[0x40] = {0};
+        int32_t max10 = 10; memcpy(appear_arg + 0x20, &max10, 4);
+        g_ikb_u16 = g_ikb_u8 = g_ikb_u8_len = g_ikb_u8_cur = 0; g_ikb_u8_str[0] = 0;
+        ikb_set_enter(kb1, (void *)ikb_on_u16);
+        ikb_set_enter_u8(kb1, (void *)ikb_on_u8);
+        ikb_set_u8_mode(kb1, 1);
+        setenv("DM_KBD", "Caf\xC3\xA9", 1);
+        ikb_appear(kb1, appear_arg);
+        ikb_calc(kb1);
+        unsetenv("DM_KBD");
+        CHECK(g_ikb_u8 == 1 && g_ikb_u16 == 0 && !strcmp(g_ikb_u8_str, "Caf\xC3\xA9") && g_ikb_u8_len == 4 && g_ikb_u8_cur == 4,
+              "utf8 dispatch: u8=%d u16=%d str='%s' len=%d cur=%d", g_ikb_u8, g_ikb_u16, g_ikb_u8_str, g_ikb_u8_len, g_ikb_u8_cur);
+
+        printf("16 InlineKeyboard DM_SWKBD_INLINE_DELAY counts down Calc ticks before prompting\n");
+        char kb2[16] = {0};
+        g_ikb_u8 = 0;
+        ikb_set_enter_u8(kb2, (void *)ikb_on_u8);
+        ikb_set_u8_mode(kb2, 1);
+        setenv("DM_KBD", "Delay", 1);
+        setenv("DM_SWKBD_INLINE_DELAY", "3", 1);
+        ikb_appear(kb2, appear_arg);
+        ikb_calc(kb2); int after1 = g_ikb_u8;
+        ikb_calc(kb2); int after2 = g_ikb_u8;
+        ikb_calc(kb2); int after3 = g_ikb_u8;
+        unsetenv("DM_SWKBD_INLINE_DELAY"); unsetenv("DM_KBD");
+        CHECK(after1 == 0 && after2 == 0 && after3 == 1, "delay countdown: after1=%d after2=%d after3=%d", after1, after2, after3);
+
+        printf("17 InlineKeyboard ikb_word_guard gates UnsetUserWordInfo and empty SetUserWordInfo\n");
+        char kb3[16] = {0}, words_nonempty[24] = {0}, words_empty[24] = {0};
+        const void *dummy_words = kb3; int32_t cnt = 2;
+        memcpy(words_nonempty + 0x08, &dummy_words, 8); memcpy(words_nonempty + 0x10, &cnt, 4);
+        g_ikb_rel = 0;
+        ikb_set_rel(kb3, (void *)ikb_on_rel);
+        ikb_unset_words(kb3); ikb_calc(kb3);
+        int rel_unset_without_words = g_ikb_rel;
+        g_ikb_rel = 0;
+        ikb_set_words(kb3, words_nonempty);
+        ikb_set_words(kb3, words_empty); ikb_calc(kb3);
+        int rel_empty_after_words = g_ikb_rel;
+        g_ikb_rel = 0;
+        ikb_set_words(kb3, words_nonempty);
+        ikb_unset_words(kb3); ikb_calc(kb3);
+        int rel_unset_after_words = g_ikb_rel;
+#if defined(DM_GAME_IKB_WORD_GUARD) && DM_GAME_IKB_WORD_GUARD
+        CHECK(rel_unset_without_words == 0 && rel_empty_after_words == 1 && rel_unset_after_words == 1,
+              "guard ON: unset_no_words=%d empty_after=%d unset_after=%d", rel_unset_without_words, rel_empty_after_words, rel_unset_after_words);
+#else
+        CHECK(rel_unset_without_words == 1 && rel_empty_after_words == 0 && rel_unset_after_words == 1,
+              "guard OFF: unset_no_words=%d empty_after=%d unset_after=%d", rel_unset_without_words, rel_empty_after_words, rel_unset_after_words);
+#endif
+    }
     // PEANUTS end
 
     printf("%s: %d/%d\n", fails ? "FAILED" : "all passed", checks - fails, checks);

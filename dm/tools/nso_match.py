@@ -269,7 +269,7 @@ def resolve(image, text_end, rules, report=print, outcomes=None, red=True):
 PATCH_TABLE = 'patches.tsv'
 PATCH_TABLE_FORMAT = '1'
 TABLE_KINDS = ('CUTS', 'OBS', 'CAPABILITIES', 'VARIANT_CUTS', 'MATCH_CUTS', 'FRAME_STEP', 'BINDING', 'RULES', 'RULE_COUNTS')
-PATCH_RULES = ('unity_tsb',)   # the rewriter's rules a profile may opt in to with a `rule` row (patch_nso.py: unity_tsb_sites)
+PATCH_RULES = ('unity_tsb', 'ue3_task_ring', 'ue3_gmalloc')   # the rewriter's rules a profile may name with a `rule` row (patch_nso.py: unity_tsb_sites, ue3_ring_sites, ue3_gmalloc_sites)
 BINDING_KEYS = ('what', 'now', 'goal', 'purpose', 'why', 'blocked', 'kept', 'checked')
 
 
@@ -426,6 +426,10 @@ def frame_step_program(ops, blocks=None):
                 ctx.put(off, [B(off, start)], SITE_STUB + why)
             else: raise AssertionError(op)
     frame_step.ops = ops   # the program, for docs and tests
+    # whether the stubs read the frame step state page (an adrp of it, a render-scale stub, a step_reloc_site's on/off test): only then does the rewriter reserve
+    # the page and name it to the host (patch_nso.py "Frame step in whole vsyncs"); rows that never read it are stubs without a frame clock, written through the
+    # same byte-checked sites and patch area (a build-gated code fix that does not fit at its site)
+    frame_step.reads_state = any(op[0] in ('render_scale', 'reloc_site') or (op[0] == 'adrp' and op[2] is None) for op in ops)
     return frame_step
 
 
@@ -515,7 +519,7 @@ def read_patch_table(path, builds=None, modules=None):
         elif k == 'rule':
             if c[0] not in PATCH_RULES: bad(n, f'rule {c[0]!r}: one of {", ".join(PATCH_RULES)}')
             once(n, ('rule', c[0]))
-            if len(c) == 3:   # rule <name> <count> <reason>: the loads the rule must change in the module it reaches (patch_nso.py unity_tsb_red)
+            if len(c) == 3:   # rule <name> <count> <reason>: the loads (sites for ue3_task_ring, setups for ue3_gmalloc) the rule must change in the module it reaches (patch_nso.py unity_tsb_red, ue3_ring_red, ue3_gmalloc_red)
                 if not re.fullmatch(r'[1-9][0-9]*', c[1]): bad(n, f'rule {c[0]}: count {c[1]!r}, a whole number from 1, no leading zeros')
                 tables.setdefault('RULE_COUNTS', {})[c[0]] = int(c[1])
             tables.setdefault('RULES', {})[c[0]] = reason(n, c[-1])

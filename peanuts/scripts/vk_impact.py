@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a change to the shader translator does to the games you have (CONTRIBUTING.md, "The shader chain"): each game's Android shader library built at
 the merge base of <base> and <head> and at <head>, and its entries compared by the entry hash a phone's delta update keeps an entry by
-(dm/gfx/tools/vk_android_delta.py, android/SHADERS.md#delta-updates). It prints how many entries change per game and in which stage, and writes those
+(dm/gfx/tools/vk_android_delta.py, peanuts-docs/development/android/SHADERS.md#delta-updates). It prints how many entries change per game and in which stage, and writes those
 counts (no hashes, no game data) to <work>/reports/<merge base>..<head>.tsv, which `pr_ready.py --impact --vk-work <work>` and
 `regress.py impact --vk-work <work>` show. It never refuses a change.
 
@@ -74,7 +74,9 @@ def in_tree(t, game_path, gwork, key, every, jobs, tag):
     exe, romfs = pack_dump.version_part(Path(game_path), vers, ver, 'exefs'), pack_dump.version_part(Path(game_path), vers, ver, 'romfs')
     a = argparse.Namespace(shader_python=None, pack_ver=ver, dlc_count=len(dlc), program=0, J=jobs)
     pkg, cache, swork = gwork / f'pkg-{key}', gwork / f'lib-{key}', gwork / f'work-{key}'
-    if not pkg.is_dir(): pa.split_shaders(a, g, pack_dump.version_dir(Path(game_path), vers, ver), pkg, (romfs, exe), list(dlc.values()))
+    # the add-ons as split_shaders takes them at this revision: (index, root) pairs since indexed_aoc (#2857), the roots alone before
+    aoc = pa.indexed_aoc(dlc, app if isinstance(app, int) else int(app, 16)) if hasattr(pa, 'indexed_aoc') else list(dlc.values())
+    if not pkg.is_dir(): pa.split_shaders(a, g, pack_dump.version_dir(Path(game_path), vers, ver), pkg, (romfs, exe), aoc)
     keys = pa.selected_keys(g.dir)
     absent = pa.absent_optional(g, pkg, ver)
     if every > 1:   # a sample of the set the phone builds, without the keys this dump lacks

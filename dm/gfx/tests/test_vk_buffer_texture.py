@@ -44,7 +44,7 @@ GOOD = HEAD + '''
                OpReturn
                OpFunctionEnd
 '''
-# a separate texel buffer array and sampler array joined by OpSampledImage, as Ryujinx's fallback arrays (tex_dyn_slots) are read: the join becomes a copy of the image
+# a separate texel buffer array and sampler array joined by OpSampledImage, as Ryujinx's fallback arrays are read: the join becomes a copy of the image
 DYN = '''
                OpCapability Shader
                OpCapability SampledBuffer

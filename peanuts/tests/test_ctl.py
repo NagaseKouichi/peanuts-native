@@ -1,4 +1,4 @@
-"""The adb control interface's plain-Java parts (peanuts/docs/CONTROL.md; dev.peanuts.ctl's Request, Settings, Result, Json, ExitRecord): which commands and
+"""The adb control interface's plain-Java parts (peanuts-docs/development/CONTROL.md; dev.peanuts.ctl's Request, Settings, Result, Json, ExitRecord): which commands and
 arguments are taken, which setting values are stored, and that what goes into status.json is JSON a script can read. javac/java only, the pattern of
 test_mod_store.py."""
 import json
@@ -262,7 +262,7 @@ class CtlTest(unittest.TestCase):
         self.assertIn('CompanionImport.install(c, f, f.getName(), id, confirm, null)', cmd)   # the screen's own install, not a second one
         self.assertIn('new Request.Bad("no_file"', cmd)
         self.assertIn('new Request.Bad("needs_confirm", e.getMessage() + " Add -e confirm true to install it anyway.")', cmd)
-        doc = (REPO / 'peanuts/docs/CONTROL.md').read_text(encoding='utf-8')
+        doc = (REPO / 'peanuts-docs/development/CONTROL.md').read_text(encoding='utf-8')
         self.assertIn('-e cmd companion -e do install -e path ', doc)
         for code in ('no_file', 'not_companion', 'damaged', 'wrong_title', 'needs_newer_app'):   # CompanionFile.Refused's codes and the file's own
             self.assertIn(f'| `{code}` |', doc, code)
@@ -277,7 +277,7 @@ class CtlTest(unittest.TestCase):
         body = up[up.index('static String pageOf('):]; body = body[:body.index('\n    }')]
         pages = set(re.findall(r'"([a-z]+)"', body)) - {'settingsGame', 'settingsPage', 'advancedOpen'}
         self.assertEqual(pages, {'home', 'settings', 'game', 'advanced'})
-        row = next(l for l in (REPO / 'peanuts/docs/CONTROL.md').read_text(encoding='utf-8').splitlines() if l.startswith('| `screen`'))
+        row = next(l for l in (REPO / 'peanuts-docs/development/CONTROL.md').read_text(encoding='utf-8').splitlines() if l.startswith('| `screen`'))
         for p in pages: self.assertIn(f'`{p}`', row)
         main = (REPO / 'android/app/src/main/java/dev/nxnative/android/MainActivity.java').read_text(encoding='utf-8')
         for decl in ('private boolean advancedOpen;', 'private void closeAdvanced() {', 'private void page(boolean settings) {', 'private Game settingsGame;', 'private boolean resumed, settingsPage;'):
@@ -404,6 +404,10 @@ class CtlTest(unittest.TestCase):
                          ['ok bottom_screen_games false android next_start', 'ok bottom_screen_games false stats next_start', 'ok bottom_screen_games false cover next_start'])
         self.assertEqual(self.set('bottom_screen_games', 'stats', own=True), 'bad bad_args')   # every game's only
         self.assertEqual(self.set('bottom_screen_games', 'default'), 'bad bad_value')
+        self.assertEqual([self.set('menu_layout', v) for v in ('two', 'Right', 'bottom')],
+                         ['ok menu_layout false %d next_start' % i for i in (0, 1, 2)])   # PeanutsPrefs.LAYOUT_TWO, LAYOUT_RIGHT, LAYOUT_BOTTOM
+        self.assertEqual(self.set('menu_layout', 'right', own=True), 'bad bad_args')   # every game's only
+        self.assertEqual(self.set('menu_layout', 'default'), 'bad bad_value')
         self.assertEqual([self.set('display', v, own=True) for v in ('fit', 'stretch', 'fill', 'default')],
                          ['ok display true %d next_start' % i for i in (0, 1, 2, 0)])   # default is Fit (GameSettings.setDisplay's 0)
         self.assertEqual(self.set('display', 'fit'), 'bad bad_args')   # one game's only
@@ -420,7 +424,8 @@ class CtlTest(unittest.TestCase):
         self.assertIn('Up.fillable(app, id)', body)
         self.assertLess(body.index('Up.fillable(app, id)'), body.index('Up.apply('), 'Fill is refused before anything is stored')
         self.assertIn('Up.fillUntested(id)', body)
-        for call in ('"pinThreadsDefault"', '"pinThreads"', '"hold60"', '"select"', '"choice"', '"setDisplay"', 'bottomScreenInGames(c, false)', 'bottomScreenGamesPage(c,'):
+        for call in ('"pinThreadsDefault"', '"pinThreads"', '"hold60"', '"select"', '"choice"', '"setDisplay"', 'bottomScreenInGames(c, false)', 'bottomScreenGamesPage(c,',
+                     'PeanutsPrefs.menuLayoutPick(c, (Integer) ch.value)', 'Settings.MENU_LAYOUTS.get(dev.peanuts.PeanutsPrefs.menuLayout(c))'):
             self.assertIn(call, up)
         self.assertIn('prefsBool("steps", titleId)', up)
         disp = gs[gs.index('private static void display('):]; disp = disp[:disp.index('\n    }')]
@@ -693,7 +698,7 @@ class CtlTest(unittest.TestCase):
         self.assertIn('Folders.save(c, titleId, gameDir).getPath()', port)   # the folder Folders shows and the next start uses
         folders = (REPO / 'android/app/src/main/java/dev/nxnative/android/Folders.java').read_text(encoding='utf-8')
         self.assertIn('static File save(Context a, Game g) { return g == null ? null : save(a, g.titleId, g.gameDir); }', folders)
-        doc = (REPO / 'peanuts/docs/CONTROL.md').read_text(encoding='utf-8')
+        doc = (REPO / 'peanuts-docs/development/CONTROL.md').read_text(encoding='utf-8')
         rows = {l.split('|')[1].strip(): l for l in doc.splitlines() if l.startswith('| `')}
         self.assertIn('`users` (each `id`, `name`', rows['`app`'])
         for f in ('`save`', '`picked`'): self.assertIn(f, rows['`library`'])

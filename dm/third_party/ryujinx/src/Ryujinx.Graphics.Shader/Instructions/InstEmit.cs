@@ -1,22 +1,58 @@
 using Ryujinx.Graphics.Shader.Decoders;
+using Ryujinx.Graphics.Shader.IntermediateRepresentation;
 using Ryujinx.Graphics.Shader.Translation;
+using static Ryujinx.Graphics.Shader.Instructions.InstEmitHelper;
+using static Ryujinx.Graphics.Shader.IntermediateRepresentation.OperandHelper;
 
 namespace Ryujinx.Graphics.Shader.Instructions
 {
     static partial class InstEmit
     {
+        // ATOM.CAS Rd, [Ra + Imm20], Rb (expected), Rb+1 (new value), Rd the old value (Mesa's gm107 emitter: size at 49..51, 0 = 32-bit, 1 = 64-bit). Left out, a
+        // spin lock around it never got the lock: Minecraft Dungeons II's brightest-pixel pass looped until the GPU hung (#1001). Only the 32-bit size is taken
         public static void AtomCas(EmitterContext context)
         {
-            context.GetOp<InstAtomCas>();
+            InstAtomCas op = context.GetOp<InstAtomCas>();
 
-            context.TranslatorContext.GpuAccessor.Log("Shader instruction AtomCas is not implemented.");
+            if (op.Size != 0)
+            {
+                context.TranslatorContext.GpuAccessor.Log($"Invalid AtomCas size: {op.Size}.");
+                return;
+            }
+
+            (Operand addrLow, Operand addrHigh) = Get40BitsAddress(context, new Register(op.SrcA, RegisterType.Gpr), op.E, (op.Imm20 << 12) >> 12);
+
+            (Operand expected, Operand value) = CasOperands(context, op.SrcB);
+
+            context.Copy(GetDest(op.Dest), context.AtomicCompareAndSwap(StorageKind.GlobalMemory, addrLow, addrHigh, expected, value));
         }
 
+        // ATOMS.CAS Rd, [Ra + Imm22 * 4], Rb (expected), Rb+1 (new value), Rd the old value; bit 52 is the 64-bit size. Only the 32-bit size is taken
         public static void AtomsCas(EmitterContext context)
         {
-            context.GetOp<InstAtomsCas>();
+            InstAtomsCas op = context.GetOp<InstAtomsCas>();
 
-            context.TranslatorContext.GpuAccessor.Log("Shader instruction AtomsCas is not implemented.");
+            if (context.TranslatorContext.Definitions.Stage != ShaderStage.Compute || op.Size64)
+            {
+                context.TranslatorContext.GpuAccessor.Log($"Unsupported AtomsCas (stage {context.TranslatorContext.Definitions.Stage}, 64-bit {op.Size64}).");
+                return;
+            }
+
+            Operand offset = context.IAdd(context.ShiftRightU32(GetSrcReg(context, op.SrcA), Const(2)), Const((op.Imm22 << 10) >> 10));
+
+            (Operand expected, Operand value) = CasOperands(context, op.SrcB);
+
+            Operand id = Const(context.ResourceManager.SharedMemoryId);
+
+            context.Copy(GetDest(op.Dest), context.AtomicCompareAndSwap(StorageKind.SharedMemory, id, offset, expected, value));
+        }
+
+        // The compare value is Rb and the new value the register after it (RZ for both when Rb is RZ)
+        private static (Operand, Operand) CasOperands(EmitterContext context, int srcB)
+        {
+            int next = srcB == RegisterConsts.RegisterZeroIndex ? srcB : srcB + 1;
+
+            return (GetSrcReg(context, srcB), GetSrcReg(context, next));
         }
 
         public static void B2r(EmitterContext context)

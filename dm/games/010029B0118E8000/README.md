@@ -22,14 +22,14 @@ Android, 2026-12-07: Retroid Pocket G2 (Snapdragon G2 Gen 2, Adreno 735, 8 GB, A
 
 | Setting | Where | Why |
 |---|---|---|
-| The shaders of `SHADERS.BNDL` | `shader_split.py` `bnd2_shaders` | the 2,112 GLSLC outputs are in zlib resources of a Criterion Bundle 2 ([GLSLC outputs in Criterion's Bundle 2 resources](../../../docs/reference/shaders.md#glslc-outputs-in-criterions-bundle-2-resources)) |
+| The shaders of `SHADERS.BNDL` | `shader_split.py` `bnd2_shaders` | the 2,112 GLSLC outputs are in zlib resources of a Criterion Bundle 2 ([GLSLC outputs in Criterion's Bundle 2 resources](../../../peanuts-docs/reference/shaders.md#glslc-outputs-in-criterions-bundle-2-resources)) |
 | `fps_target 60`, `present_interval display` | [`game.tsv`](game.tsv), `hle_fpslock.c` | 60 fps (30 on the Switch), see [Frame rate](#frame-rate) |
 | The frame limiter's spin cut (`main+0x4835a4`) | [`patches.tsv`](patches.tsv) | the engine's own 30 fps wait |
 | Metal encoding on its own thread (host default on the Mac since 0.1.11, as on iOS) | none (`nvn_rec.h`) | the game waits on its fence every frame; see [Frame rate](#frame-rate). The profile set `enc_thread on` until then |
 
 The rest of the profile is what `profile_guess.py` made of the survey: the 3.25 GB heap of the hardware pool, no virtual address memory.
 
-The reader's [resource checks](../../../docs/reference/shaders.md#glslc-outputs-in-criterions-bundle-2-resources) change nothing on 1.0.3: over all 3,370 bundles (161 of them stored, the rest compressed; 518,261 blocks) the output is byte for byte that of the unchecked reader, nothing is rejected, and `SHADERS.BNDL` gives the same 2,112 GLSLC outputs.
+The reader's [resource checks](../../../peanuts-docs/reference/shaders.md#glslc-outputs-in-criterions-bundle-2-resources) change nothing on 1.0.3: over all 3,370 bundles (161 of them stored, the rest compressed; 518,261 blocks) the output is byte for byte that of the unchecked reader, nothing is rejected, and `SHADERS.BNDL` gives the same 2,112 GLSLC outputs.
 
 ## Frame rate
 
@@ -39,7 +39,7 @@ The reader's [resource checks](../../../docs/reference/shaders.md#glslc-outputs-
 
 ## Rendering
 
-- **Resolved: a crash at the first loading screen** after `texture upgraded to allow format views` (a 4096x1024 texture, base format 73, sampled as format 70): the upgrade's copy ended the render pass while the draw bound its arguments ([A texture upgrade while a draw binds its arguments ends the pass](../../../docs/reference/rendering.md#a-texture-upgrade-while-a-draw-binds-its-arguments-ends-the-pass)).
+- **Resolved: a crash at the first loading screen** after `texture upgraded to allow format views` (a 4096x1024 texture, base format 73, sampled as format 70): the upgrade's copy ended the render pass while the draw bound its arguments ([A texture upgrade while a draw binds its arguments ends the pass](../../../peanuts-docs/reference/rendering.md#a-texture-upgrade-while-a-draw-binds-its-arguments-ends-the-pass)).
 - **Current:** `vertex attribute format 0x27 (8 / 16-bit integer) feeds a float input`, converted on the CPU at replay; no visible effect.
 - `nvnDeviceGetInteger` items 0x60 and 0x61 are answered 0, as before; no visible effect.
 
@@ -51,8 +51,8 @@ The reader's [resource checks](../../../docs/reference/shaders.md#glslc-outputs-
 
 General changes first needed here; each applies to every game:
 
-- [GLSLC outputs in Criterion's Bundle 2 resources](../../../docs/reference/shaders.md#glslc-outputs-in-criterions-bundle-2-resources) (`shader_split.py`)
-- [A texture upgrade while a draw binds its arguments ends the pass](../../../docs/reference/rendering.md#a-texture-upgrade-while-a-draw-binds-its-arguments-ends-the-pass) (`nvn_mtl.m`)
+- [GLSLC outputs in Criterion's Bundle 2 resources](../../../peanuts-docs/reference/shaders.md#glslc-outputs-in-criterions-bundle-2-resources) (`shader_split.py`)
+- [A texture upgrade while a draw binds its arguments ends the pass](../../../peanuts-docs/reference/rendering.md#a-texture-upgrade-while-a-draw-binds-its-arguments-ends-the-pass) (`nvn_mtl.m`)
 - `hle_fpslock.c`: frame times in system ticks, frame steps in seconds and a mode switch as frame-limit fields; `nvn_rec.h` `rec_on`, the encode thread this game first set with `enc_thread`
 
 ## Engine frame-limit row (`fps_lock`)

@@ -51,17 +51,6 @@ public final class Bottom implements DisplayManager.DisplayListener {
         });
     }
 
-    /**
-     * How many cells of cellDp (with marginDp around each) a page's grid has room for: the screen's width less the side half (sideDp) when it shows beside
-     * the page, less the page's gutters (PUi.page: 20 dp a side) and at most its 760 dp; two at least, max at most
-     */
-    public static int columns(Activity a, int cellDp, int marginDp, int sideDp, int max) {
-        int w = a.getResources().getConfiguration().screenWidthDp;
-        if (w >= 600 && !onSecondScreen(a)) w -= sideDp;
-        w = Math.min(w - 40, 760);
-        return Math.max(2, Math.min(max, w / (cellDp + 2 * marginDp)));
-    }
-
     /** Whether the content shows on a screen of its own */
     public boolean dual() { return second() != null; }
 

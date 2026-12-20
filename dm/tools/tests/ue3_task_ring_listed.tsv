@@ -1,0 +1,10 @@
+# The words of Batman: Arkham Knight's task ring that its profile recorded as cut rows (pull request #340's barriers, checked against the build's disassembly) until the
+# rewriter rule (patch_nso.py ue3_ring_sites) took over: test_ue3_task_ring.py checks the rule makes exactly these from the original words.
+# title ID, main build ID, offset, original word, new word, the instruction they make
+0100ACD0163D0000	feae83dc9e9fb34c77d0a62f1fa9ae9f	0xc5ab8c	680240f9	bf3903d5	pop: ldr x8, [x19] → dmb ishld
+0100ACD0163D0000	feae83dc9e9fb34c77d0a62f1fa9ae9f	0xc5ab94	691e40b9	093d4092	pop: ldr w9, [x19, #0x1c] → and x9, x8, #0xffff
+0100ACD0163D0000	feae83dc9e9fb34c77d0a62f1fa9ae9f	0xc5ab98	293d4092	680240f9	pop: and x9, x9, #0xffff → ldr x8, [x19]
+0100ACD0163D0000	feae83dc9e9fb34c77d0a62f1fa9ae9f	0xc5ae24	4a3d4092	4b3d4092	push: and x10, x10, #0xffff → and x11, x10, #0xffff
+0100ACD0163D0000	feae83dc9e9fb34c77d0a62f1fa9ae9f	0xc5ae28	28792af8	28792bf8	push: str x8, [x9, x10, lsl #3] → str x8, [x9, x11, lsl #3]
+0100ACD0163D0000	feae83dc9e9fb34c77d0a62f1fa9ae9f	0xc5ae2c	681a40b9	bf3a03d5	push: ldr w8, [x19, #0x18] → dmb ishst
+0100ACD0163D0000	feae83dc9e9fb34c77d0a62f1fa9ae9f	0xc5ae30	08050011	48050011	push: add w8, w8, #1 → add w8, w10, #1

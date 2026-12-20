@@ -33,6 +33,8 @@ typedef struct { uint64_t to[NXIN_SRC_N]; uint32_t set; } nxin_map;
 int nxin_src_of_key(int keycode);   // the source index of a keycode, -1 when it is none
 // Parses spec into m (cleared first); returns the number of entries taken, and writes the first entry it could not read to bad ("" when all were read)
 int nxin_map_parse(nxin_map *m, const char *spec, char *bad, size_t nbad);
+// One map over another (a controller's own over DM_PAD_MAP): own's entries win, base's stay for the rest; base NULL is the default mapping
+void nxin_map_over(nxin_map *out, const nxin_map *base, const nxin_map *own);
 typedef struct {
     const nxin_map *map;           // DM_PAD_MAP, or NULL: the default mapping
     uint64_t keys;                 // buttons held from key events
@@ -53,6 +55,11 @@ void nxin_pad_out_ex(nxin_pad *p, float deadzone, float anti_l, float anti_r, ui
 void nxin_stick(float x, float y, float deadzone, int32_t *ox, int32_t *oy);   // one stick, Android axes in (y down), Switch axes out (y up)
 void nxin_stick_ex(float x, float y, float deadzone, float anti_deadzone, int32_t *ox, int32_t *oy);
 // PEANUTS(upstream-candidate) end
+// Each stick its own dead zone, anti-dead zone and range (the launcher's Controllers page, per controller): range < 1 reaches full tilt before the edge
+// (a worn stick), > 1 needs more than the edge's travel; 0.5..1.5, 1 is Android's own. [0] the left stick, [1] the right
+typedef struct { float dz[2], anti[2], range[2]; } nxin_sticks;
+void nxin_pad_out_sticks(nxin_pad *p, const nxin_sticks *k, uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry);
+void nxin_stick_range(float x, float y, float deadzone, float anti_deadzone, float range, int32_t *ox, int32_t *oy);
 
 // ---------- On-screen controls ----------
 // A data model the launcher draws: each control has a centre in normalized screen coordinates (0..1, origin top left) and a radius in units of the screen height,
@@ -60,7 +67,11 @@ void nxin_stick_ex(float x, float y, float deadzone, float anti_deadzone, int32_
 enum { NXT_BUTTON = 0, NXT_STICK = 1, NXT_DPAD = 2 };
 #define NXT_MAX 24
 typedef struct { int kind; uint64_t buttons; int stick; float x, y, r; char label[8]; } nxhost_touch_control;   // stick: 0 left, 1 right (NXT_STICK only)
-typedef struct { int id, ctl, slot; float x, y; } nxin_pointer;   // ctl: control index, or -1 for a touchscreen finger in slot (dm_touch id), -2 for a touch outside both
+// ctl: the control the touch landed on, or -1 for a touchscreen finger in slot (dm_touch id), -2 for a touch outside both. A finger that landed on a stick drives it for
+// its whole life; one that landed on a button or the D-pad presses what lies under it now (on: control bits, dir: its D-pad's directions) and slides from control to control.
+// size: the contact's diameter in units of the screen height (0: none reported)
+typedef struct { int id, ctl, slot; float x, y, size; uint32_t on; uint64_t dir; } nxin_pointer;
+enum { NXT_FINGER_POINT = 0, NXT_CONTACT_AREA = 1, NXT_BOTH = 2 };   // how a finger on the buttons and the D-pad is read (nxin_touch_tune)
 typedef struct {
     nxhost_touch_control c[NXT_MAX]; int n;
     int enabled;                    // 0: the controls are hidden and every touch goes to the game's touchscreen
@@ -69,6 +80,7 @@ typedef struct {
     nxin_pointer p[16]; int np;
     uint64_t pressed[NXT_MAX];      // what each control holds now (buttons), for the launcher's drawing
     float sx[2], sy[2];             // stick deflection, -1..1, y up
+    int pair, diagonal, dpad_slide, method, contact;   // the feel, nxin_touch_tune
 } nxin_touch;
 void nxin_touch_init(nxin_touch *t);              // the default layout, enabled, 16:9 screen, picture full screen
 void nxin_touch_default_layout(nxin_touch *t);
@@ -77,6 +89,16 @@ void nxin_touch_default_layout(nxin_touch *t);
 int nxin_touch_set_layout(nxin_touch *t, const nxhost_touch_control *c, int n, int *kept);
 // One pointer event: action is MotionEvent's (masked), id its pointer id, x / y normalized screen coordinates. Returns bit 1 when the pad state changed, bit 2 when the touchscreen did
 int nxin_touch_event(nxin_touch *t, int action, int id, float x, float y);
+int nxin_touch_event2(nxin_touch *t, int action, int id, float x, float y, float size);   // with the contact's size (nxin_pointer)
+// How the buttons and the D-pad feel (clamped; nxin_touch_init sets the defaults in brackets):
+// - the ring between two such buttons (out to 1.5 radii, a lone button reaches 1) is theirs whatever the pair %; pair only decides when both press
+// - pair (0-100 %, 50): a point between two buttons that can be pressed together (A / B / X / Y, side-by-side D-pad directions) presses both. Measured as the angle between them, as on a diamond of four: at 50 % the middle third of the way presses
+//   both, at 0 % never two
+// - diagonal (0-100 %, 80): the D-pad's diagonal share; 80 % gives 50° straight and 40° diagonal zones, 100 % even eight ways, 0 % four
+// - dpad_slide (1): 0 keeps a D-pad finger on its first direction until it lifts
+// - method (NXT_FINGER_POINT): NXT_CONTACT_AREA presses what the four tips of the contact (its size × contact %, 50-300, 100) cover, each the one direction or button it lies on;
+//   NXT_BOTH adds them to the finger point
+void nxin_touch_tune(nxin_touch *t, int pair, int diagonal, int dpad_slide, int method, int contact);
 void nxin_touch_pad(const nxin_touch *t, uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry);
 typedef struct { uint32_t id; float x, y; } nxin_finger;   // the same layout as front.h's dm_touch
 int nxin_touch_fingers(const nxin_touch *t, nxin_finger *out, int max);   // touchscreen fingers in the picture's normalized coordinates

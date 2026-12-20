@@ -15,6 +15,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -23,6 +24,7 @@ import android.widget.TextView;
 
 import dev.nxnative.android.R;
 import dev.peanuts.ui.BottomPanel;
+import dev.peanuts.ui.BottomScreen;
 import dev.peanuts.ui.Feel;
 import dev.peanuts.ui.Icons;
 import dev.peanuts.ui.PUi;
@@ -37,13 +39,13 @@ import dev.peanuts.ui.Pads;
  * has them side by side, as T3 and T4 show: the list or the code on the left, a card with the details and the buttons on the right; else one column with
  * the buttons under it.
  */
-final class LocalPage {
+public final class LocalPage {
     final Activity a;
     final Dialog d;
-    final boolean wide;          // two panes side by side
-    final LinearLayout main;     // the page's column; the left pane when wide
-    final LinearLayout side;     // the right pane's card when wide, else main
-    final LinearLayout keys;     // the buttons: in the right pane's card when wide, else under the column
+    public final boolean wide;   // two panes side by side
+    public final LinearLayout main;   // the page's column; the left pane when wide
+    public final LinearLayout side;   // the right pane's card when wide, else main
+    public final LinearLayout keys;   // the buttons: in the right pane's card when wide, else under the column
     final boolean pad;           // a controller is connected: the buttons show their face button
     private final LinearLayout root;
     private final ScrollView mainScroll;
@@ -51,8 +53,10 @@ final class LocalPage {
     private final java.util.List<View> buttons = new java.util.ArrayList<>();   // every button of the page, off while it works (busy)
     private final ProgressBar wait;
     private Runnable back;
+    private boolean second;   // the second screen shows this page's own view (secondScreen)
+    private int max;          // the column's widest, px (width)
 
-    LocalPage(Activity a, CharSequence title, CharSequence subtitle, boolean twoPanes) {
+    public LocalPage(Activity a, CharSequence title, CharSequence subtitle, boolean twoPanes) {
         this.a = a;
         Configuration cf = a.getResources().getConfiguration();
         wide = twoPanes && cf.screenWidthDp >= 600 && cf.screenWidthDp >= cf.screenHeightDp * 1.25f;   // StatsView's rule for a wide landscape screen
@@ -88,7 +92,7 @@ final class LocalPage {
             root.addView(mainScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
             root.addView(keys, PUi.fill());
         }
-        int max = PUi.dp(a, wide ? 1100 : 640);
+        max = PUi.dp(a, wide ? 1100 : 640);
         root.setOnApplyWindowInsetsListener((v, in) -> {   // clear of the bars, a cutout and the keyboard; a readable width on a wide screen
             Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             int ime = in.getInsets(WindowInsets.Type.ime()).bottom;
@@ -103,16 +107,45 @@ final class LocalPage {
         if (w != null) {
             w.setDecorFitsSystemWindows(false);   // edge to edge on every Android: the insets are the page's own (as PUi.page)
             w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);   // the code field's keyboard: the page's padding makes room
+            dev.peanuts.ui.SystemBars.watch(w);   // a whole window of its own: the bars as on the page under it
         }
         d.setOnKeyListener((x, code, e) -> key(code, e));
         d.setOnCancelListener(x -> { if (back != null) back.run(); });
     }
 
     /** What going back does after the page closed (B, the system back, the arrow): the sheet or page it came from, built again; none by default */
-    LocalPage onBack(Runnable r) { back = r; return this; }
+    public LocalPage onBack(Runnable r) { back = r; return this; }
+
+    /** The second screen shows this page's own view (Peanuts Online's account page): lit while the page has the focus, dimmed for a dialog over it */
+    public LocalPage secondScreen() { second = true; return this; }
+
+    /** The theme's backdrop behind the page (its drifting peanuts, as Settings, Update and Who's playing) instead of the plain page colour */
+    public LocalPage themed() {
+        if (root.getParent() instanceof ViewGroup) ((ViewGroup) root.getParent()).removeView(root);
+        FrameLayout f = new FrameLayout(a);
+        f.addView(new dev.nxnative.android.BananaBackgroundView(a), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        f.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        d.setContentView(f);
+        return this;
+    }
+
+    /** The column's widest on a wide screen, dp (a one-column page that lays out two parts itself: the account page's passport and list) */
+    public LocalPage width(int dp) { max = PUi.dp(a, dp); root.requestApplyInsets(); return this; }
+
+    /** X or Y presses target from anywhere on the page, as the page's own buttons (target may be on the second screen) */
+    public void press(String key, View target) {
+        if ("X".equals(key)) faces.put(KeyEvent.KEYCODE_BUTTON_X, target);
+        if ("Y".equals(key)) faces.put(KeyEvent.KEYCODE_BUTTON_Y, target);
+    }
 
     /** Shows the page: the focus frame in its window, the first focus on first (its main button) or the page's first stop, and the column enters */
-    void show(View first) {
+    public void show(View first) {
+        if (second) {
+            BottomScreen.pageFocus(a, true);   // before the owner loses the focus to the page: no dimming between the two
+            d.setOnDismissListener(x -> BottomScreen.pageClosed(a));
+            d.getWindow().getDecorView().getViewTreeObserver().addOnWindowFocusChangeListener(f -> { if (d.isShowing()) BottomScreen.pageFocus(a, f); });
+        }
         d.show();
         Window w = d.getWindow();
         if (w != null) padFocus(w);
@@ -120,13 +153,13 @@ final class LocalPage {
         Feel.page(root, 0);
     }
 
-    void close() { d.dismiss(); }
+    public void close() { d.dismiss(); }
 
     /**
      * One of the page's big buttons, added to into (keys for the page's own): key its face button ("A", "B", "X", "Y"; null for none), shown while a
      * controller is connected. X and Y press it from anywhere on the page; A presses what has the focus (give it the first focus), B is going back
      */
-    PUi.Action button(LinearLayout into, String key, CharSequence label, PUi.Kind kind, View.OnClickListener l) {
+    public PUi.Action button(LinearLayout into, String key, CharSequence label, PUi.Kind kind, View.OnClickListener l) {
         PUi.Action b = PUi.action(a, 0, label, kind, l);
         b.setMinimumHeight(PUi.dp(a, 50));
         face(b, key);
@@ -138,7 +171,7 @@ final class LocalPage {
     }
 
     /** The page's Back button (B): closes it as going back does */
-    PUi.Action backButton(LinearLayout into) { return button(into, "B", "Back", PUi.Kind.TONAL, Feel.button(v -> d.cancel())); }
+    public PUi.Action backButton(LinearLayout into) { return button(into, "B", "Back", PUi.Kind.TONAL, Feel.button(v -> d.cancel())); }
 
     /** A key's face on an action, in the colours the bottom screen gives a card's buttons; nothing without a controller */
     private void face(PUi.Action b, String key) {
@@ -150,7 +183,7 @@ final class LocalPage {
     }
 
     private boolean key(int code, KeyEvent e) {
-        if (code == KeyEvent.KEYCODE_BUTTON_B) {   // as PadFocus.Builder: the press is taken, its release goes back
+        if (code == KeyEvent.KEYCODE_BUTTON_B) {   // as Sheet: the press is taken, its release goes back
             if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) d.cancel();
             return true;
         }
@@ -161,7 +194,7 @@ final class LocalPage {
     }
 
     /** While the page works (a probe, the start being armed): its progress shows and its buttons are off */
-    void busy(boolean on) {
+    public void busy(boolean on) {
         wait.setVisibility(on ? View.VISIBLE : View.GONE);
         for (View b : buttons) b.setEnabled(!on);
     }
@@ -175,7 +208,7 @@ final class LocalPage {
      * The controller on one of the pages' AlertDialogs, as on the pages: B cancels, the positive and negative buttons show A and B while a controller is
      * connected, the positive one has the first focus (unless a text field has it). Call before show()
      */
-    static void keys(AlertDialog d) {
+    public static void keys(AlertDialog d) {
         Context c = d.getContext();
         boolean pad = Pads.connected(c);
         d.setOnKeyListener((x, code, e) -> {
@@ -204,7 +237,7 @@ final class LocalPage {
     /** P6's card: what stands in the way and what to do; Try again (A) when again is given and the reason allows it, Back (B) */
     static void explain(Activity a, LocalText.Why w, Runnable again) {
         if (w == null) return;
-        AlertDialog.Builder b = new AlertDialog.Builder(a).setTitle(w.title).setMessage(w.text).setNegativeButton(LocalText.BACK, null);
+        AlertDialog.Builder b = new dev.peanuts.ui.Sheet(a).setTitle(w.title).setMessage(w.text).setNegativeButton(LocalText.BACK, null);
         if (w.again && again != null) b.setPositiveButton(LocalText.TRY_AGAIN, Feel.confirm((x, k) -> again.run()));
         AlertDialog d = b.create();
         Feel.dialog(d);
@@ -223,7 +256,7 @@ final class LocalPage {
 
     // ---- The pages' pieces (the boards' rows, checks, steps and notes) ----
 
-    static LinearLayout column(Context c) {
+    public static LinearLayout column(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
         return l;
@@ -333,7 +366,7 @@ final class LocalPage {
     }
 
     /** A section's label in the accent (P2's ROOM CODE, P3's MARIO KART 8 DELUXE and OTHER GAMES, P4's ROOM CODE OR ADDRESS) */
-    static TextView label(Context c, CharSequence s) {
+    public static TextView label(Context c, CharSequence s) {
         TextView t = PUi.section(c, s);
         t.setTextColor(PUi.col(c, R.color.bn_accent));
         t.setPadding(0, 0, 0, 0);

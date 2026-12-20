@@ -30,8 +30,8 @@ import java.util.List;
  * the environment. Without an armed start, a game that gets Play together starts as a ready Local start (LocalGame): the host's lines, so the game's own
  * local play makes or finds rooms with nothing chosen before; Link Play, when set, keeps its lines then.
  * <ul>
- * <li>Local and Link Play never together: a Local start's lines take the place of Link Play's for that start. Online (Nextendo, PN_ONLINE) is not in this tree
- *     yet; when it comes, a Local start writes its off line here too.</li>
+ * <li>Local and Link Play never together: a Local start's lines take the place of Link Play's for that start. Online (Nextendo) may share the start: PlayMode
+ *     (dev.peanuts.play), the only caller of these hooks, adds its lines on top.</li>
  * <li>The player's typed lines still win: they come after these in the environment.</li>
  * <li>DM_COOP_MODS is known only when the start knows what it runs (its cheats are installed and its variant chosen after the Link Play line), so {@link #lines}
  *     writes a placeholder line object and {@link #complete} puts the value in its place, found by identity (GameActivity.guard keeps the line objects).</li>
@@ -105,7 +105,7 @@ public final class LocalStart {
     }
 
     /** No LAN address to host on (C8's reach sentence, said for the host) */
-    public static final String NO_WIFI = "Connect to a Wi-Fi network or turn on this phone's hotspot first. Others join you there.";
+    public static final String NO_WIFI = "Connect to a Wi-Fi network or turn on a phone's hotspot first. Others join you there.";
     static final String NOT_ARMED = "The game was not started. Peanuts could not write to its own storage. Try again.";
 
     /** The device's LAN IPv4 others reach it at (LanAddress.of), null when there is none */
@@ -192,6 +192,7 @@ public final class LocalStart {
     private static String modsLine, uid, startUser;   // the DM_COOP_MODS placeholder (by identity), the start's DM_UID and the user it starts as
     private static WifiManager.WifiLock wifi;
     private static boolean ready;              // its Local start is a ready one: no choice before the start (LocalGame)
+    private static String runMods;             // its mods value, once complete settled it (mods())
 
     /**
      * GameActivity.start's hook before it sets anything up: takes the armed start (read and deleted at once) and, for a Local start, reads its mods' files in
@@ -216,9 +217,7 @@ public final class LocalStart {
             List<String> l = null;   // null: a ready start of a game without local play, which starts plainly
             try {
                 if (!ready || offered(titleId, pack)) {
-                    ModsFingerprint.Hashes h = new ModsFingerprint.Hashes(hashes(a, titleId));
-                    l = ModsFingerprint.lines(contributing(dev.peanuts.build.NspDirect.gameHome(game), titleId, pack), null, null, h);
-                    h.save();
+                    l = modLines(a, titleId, game, pack);
                 }
             } catch (RuntimeException e) {
                 Log.w(TAG, "[RED] the mods could not be read: " + e);
@@ -267,10 +266,8 @@ public final class LocalStart {
         String titleId = run.titleId;
         List<String> all = new ArrayList<>(env);
         all.addAll(user);
-        String cheats = ArmedStart.last("DM_CHEATS", all), variant = ArmedStart.last("DM_PATCH_VARIANT", all);
-        List<String> l = new ArrayList<>(modLines);
-        l.addAll(ModsFingerprint.lines(Collections.emptyList(), cheats == null || cheats.isEmpty() ? null : new File(cheats), variant, null));
-        String mods = ModsFingerprint.value(l);
+        String variant = ArmedStart.last("DM_PATCH_VARIANT", all), mods = modsValue(modLines, all);
+        runMods = mods;
         if (!ArmedStart.settle(user, modsLine, mods)) Log.w(TAG, "[RED] the DM_COOP_MODS line was not found: the start runs with " + ModsFingerprint.NONE);
         modsLine = null;
         Log.i(TAG, "mods " + mods + (variant != null ? " (variant " + variant + ")" : ""));
@@ -290,6 +287,28 @@ public final class LocalStart {
     private static boolean offered(String titleId, File pack) {
         try { return LdnGames.offered(titleId, pack); } catch (IOException | RuntimeException e) { Log.w(TAG, "nn::ldn imports: " + e); return false; }
     }
+
+    /**
+     * The mods lines of a start of titleId (ModsFingerprint.lines of the mods it runs from game and pack; its cheats and variant come in {@link #modsValue}).
+     * Reads files, a RomFS mod may be gigabytes: never on the main thread. PlayMode's online check reads them when no Local start does
+     */
+    public static List<String> modLines(Context c, String titleId, File game, File pack) {
+        ModsFingerprint.Hashes h = new ModsFingerprint.Hashes(hashes(c, titleId));
+        List<String> l = ModsFingerprint.lines(contributing(dev.peanuts.build.NspDirect.gameHome(game), titleId, pack), null, null, h);
+        h.save();
+        return l;
+    }
+
+    /** A start's mods value (DM_COOP_MODS) from its mods lines and what it runs (all: its environment, the player's lines last): its DM_CHEATS folder, its DM_PATCH_VARIANT */
+    public static String modsValue(List<String> modLines, List<String> all) {
+        String cheats = ArmedStart.last("DM_CHEATS", all), variant = ArmedStart.last("DM_PATCH_VARIANT", all);
+        List<String> l = new ArrayList<>(modLines);
+        l.addAll(ModsFingerprint.lines(Collections.emptyList(), cheats == null || cheats.isEmpty() ? null : new File(cheats), variant, null));
+        return ModsFingerprint.value(l);
+    }
+
+    /** This run's mods value as {@link #complete} settled it (ModsFingerprint.NONE: no mods, no cheats); null before that, and in a run without Peanuts Local */
+    public static String mods() { return runMods; }
 
     /** The user's name, the nickname the game shows (DESIGN 5) */
     private static String nickname(Context c, String userUid) {

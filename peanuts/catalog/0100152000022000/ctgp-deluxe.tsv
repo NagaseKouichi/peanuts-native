@@ -1,0 +1,8 @@
+# catalog entry	format 1
+name	CTGP Deluxe
+by	CTGP Deluxe Team | Port by davdxpx
+site	https://www.ctgpdx.com/
+license	download-install
+source	page	https://www.ctgpdx.com/download
+kit	ctgpdx
+status	1.1.1	4.0.1	port	2026-11-29	AYN Thor (Android 13)	Its cups and tracks race in the game	davdxpx

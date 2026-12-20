@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.3.3	2026-12-10	0.2.0	1dcf454be44641a22cac29b9455cc9a9f2102d6c899e2e821b2b7e98de2c657d
+changed	A frame rate row the app kept for this game and never used is gone. Nothing changes in play.	igawa6	1860,1943
 version	1.3.2	2026-11-29	0.1.10	64a783c163869bbe09df2b04dbe67317d5f5ddbe3a73312d774f7676ec75ff0c
 fixed	The party's portraits in battle are no longer black.	igawa6
 version	1.3.1	2026-11-28	0.1.10

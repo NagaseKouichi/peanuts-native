@@ -21,6 +21,7 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
 _had = os.environ.get('DM_GAME'); os.environ['DM_GAME'] = '0100620012D6E000'   # shader_split loads a profile at import (any existing one: the module image is synthetic); other tests expect no default game
 import shader_split as ss
+import ssr_telltale
 if _had is None: del os.environ['DM_GAME']
 else: os.environ['DM_GAME'] = _had
 
@@ -79,6 +80,23 @@ class RawShaders(unittest.TestCase):
         log = io.StringIO()
         with contextlib.redirect_stdout(log): out = ss.raw_shaders(d, 'main')
         return out, log.getvalue()
+
+    # PEANUTS begin: the Telltale shader record gives both lengths, including the packed control length.
+    def test_telltale_uses_length_prefixed_shader_records(self):
+        name = b'shaders.t3fxpack\0'
+        source = unaligned_image()
+        code = source[UCTL - NRAW:UCTL]
+        control = source[UCTL:UCTL + NCTL]
+        record = struct.pack('<I', len(code)) + code + struct.pack('<I', len(control)) + control
+        compressor = ss.zlib.compressobj(wbits=-15)
+        packed = compressor.compress(record.ljust(0x10000, b'\0')) + compressor.flush()
+        body = struct.pack('<4sIIQQ', b'ZCTT', 0x10000, 1, 28, 28 + len(packed)) + packed
+        logical = struct.pack('<4sIIQQIIHH', b'4ATT', len(name), 1, 0, 0, len(body), 0, 0, 0) + name + body
+        archive = struct.pack('<4sQ', b'NCTT', len(logical)) + logical
+        found = []
+        ssr_telltale.telltale_shaders(ss, archive, 'Shaders_mem.ttarch2', found)
+        self.assertEqual(found, [('Shaders_mem.ttarch2#T3FX@0x4', 'vs', bytes(control), bytes(code))])
+    # PEANUTS end
 
     def test_code_area_before_the_control_section(self):
         # the case the built-address rule cannot reach: the code area right before, the one after no shader
@@ -168,6 +186,39 @@ class RawShaders(unittest.TestCase):
         self.assertIn('[RED] main control section @0x1400:', log)
         self.assertIn('left out', log)
         self.assertNotIn(f'@{UCTL:#x}', log)
+
+    # PEANUTS(upstream-candidate): The Elder Scrolls V: Skyrim packs {control section, code area} back to back in main, the code area starting exactly at the
+    # control section's end; with a control length that is no multiple of 16 the aligned neighbour lies past the code's first bytes (flush_code)
+    def flush_image(self, at, nctl=0x841, before=False):
+        d = bytearray(0x3000)
+        d[at:at + 4] = ss.CTL_MAGIC
+        struct.pack_into('<I', d, at + 0x20, nctl)
+        struct.pack_into('<I', d, at + 0x704, NRAW)
+        for k, tag in ((at + nctl, 0x44444444),) + (((at - NRAW, 0x55555555),) if before else ()):
+            d[k:k + 4] = ss.GFX_MAGIC
+            struct.pack_into('<I', d, k + 0x30, SPH_VS)
+            struct.pack_into('<I', d, k + 0x34, tag)
+        return bytes(d)
+
+    def test_code_area_flush_after_the_control_section(self):
+        d = self.flush_image(CTL)
+        out, log = self.shaders(d)
+        self.assertEqual([(w, st) for w, st, _, _ in out], [(f'main#RAW@{CTL:#x}', 'vs')])
+        self.assertEqual(out[0][3], d[CTL + 0x841:CTL + 0x841 + NRAW])
+        self.assertNotIn('[RED]', log)
+
+    def test_code_area_flush_after_an_unaligned_control_section(self):
+        d = self.flush_image(UCTL)
+        out, log = self.shaders(d)
+        self.assertEqual([(w, st) for w, st, _, _ in out], [(f'main#RAW@{UCTL:#x}', 'vs')])
+        self.assertEqual(struct.unpack_from('<I', out[0][3], 0x34)[0], 0x44444444)
+
+    def test_flush_area_never_replaces_a_neighbour_that_passes(self):
+        # the code area before passes the checks: it is taken as before, the flush one is not looked at
+        out, log = self.shaders(self.flush_image(CTL, before=True))
+        self.assertEqual(len(out), 1)
+        self.assertEqual(struct.unpack_from('<I', out[0][3], 0x34)[0], 0x55555555)
+        self.assertNotIn('[RED]', log)
 
 
 if __name__ == '__main__':

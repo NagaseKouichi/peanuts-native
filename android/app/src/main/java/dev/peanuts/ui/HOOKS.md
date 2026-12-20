@@ -12,7 +12,8 @@ call `Haptics` themselves, and both would play.
 |---|---|
 | `MainActivity.build()` | `Ui.page(this, frame, 900)` — 640 → 900 dp: four covers per row on a handheld |
 | `MainActivity.buildSettings()` | `dev.peanuts.ui.LibrarySettings.add(this, content);` before the Updates section |
-| `MainActivity.buildSettings()` | `dev.peanuts.ui.SettingsPage.lay(this, content);` last: the rows into the ten sections (`SettingsSections`), a sidebar or a drawer of them |
+| `MainActivity.buildSettings()` | `dev.peanuts.ui.SettingsPage.lay(this, content);` last: the rows into the ten sections (`SettingsSections`), a sidebar of them, or first tiles or cards of them |
+| `MainActivity.onResumeViews()` | `dev.peanuts.ui.SettingsPage.glancesNow();` after `refreshSettings()`: a phone's cards say what they are set to again |
 | `MainActivity.refresh()` | `dev.peanuts.ui.Library.fill(this, gameBox, games, Ondevice.cardView(), Ondevice::shows, this::gameCard, this::manage, this::refresh);` in place of the "Your games" block |
 | `MainActivity.build()` | `else if (dev.peanuts.ui.BuildsPage.lay(this, content)) { ... }` before `buildHome`: the Builds page in Home's place while it is open |
 | `MainActivity.fromIntent()` | `dev.peanuts.ui.BuildsPage.fromIntent(this, i);` a build's notification opens the Builds page |
@@ -26,7 +27,8 @@ call `Haptics` themselves, and both would play.
 
 - `HomeViews`, `HomeShelf`, `HomeDock`, `CoverMarks`, `Hammer` — Home's five views (Grid, Row, Compact, Carousel, Covers), Row's and Carousel's strip, the
   phone's dock (Find's field, the pinned tabs, the view's name, Covers' name bar), the covers' marks (the building pill with the hammer, the NO SUPPORT
-  tape). `MainActivity.buildHome`'s Peanuts block adds `Library.headerTools` (Find, Sort, View, Build all) before FAQ and Settings.
+  tape). `MainActivity.buildHome`'s Peanuts block takes `Library.headerTools` (`HomeBar`, one bar: Find, Sort, View, Build all, the app's update) and
+  adds FAQ, Settings and `users.ProfileButton` to it.
 - `Library` — Home's game box (SPEC3): the filter row (All · Building · Ready · Build needed · Not Supported Yet, Find; Building only while a build or
   upstream's Prepare runs, its count in banana), then one cover grid (PUi.tile at cell size with the NACP icon, four columns on a handheld, the state on the cover,
   the name under it; Building → Ready by last played → Build needed A–Z → Not Supported Yet A–Z, no sections). Tap = Play (`Upstream.launch`, Banana's
@@ -47,7 +49,7 @@ call `Haptics` themselves, and both would play.
 - `LibrarySettings` — Settings › Library: folders (`LibraryFolders`, the kinds in `dev.peanuts.folders`), keys, firmware, Rescan, Haptics (System / Off),
   Motion (System / Reduced), Companions; the pickers (also the first-run setup's and the sheet's).
 - `SettingsPage`, `SettingsSections`, `Icons` — Settings in ten sections: the table of which row goes where (by title; a row it does not know goes to
-  the section of its old heading, under More), the page that shows one section (a sidebar on a window 600 dp wide or more, a drawer on a phone), and the
+  the section of its old heading, under More), the page that shows one section (a sidebar on a window 600 dp wide or more; on a tablet or an upright phone the sections first, as tiles or as cards of what each is set to, and Back to them), and the
   Peanuts icons (`pi_*` drawables, their two colours from a style; found by name, so a build without the Peanuts resources keeps its emoji).
 - `SettingsHelp` — what each Settings row does and its app default, for the second display's explanation of the row the focus is on
   (`BottomScreen.explain`, `BottomPanel`'s explanation page).
@@ -72,8 +74,8 @@ call `Haptics` themselves, and both would play.
   need no code in `Ui` and `PUi`; their surfaces ask `ThemeParts` (below) with the same calls in both files, so the drift check above still holds
   (its only new line is `Ui`'s import of `ThemeParts`, which `PUi` shares a package with). `Backdrop` draws the theme's background in `BananaBackgroundView` (four PEANUTS lines) as one field over both screens
   (`BackgroundFlow.place`); `ThemePage` is the page of cards (the bottom screen stays with it, `AppScreens`, and is made again in a chosen theme,
-  `BottomScreen.restyle`); `ThemeRing` the round ring of a starting game (StartView). `peanuts/tests/test_themes.py`.
-- `ThemeParts`, `Glass`, `FocusGlide`, `Slide`, `GlassSwitch`, `Toasts`, `Spring` — a theme's components ([THEMES.md](../../../../../../../../peanuts/docs/THEMES.md), the
+  `BottomScreen.restyle`); `ThemeRing` the frame round a starting game's cover, in the cover's rounded square (StartView). `peanuts/tests/test_themes.py`.
+- `ThemeParts`, `Glass`, `FocusGlide`, `Slide`, `GlassSwitch`, `Toasts`, `Spring` — a theme's components ([THEMES.md](../../../../../../../../peanuts-docs/players/THEMES.md), the
   component contract). `ThemeParts` holds each theme's look (materials, corners, focus, press, motion) and is what the shared builders ask for every
   surface: `Ui`, `PUi`, `Strip`, `PadFocus`, `Motion`, and the few pages that draw a card of their own (`GamePage`, `GameSheet`, `SettingsPage`,
   `HomeDock`, `BottomPanel`); as built (every theme with the Glass switch off, and Custom with solid panels, standard corners and the frame) each
@@ -95,4 +97,4 @@ call `Haptics` themselves, and both would play.
 
 ## Launching a Ready game
 
-Upstream's own card (Play → `MainActivity.launch`). `GameEnv.ensureFonts`/`ensureBuildId` run for every ready game after each scan, so the env is set before Play.
+Upstream's own card (Play → `MainActivity.launch`). `GameEnv.ensureDefaults`/`ensureBuildId` run for every ready game after each scan, so the env is set before Play.

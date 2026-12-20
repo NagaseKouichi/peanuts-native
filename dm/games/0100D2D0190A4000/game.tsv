@@ -45,7 +45,6 @@ shader_note	NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS shaders
 # Logic always runs 60 steps/s: missing steps run before each drawn frame, so 20, 30, 40, 45 and 60 keep game speed. Movies use the
 # game's own 30 FPS mode. Game owned applies none of these rows. Above 60 would only repeat frames (logic is fixed at 60 steps/s).
 fps_limit	60
-fps_limit_min	20
 fps_modes	20,30,40,45,60
 fpslocker_plan	48ece454b61412b9fb46fab2be3f5ef7	c0x0	-	p17:0x0
 fpslocker_plan	48ece454b61412b9fb46fab2be3f5ef7	c0x4	-	0f008052

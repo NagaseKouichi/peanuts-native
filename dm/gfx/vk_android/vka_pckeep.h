@@ -9,7 +9,7 @@
 // Nothing can take single objects out of a VkPipelineCache, so the stale ones are counted instead: a file of another library is read when the shaders it lists that the
 // new library has byte for byte the same (live) outnumber the stale ones (the changed and dropped shaders of this update and of the earlier updates the file was carried
 // over) by the ratio DM_VK_PCACHE_KEEP sets; otherwise the run starts empty and its first save replaces the file with this library's pipelines only
-// (docs/reference/memory.md "A shader library update that threw the pipeline cache away")
+// (peanuts-docs/reference/memory.md "A shader library update that threw the pipeline cache away")
 #ifndef VKA_PCKEEP_H
 #define VKA_PCKEEP_H
 #include <stdint.h>

@@ -1,6 +1,6 @@
 """The profile key gpu_timestamps (dm/games/README.md) and the host's default (dm/gfx/nvn/nvn_gpu_ts.h): timestamp reports per segment for every game, what the
 console records. A row forces one mode: game.py writes DM_GAME_GPU_TS_SEGMENT 0 without the row (the host's default), 1 for segment and 2 for submission, and both
-replays (vka_exec.c, nvn_mtl.m) decide through nvn_gpu_ts_segment, with DM_NVN_GPU_TS winning for one run. The launcher's "Game default" names segment without a row."""
+replays (vka_exec.c) decide through nvn_gpu_ts_segment, with DM_NVN_GPU_TS winning for one run. The launcher's "Game default" names segment without a row."""
 from pathlib import Path
 import os
 import re
@@ -51,8 +51,8 @@ class GameKey(unittest.TestCase):
 
 
 class HostDefault(unittest.TestCase):
-    def test_both_replays_use_the_rule(self):
-        for f in ('dm/gfx/vk_android/vka_exec.c', 'dm/gfx/nvn/nvn_mtl.m'):
+    def test_the_replay_uses_the_rule(self):
+        for f in ('dm/gfx/vk_android/vka_exec.c',):
             src = (ROOT / f).read_text()
             self.assertIn('#include', src)
             self.assertIn('nvn_gpu_ts_segment(getenv("DM_NVN_GPU_TS"), DM_GAME_GPU_TS_SEGMENT', src, f)

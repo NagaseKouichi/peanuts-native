@@ -27,8 +27,42 @@ public final class AppStorage {
         return f != null ? f : c.getFilesDir();
     }
 
-    /** A game's save in app storage (the default save folder) */
-    static File save(Context c, String titleId) { return new File(root(c), "saves/" + titleId); }
+    /** A game's save in app storage, whatever Settings › Library › Saves folder says */
+    static File appSave(Context c, String titleId) { return new File(root(c), "saves/" + titleId); }
+
+    /**
+     * A game's default save (no folder picked for it in Folders): {@code <saves folder>/<TITLE ID>} when Settings › Library › Saves folder is set (PEANUTS,
+     * PeanutsPrefs.saveDir), else the app's saves/&lt;id&gt;. The app's save keeps playing while it holds a save and the saves folder's holds none, unless the
+     * game lives in the saves folder (SavesFolder.pick): setting the folder never hides a save, and DefaultSaves copies the saves across when it is set.
+     * While the saves folder is out of reach (no All files access, the folder gone) it is still the saves folder's, never the app's older copy: the Saves tab,
+     * Back up saves and Restore saves see what the game plays, and a start refuses (saveFolderProblem)
+     */
+    static File save(Context c, String titleId) {
+        File app = appSave(c, titleId), def = defaultSaveDir(c, titleId);
+        if (def == null) return app;
+        String root = dev.peanuts.PeanutsPrefs.saveDir(c);
+        if (DefaultSaves.unreachable(c, root) != null) return def;
+        return SavesFolder.pick(app, def, DefaultSaves.lives(c, titleId, root));
+    }
+
+    /**
+     * Why a game's default save cannot be used now, null when it can (or no saves folder is set): the saves folder is out of reach (the app lost All files
+     * access, an SD card that is out, a folder renamed or moved), or the game lives in it and its folder there is gone. A game's start refuses with it
+     * (GameActivity.saveDir), and the launcher's card says it before Play (MainActivity.problem), as for a game's own save folder that is gone, so no game
+     * starts on an older or an empty save while its own is somewhere else
+     */
+    static String saveFolderProblem(Context c, String titleId) {
+        String root = dev.peanuts.PeanutsPrefs.saveDir(c);
+        String why = DefaultSaves.unreachable(c, root);
+        return why != null ? why : DefaultSaves.gameGone(c, root, titleId);
+    }
+
+    /** A game's folder in Settings › Library › Saves folder (PEANUTS, issue #1270): {@code <saves folder>/<TITLE ID>}, null when none is set */
+    static File defaultSaveDir(Context c, String titleId) {
+        String root = dev.peanuts.PeanutsPrefs.saveDir(c);
+        if (root == null || root.isEmpty() || !dev.peanuts.PeanutsPrefs.validTitleId(titleId)) return null;
+        return SavesFolder.folderIn(new File(root), titleId);
+    }
 
     /** The folder that holds the packs (packs/&lt;title ID&gt;) */
     static File packs(Context c) { return new File(root(c), "packs"); }

@@ -31,7 +31,7 @@ mesh_vegetation_cut	5b737961ae3e1b10	ecead5cd0569091f
 mesh_vegetation_cut	eebdb9347d09b344	604134a5262ff670
 mesh_vegetation_cut	d98076e4148db34f	fed302d791a4ba43
 mesh_vegetation_cut	839241636fce850a	4c7d6be5a7717c8d
-option	DM_OOT_MAX_RESOLUTION	Max resolution	Keeps the 3D scene at full size: sharper, more GPU work. Best with Resolution › Quality	restart	implies=DM_OOT_TEXTURE_POOL_X2	needs=OOT_PATCHES
-option	DM_OOT_TEXTURE_POOL_X2	Texture pool ×2	Twice the game's starting graphics memory. Max resolution needs it	restart	needs=OOT_PATCHES
-option	DM_OOT_FPS_UNLOCK	Unlocked frame rate	Game logic follows real time, so speed holds when fps changes. Does not raise fps	restart	needs=OOT_PATCHES
+option	DM_TEST_MAX_RES	Max resolution	Keeps the 3D scene at full size: sharper, more GPU work. Best with Resolution › Quality	restart	implies=DM_TEST_POOL_X2	needs=TEST_MARKER
+option	DM_TEST_POOL_X2	Texture pool ×2	Twice the game's starting graphics memory. Max resolution needs it	restart	needs=TEST_MARKER
+option	DM_TEST_FPS_STEP	Unlocked frame rate	Game logic follows real time, so speed holds when fps changes. Does not raise fps	restart	needs=TEST_MARKER
 option	DM_VK_OQ_SPLIT_PASS	Keep cave walls (Qualcomm)	Fixes walls and rocks that vanish on Death Mountain Trail with Qualcomm's driver. Costs GPU time on some phones, try it if you see holes. No effect on Turnip	restart

@@ -332,6 +332,46 @@ static void test_gate(void) {
     qs_gate_ban(&sc, &cpu); CHECK(!qs_gw_cpu(&sc, &cpu), "a banned word is not a CPU event");
 }
 
+// A GPU word whose park is released after the replayed signal has landed (the waiter is polled only once the frame's fence is done and the GPU's store is in memory): the
+// value is the replay's own, so two such releases must not make the word a CPU event. A word the CPU stored over a landed signal is still learned
+static void test_gate_landed(void) {
+    reset(); g_fence = 0; sc.gate = t_gate; g_ngates = 0; g_gate_ok = 1;
+    volatile uint32_t x = 0, y = 0;
+    list_t wy = {0}, py = {0};
+    work(&wy, 80); ev(&wy, T_WAIT, &y, 0, 2); work(&wy, 81); end(&wy);
+    work(&py, 90); ev(&py, T_SIGNAL, &y, 0, 1); end(&py);
+    for (int round = 0; round < 3; round++) {
+        list_t wr = {0}, pr = {0}; uint32_t val = (uint32_t)round + 1;   // rising values: each frame's signal writes the next one
+        work(&wr, 60); ev(&wr, T_WAIT, &x, 0, val); work(&wr, 61); end(&wr); work(&pr, 70); ev(&pr, T_SIGNAL, &x, 0, val); end(&pr);
+        qs_sub *s = calloc(1, sizeof *s); s->serial = 1; s->fence = ++g_fence; s->nh = 1; const uint8_t **h = malloc(sizeof *h); h[0] = wr.b; s->h = h; qs_submit(&sc, s);
+        s = calloc(1, sizeof *s); s->serial = 5; s->fence = ++g_fence; s->nh = 1; h = malloc(sizeof *h); h[0] = pr.b; s->h = h; qs_submit(&sc, s);   // (no poll yet)
+        g_done = g_fence; x = val;   // the signal landed: the GPU's store
+        qs_poll(&sc);
+        CHECK(!qs_parked(&sc), "round %d: the waiter is released", round);
+    }
+    CHECK(!qs_gw_cpu(&sc, &x) && !g_ngates, "a word the replay signals is not learned from releases after its signal landed (count %d)", sc.ngw ? sc.gw[0].cpu : -1);
+    for (int round = 0; round < 2; round++) {
+        y = 0;
+        qs_sub *s = calloc(1, sizeof *s); s->serial = 1; s->fence = ++g_fence; s->nh = 1; const uint8_t **h = malloc(sizeof *h); h[0] = wy.b; s->h = h; qs_submit(&sc, s);
+        s = calloc(1, sizeof *s); s->serial = 5; s->fence = ++g_fence; s->nh = 1; h = malloc(sizeof *h); h[0] = py.b; s->h = h; qs_submit(&sc, s);
+        g_done = g_fence; y = 2;   // the signal's 1 landed, then the CPU stored 2
+        qs_poll(&sc);
+        CHECK(!qs_parked(&sc), "round %d: the waiter on the CPU-stored word is released", round);
+    }
+    CHECK(qs_gw_cpu(&sc, &y), "a word the CPU stored over a landed signal is learned as a CPU event");
+    // A word the GPU signalled once (1, long landed, its record kept) and the CPU then resets and sets to the same 1 every frame: a CPU event, learned although memory equals the record
+    volatile uint32_t z = 0; list_t pz = {0}, wz = {0}; work(&pz, 95); ev(&pz, T_SIGNAL, &z, 0, 1); end(&pz); work(&wz, 85); ev(&wz, T_WAIT, &z, 0, 1); work(&wz, 86); end(&wz);
+    qs_sub *s = calloc(1, sizeof *s); s->serial = 5; s->fence = ++g_fence; s->nh = 1; const uint8_t **h = malloc(sizeof *h); h[0] = pz.b; s->h = h; qs_submit(&sc, s);
+    g_done = g_fence; z = 1;
+    for (int round = 0; round < 3; round++) {
+        z = 0;
+        s = calloc(1, sizeof *s); s->serial = 1; s->fence = ++g_fence; s->nh = 1; h = malloc(sizeof *h); h[0] = wz.b; s->h = h; qs_submit(&sc, s);
+        CHECK(qs_parked(&sc) || qs_gw_cpu(&sc, &z), "round %d: the wait parks (or is gated once learned)", round);
+        z = 1; qs_poll(&sc); g_done = g_fence;
+    }
+    CHECK(qs_gw_cpu(&sc, &z), "a CPU-reset word equal to a long-landed signal's value is learned as a CPU event");
+}
+
 // Many words in flight (more than the 256 the table held before): every one is seen by a wait, none falls back to memory
 static void test_many_words(void) {
     reset(); g_fence = 0;
@@ -387,7 +427,7 @@ static void test_pass_sources(void) {
     reset();
 }
 int main(void) {
-    test_many_words(); test_pred(); test_wait_event(); test_whole(); test_queued_values(); test_backlog(); test_nested(); test_wait_sync(); test_valves(); test_pingpong(); test_gate(); test_pass_sources();
+    test_many_words(); test_pred(); test_wait_event(); test_whole(); test_queued_values(); test_backlog(); test_nested(); test_wait_sync(); test_valves(); test_pingpong(); test_gate(); test_gate_landed(); test_pass_sources();
     if (g_fail) { printf("t_android_qsched: %d FAILED\n", g_fail); return 1; }
     printf("PASS: GPU waits across NVN queues (vka_qsched.h): parks, producers, predicates, syncs, signals, valves, gates\n");
     return 0;

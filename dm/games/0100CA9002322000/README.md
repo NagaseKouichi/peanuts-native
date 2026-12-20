@@ -33,11 +33,11 @@ On the Mac (2026-10-29, a short gameplay check, as for the SteamWorld Heist game
 - After the NSP script's `--platform mac` build, its printed command runs the game; with the window covered add `DM_PRESENT_LINK=0` so `DM_CTL` screenshots still come.
 - The title comes about 15 s after start. With a fresh save: A (Start Game), A (slot 1), A (Normal), then A through the opening's lines (about six presses) gives control. Left stick right walks east, B jumps.
 - Single frames of 25–260 ms come at scene changes (the title, the new game's load). In the first area a single frame of about 45 ms came every 10–25 s with no pipeline, shader library or texture upload in it ([Open](#open)).
-- Every frame takes one write-protection fault for the game's writes beside a packaged texture, which the host protects again without a re-upload ([writes beside a texture](../../../docs/reference/nvn-objects.md#writes-beside-a-packaged-texture-in-a-shared-host-page)); no re-uploads came of it.
+- Every frame takes one write-protection fault for the game's writes beside a packaged texture, which the host protects again without a re-upload ([writes beside a texture](../../../peanuts-docs/reference/nvn-objects.md#writes-beside-a-packaged-texture-in-a-shared-host-page)); no re-uploads came of it.
 
 ## Found on this game
 
-- Resolved: the sound was choppy because the host looked for the `AudioRenderSystem` at SDK 16's offset in `AudioRendererImpl`; this `sdk` (the same build as [SteamWorld Dig](../01009320084A4000/README.md)'s) keeps it at `+0x50`. After the fix, a 40 s dump has no silent blocks once the music starts → [Where the `AudioRenderSystem` sits in `AudioRendererImpl`](../../../docs/reference/audio.md#where-the-audiorendersystem-sits-in-audiorendererimpl).
+- Resolved: the sound was choppy because the host looked for the `AudioRenderSystem` at SDK 16's offset in `AudioRendererImpl`; this `sdk` (the same build as [SteamWorld Dig](../01009320084A4000/README.md)'s) keeps it at `+0x50`. After the fix, a 40 s dump has no silent blocks once the music starts → [Where the `AudioRenderSystem` sits in `AudioRendererImpl`](../../../peanuts-docs/reference/audio.md#where-the-audiorendersystem-sits-in-audiorendererimpl).
 
 Otherwise it runs on mechanisms found on other games, including SDK 3.4.0's NVN and services.
 

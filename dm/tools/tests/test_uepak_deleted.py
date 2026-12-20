@@ -63,6 +63,15 @@ class DeletionRecords(unittest.TestCase):
         self.assertEqual(b.deleted, set())
         self.assertEqual(b.read('Maps/B.uexp'), b'base B')
 
+    def test_shared_shader_pak_does_not_get_a_raw_file_job(self):
+        archive = self.dir / 'shader-library.pak'
+        raw = self.dir / 'unrelated.pak'
+        pak(archive, {'Shaders/ShaderArchive-Game.ushaderbytecode': b'archive'})
+        raw.write_bytes(b'not an Unreal pak')
+        jobs, loose = ss.scan_jobs([(str(archive), archive.name), (str(raw), raw.name)])
+        self.assertEqual(jobs, [])
+        self.assertEqual(loose, [(str(raw), raw.name)])
+
     def test_split_view_drops_deleted_paths(self):
         files = [(str(self.base), 'Gus/Content/Paks/' + self.base.name), (str(self.patch), 'Gus/Content/Paks/' + self.patch.name)]
         jobs, taken = ss.ue_legacy_jobs(files)

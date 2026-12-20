@@ -1,0 +1,33 @@
+# Game profile of Story of Seasons - A Wonderful Life (Switch).
+# Android runtime and shader profile for the tested v131072 update.
+
+# ---- Identity ----
+title_id	010076801929A000
+program_id	010076801929A000
+
+# ---- App ----
+name	Story of Seasons - A Wonderful Life
+ipa	010076801929a000.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v131072	1.0.2	main=fdbd3a3b672290f8cc85fe3c8bbf9f9b	sdk=2aef2cffb104ee7c9e212fd2f4c731e9
+package	v131072
+shader_versions	v131072
+
+# ---- Files ----
+# every module main imports from
+modules	main sdk
+romfs_marker	resource/map/map_001.lzs
+zip_store	.bfsar:.bfstm:.dds:.lzs:.pac
+
+# ---- Memory ----
+# main sets a heap of at most the pool − 64 MB − 1288 MB of bss (counted as used memory): a 2048 MB heap region
+mem_reserve	0xb0000000
+mem_alias	0x10000000
+# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon (Big Brain Academy: Brain vs. Brain sets a heap only then)
+sys_resource	0x0
+
+# ---- Shader split ----
+shader_groups	/resource/=resource /common/=common /debug/=debug /test/=test
+shader_note	Story of Seasons - A Wonderful Life shaders

@@ -1,0 +1,9 @@
+# Android: fresh save past the logos to the title, which takes input from about 20 s; Down to New Game, A, A on Standard Mode, then the
+# opening with no input down to Robin in her house, under the player's control from about 50 s (Odin 2, Turnip T30, 2026-12-08). The presses
+# are in seconds: this game's DM_KEYS frame count runs about twice as fast as its presented frames, so f<frame> steps land during the logos.
+android_save	new
+android_keys	22:Down,25:A,28:A
+android_secs	90
+android_reach	4200@80
+android_window	70	15
+android_shots	60,85

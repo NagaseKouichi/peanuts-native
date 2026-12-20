@@ -98,7 +98,7 @@ public final class QuickButton {
     public static void row(Activity a, Runnable done) {
         int k = key(a);
         if (k == 0) { setUp(a, done); return; }
-        new AlertDialog.Builder(a)
+        new Sheet(a)
                 .setTitle("Quick menu button: " + name(k))
                 .setItems(new CharSequence[] {"Change the button", "Remove it"}, (d, w) -> {
                     if (w == 0) setUp(a, done);
@@ -110,7 +110,7 @@ public final class QuickButton {
 
     /** Waits for the button: the controller's next press is it (Back cancels); a button games use asks first */
     public static void setUp(Activity a, Runnable done) {
-        AlertDialog d = new AlertDialog.Builder(a)
+        AlertDialog d = new Sheet(a)
                 .setTitle("Press a button")
                 .setMessage("Press the button on your controller that should open the quick menu in a game. Back cancels.")
                 .setNegativeButton("Cancel", null)
@@ -119,7 +119,7 @@ public final class QuickButton {
             if (k == KeyEvent.KEYCODE_BACK || !fromController(e)) return false;   // Back cancels; a keyboard's keys and the screen's work the dialog
             if (e.getAction() != KeyEvent.ACTION_DOWN || e.getRepeatCount() > 0) return true;
             String no = refused(k);
-            if (no != null) { d.setMessage(no + " Press another button, or Back to cancel."); return true; }
+            if (no != null) { Sheet.message(d, no + " Press another button, or Back to cancel."); return true; }
             d.dismiss();
             if (games(k)) warn(a, k, done); else take(a, k, done);
             return true;
@@ -129,7 +129,7 @@ public final class QuickButton {
 
     /** A button games use: taken only when the player says so */
     private static void warn(Activity a, int k, Runnable done) {
-        new AlertDialog.Builder(a)
+        new Sheet(a)
                 .setTitle(name(k) + " is a button games use")
                 .setMessage("While it opens the quick menu, the game no longer gets this button: whatever the game does with it stops working. "
                         + "A button games leave free, such as an extra button on the back of the controller, is better.")

@@ -420,7 +420,7 @@ final class Ondevice {
         void tryAnyway() {
             Job j = job;
             if (j == null || alive()) return;
-            new PadFocus.Builder(a).setTitle("Try anyway?").setMessage(PrepareText.ANYWAY_WARNING)
+            new dev.peanuts.ui.Sheet(a).setTitle("Try anyway?").setMessage(PrepareText.ANYWAY_WARNING)
                     .setPositiveButton("Try anyway", (d, w) -> {
                         if (a.needAccess(j.dump())) return;
                         try {
@@ -455,9 +455,50 @@ final class Ondevice {
             return false;
         }
 
+        /**
+         * PEANUTS: a finished program n job (PackService.nextProgram, built after the game's own): the application's card, with program 0's pack, if the list does
+         * not have it yet (the screen followed the program's job, so the game's own job was never seen done here)
+         */
+        void addApplication(Job j) {
+            Prefs.open(a, "ondevice").edit().putString("added", addedKey(j)).apply();
+            String app = j.titleId().substring(0, 14) + "00";
+            File appPack = AppStorage.pack(a, app);
+            for (Game g : Game.load(a)) if (GameList.samePath(g.gameDir, j.dump().getPath())) return;
+            Pack p;
+            try { p = Pack.read(appPack); } catch (IOException e) { return; }
+            if (p.simulated) return;
+            Game.put(a, new Game(app, p.name.isEmpty() ? app : p.name, j.dump().getPath(), appPack.getPath()));
+            a.refresh();
+        }
+
+        /**
+         * PEANUTS: a job for the first program n &gt; 0 of a .nup game that this app has a profile for and that has no build in the app's packs/ nor beside the game
+         * (where Edition.program looks), saved; null when every program has one (or the game is not a .nup)
+         */
+        static Job programDue(DumpCheck.Result r, Context c) {
+            if (!Nup.isNup(r.dump)) return null;
+            try {
+                Nup n = Nup.open(r.dump);
+                for (int q = 1; q < 16; q++) {
+                    if (n.newestOf(q) == null) continue;
+                    DumpCheck.Result pr = DumpCheck.checkProgram(r.dump, q, true);
+                    if (!pr.ok()) continue;
+                    File own = AppStorage.pack(c, pr.titleId), beside = new File(r.dump.getAbsoluteFile().getParentFile(), pr.titleId + "-work/android-pack");
+                    if (new File(own, "pack.tsv").isFile() || new File(beside, "pack.tsv").isFile()) continue;
+                    Job j = Job.createProgram(pr, q, own);
+                    j.save();
+                    return j;
+                }
+            } catch (Exception e) {
+                android.util.Log.w("Ondevice", "program build: " + e.getMessage());
+            }
+            return null;
+        }
+
         /** The finished job's game into the list (its dump and pack); a picked pack folder (Folders) follows to the new pack */
         void addGame(Job j) {
             if (!j.modArgs().isEmpty()) return;   // PEANUTS: a build with code mods has a pack of its own, never the game's list entry (onMessage)
+            if (j.program() > 0 && Pack.nupMembers(j.dump()).isEmpty()) { addApplication(j); return; }   // PEANUTS: program n is started from its application's card (Edition.program); a collection's game has a card of its own
             Prefs.open(a, "ondevice").edit().putString("added", addedKey(j)).apply();
             if (listed(j)) return;
             Pack p;
@@ -636,14 +677,13 @@ final class Ondevice {
          * storage, PackUi; the game gets its card first, so the import has a game to go to)
          */
         void askPrepare(DumpCheck.Result r, Profile prof, String text, String where, Runnable go) {
-            LinearLayout box = new LinearLayout(a);
-            box.setOrientation(LinearLayout.VERTICAL);
-            Ui.add(box, Ui.body(a, text), 0);
-            Ui.add(box, Ui.details(a, where), 8);
-            Ui.add(box, Ui.small(a, "Have a pack made elsewhere (on a computer, or exported from another phone)?"), 16);
+            dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(a);
+            box.text(text);
+            box.add(Ui.details(a, where), dev.peanuts.ui.Sheet.LABEL);
+            box.group(Ui.small(a, "Have a pack made elsewhere (on a computer, or exported from another phone)?"));
             AlertDialog[] d = new AlertDialog[1];
-            Ui.add(box, Ui.button(a, "Use an existing pack…", Ui.Kind.SOFT, v -> { d[0].dismiss(); a.pickPackFor(r.dump, r.titleId); }), 8);
-            Ui.add(box, Ui.button(a, "Import pack…", Ui.Kind.SOFT, v -> { d[0].dismiss(); PackUi.importPick(a, a.cardFor(r.dump, r.titleId)); }), 8);
+            box.under(Ui.button(a, "Use an existing pack…", Ui.Kind.SOFT, v -> { d[0].dismiss(); a.pickPackFor(r.dump, r.titleId); }));
+            box.under(Ui.button(a, "Import pack…", Ui.Kind.SOFT, v -> { d[0].dismiss(); PackUi.importPick(a, a.cardFor(r.dump, r.titleId)); }));
             d[0] = Ui.sheet(a, "Prepare " + prof.name + "?", box).setPositiveButton("Prepare", (x, w) -> go.run()).setNegativeButton("Cancel", null).show();
         }
 
@@ -660,8 +700,17 @@ final class Ondevice {
                 Game g = new Game(r.titleId, p.name.isEmpty() ? j.name() : p.name, r.dump.getPath(), packDir.getPath());
                 Game.put(a, g);   // one card per game (GameList)
                 a.refresh();
+                // PEANUTS: the game's own build fits, but another program of its .nup (NUP.md, Programs) has no build yet: that one is built now
+                Job pj = programDue(r, a);
+                if (pj != null) {
+                    Job.remember(a, pj.file);
+                    job = pj;
+                    show();
+                    startService(pj);
+                    return;
+                }
                 show();
-                new PadFocus.Builder(a).setTitle("Ready to play").setMessage("Its build fits these game files: nothing needs building.\n\nBuild: " + packDir).setPositiveButton("OK", null).show();   // PEANUTS: build text in the player's words (0.1.8)
+                new dev.peanuts.ui.Sheet(a).setTitle("Ready to play").setMessage("Its build fits these game files: nothing needs building.\n\nBuild: " + packDir).setPositiveButton("OK", null).show();   // PEANUTS: build text in the player's words (0.1.8)
             } catch (Exception e) {
                 a.error("The app could not use this build: " + e.getMessage() + "\n\nBuild: " + packDir);
             }
@@ -680,7 +729,7 @@ final class Ondevice {
         }
 
         void confirm(String t, String msg, String yes, Runnable r) {
-            new PadFocus.Builder(a).setTitle(t).setMessage(msg).setPositiveButton(yes, (d, w) -> r.run()).setNegativeButton("Cancel", null).show();
+            new dev.peanuts.ui.Sheet(a).setTitle(t).setMessage(msg).setPositiveButton(yes, (d, w) -> r.run()).setNegativeButton("Cancel", null).show();
         }
 
         void startService(Job j) {
@@ -738,27 +787,32 @@ final class Ondevice {
             if (job == null) return;
             Job j = job;
             boolean running = alive() && ("running".equals(j.state()) || "paused".equals(j.state()) && !"user".equals(j.reason()) && !"timeout".equals(j.reason()));
-            LinearLayout box = new LinearLayout(a);
-            box.setOrientation(LinearLayout.VERTICAL);
+            dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(a);
             TextView info = Ui.small(a, j.statusText(alive()) + "\n\nDump: " + j.dump() + "\nWorking files: " + j.dir() + "\nPack: " + j.pack() + "\nLogs: " + new File(j.dir(), "logs"));
             info.setTextIsSelectable(true);
-            box.addView(info);
+            box.group(info);
             android.app.AlertDialog[] d = new android.app.AlertDialog[1];
             View line = new View(a);
             line.setBackgroundColor(Ui.col(a, R.color.bn_card_stroke));
-            Ui.add(box, line, 20, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
-            Ui.add(box, Ui.button(a, "Share log", Ui.Kind.QUIET, v -> { d[0].dismiss(); dev.peanuts.ui.BuildLogUi.shareLog(a, j.titleId(), j.name(), null, null); }), 14, Ui.wrap());   // PEANUTS: Share log, the build or the game's newest run
-            if (running) Ui.add(box, Ui.small(a, "Pause first to forget or delete."), 14);
+            line.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
+            box.group(line);
+            Button share = Ui.button(a, "Share log", Ui.Kind.QUIET, v -> { d[0].dismiss(); dev.peanuts.ui.BuildLogUi.shareLog(a, j.titleId(), j.name(), null, null); });   // PEANUTS: Share log, the build or the game's newest run
+            share.setLayoutParams(Ui.wrap());
+            box.group(share);
+            if (running) box.note("Pause first to forget or delete.");
             Button f = Ui.button(a, "Forget this job…", Ui.Kind.QUIET, v -> { d[0].dismiss(); forget(); });
             f.setEnabled(!running);
-            Ui.add(box, f, 10, Ui.wrap());
+            f.setLayoutParams(Ui.wrap());
+            box.group(f);
             Button w = Ui.button(a, "Delete working files…", Ui.Kind.DANGER, v -> { d[0].dismiss(); deleteWork(j, false); });
             w.setEnabled(!running);
-            Ui.add(box, w, 8, Ui.wrap());
+            w.setLayoutParams(Ui.wrap());
+            box.under(w);
             if (ownPack(j) != null) {
                 Button pk = Ui.button(a, "Delete the prepared pack too…", Ui.Kind.DANGER, v -> { d[0].dismiss(); deleteWork(j, true); });
                 pk.setEnabled(!running);
-                Ui.add(box, pk, 8, Ui.wrap());
+                pk.setLayoutParams(Ui.wrap());
+                box.under(pk);
             }
             d[0] = Ui.sheet(a, "Preparing " + j.name(), box).setPositiveButton("Done", null).show();
         }
@@ -807,7 +861,7 @@ final class Ondevice {
                     .append(pk == null ? ", and the pack (" + j.pack() + ")" : "").append(". Saves are never deleted here.");
             m.append(pk != null ? "\n\nThe game will not start until it is prepared again (about 30-45 minutes)." : "\n\nA new Prepare starts from the beginning.");
             Ui.confirmDanger(a, pk != null ? "Delete the prepared pack?" : "Delete working files?", m, "Delete", () -> {
-                android.app.AlertDialog wait = new android.app.AlertDialog.Builder(a).setMessage("Deleting…").setCancelable(false).show();
+                android.app.AlertDialog wait = new dev.peanuts.ui.Sheet(a).setMessage("Deleting…").setCancelable(false).show();
                 new Thread(() -> {
                     for (File g : gone) Job.deleteTree(g);
                     Job.deleteTree(j.splitScan(a));   // the split's kept scan results, in the app's own storage

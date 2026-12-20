@@ -21,7 +21,7 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
- * The launcher's side of the host's cheat engine (dm/host/hle_cheats.c; the front end's contract in docs/frontends.md "Cheats"), for a game whose profile has
+ * The launcher's side of the host's cheat engine (dm/host/hle_cheats.c), for a game whose profile has
  * cheats rows (game.tsv; build.gradle cheatsOf, Profile.cheats). No Android classes: CheatsJvmTest runs it on the JVM (dm/tools/tests/test_android_cheats.py).
  * <ul>
  * <li>The rule: with the game's Game settings › Cheats off, nothing is passed to the host (no DM_CHEATS) and the in-game panel lists no cheat ({@link #env}, {@link #panel}).</li>

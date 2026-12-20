@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.1.4	2026-12-10	0.2.0	67fb20529803665a8448a2807e24aedeaf8e806de3286577771d525898d00e51
+changed	Its settings use the app's newer names. Nothing changes in play.	igawa6	1943,2349
 version	1.1.3	2026-11-28	0.1.10	121d3d5811858a92ec246a94dbbd164120230c92f1508e5fc28dbbe55cbca36f
 shaders	Builds read only the files that hold shaders, so the shader step is faster.	igawa6
 version	1.1.2	2026-11-25	0.1.8

@@ -310,9 +310,77 @@ class Winter(unittest.TestCase):
 
     def test_every_part_follows_the_theme(self):
         self.assertIn('case Themes.WINTER: Winter.paint(', (self.UI / 'Backdrop.java').read_text(encoding='utf-8'))
-        self.assertIn('Winter.ring(c, p, cx, cy, r, d, alpha);', (self.UI / 'ThemeRing.java').read_text(encoding='utf-8'))
+        self.assertIn('Winter.ring(c, p, cx, cy, r, d, alpha, corner);', (self.UI / 'ThemeRing.java').read_text(encoding='utf-8'))
         self.assertIn('winter ? Winter.cane(c) : new ClipDrawable(', (self.UI / 'Strip.java').read_text(encoding='utf-8'))
         self.assertTrue((RES / 'drawable/pn_icon_winter.xml').is_file())
+
+
+
+class StartFrame(unittest.TestCase):
+    """The frame round a starting game's cover (StartView: the bottom screen while the game and its companion start, the game's own start page):
+    every theme draws it in the cover's rounded square, its corners round the cover's, with the Glass switch on and off. Glass rounds the cover's
+    corners a little more (ThemeParts' COVER radius); the frame follows. The cover keeps the shape PUi.tileIcon gives every cover"""
+    UI = APP / 'main/java/dev/peanuts/ui'
+    COVER = 'ThemeParts.radius(c, ThemeParts.Part.COVER, '
+
+    def src(self, name):
+        return (self.UI / name).read_text(encoding='utf-8')
+
+    def keys(self):
+        """Themes' constants, name to key"""
+        return dict(re.findall(r'\b([A-Z]+) = "([a-z]+)"', THEMES_JAVA.read_text(encoding='utf-8')))
+
+    def themes(self):
+        java = THEMES_JAVA.read_text(encoding='utf-8')
+        names = [n.strip() for which in ('ALL', 'LIMITED') for n in re.search(r'String\[\] ' + which + r' = \{([^}]*)\}', java).group(1).split(',')]
+        return [self.keys()[n] for n in names]
+
+    def frame(self, k):
+        """The frame's shape in theme k, read off the code that draws it: StartView's own frame for a theme ThemeRing leaves alone, else Ring.draw's
+        case for k (or its default), whose lines go through stroke or Winter.ring"""
+        names = {v: n for n, v in self.keys().items()}
+        ring, start = self.src('ThemeRing.java'), self.src('StartView.java')
+        apply = re.search(r'static void apply\(View ring, float corner\) \{(.*?)\n    \}', ring, re.S).group(1)
+        if names[k] in re.findall(r'if \(Themes\.([A-Z]+)\.equals\(k\)\) return;', apply):
+            return 'rounded square' if 'ring.setBackground(PUi.round(Color.TRANSPARENT, corner, ' in start else 'other'
+        draw = re.search(r'public void draw\(Canvas c\) \{(.*?)\n        \}\n', ring, re.S).group(1)
+        case = re.search(r'case Themes\.%s:(.*?)break;' % names[k], draw, re.S) or re.search(r'default:(.*?)break;', draw, re.S)
+        calls = re.findall(r'\b(stroke|Winter\.ring|c\.draw\w+)\(', case.group(1))
+        stroke = re.search(r'private void stroke\(Canvas c, float cx, float cy, float r, float widthDp\) \{(.*?)\n        \}', ring, re.S).group(1)
+        wreath = re.search(r'static void ring\(Canvas c, Paint p, float cx, float cy, float r, float d, int alpha, float corner\) \{(.*?)\n        // the bow', self.src('Winter.java'), re.S).group(1)
+        drawn = {'stroke': 'c.drawRoundRect(at, k, k, p);' in stroke and 'drawCircle' not in stroke,
+                 'Winter.ring': 'band.addRoundRect(cx - rr, cy - rr, cx + rr, cy + rr, k, k, Path.Direction.CW);' in wreath and 'c.drawPath(band, p);' in wreath}
+        return 'rounded square' if calls and all(drawn.get(x) for x in calls) else 'other'
+
+    def cover(self):
+        """The cover's shape once its picture landed (PUi.tileIcon), and the radius its corners take"""
+        icon = re.search(r'public static void tileIcon\(TextView t, android.graphics.Bitmap b\) \{(.*?)\n    \}', self.src('PUi.java'), re.S).group(1)
+        return 'rounded square' if 'o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), ' + self.COVER + 'dp(c, 16))' in icon else 'other'
+
+    def test_every_frame_is_the_covers_shape_with_glass_on_and_off(self):
+        themes = self.themes()
+        self.assertGreaterEqual(len(themes), 13)
+        start = self.src('StartView.java')
+        # the frame's corner at its bounds is the cover's corner, in the chosen look (Glass or not), plus the gap between them; Classic's frame takes it too
+        self.assertIn('float corner = ' + self.COVER + 'PUi.dp(c, 16)) + gap;', start)
+        self.assertIn('ThemeRing.apply(ring, corner);', start)
+        for k in themes:
+            for glass in (False, True):   # the look changes the COVER radius both read, never which shape is drawn
+                with self.subTest(theme=k, glass=glass):
+                    self.assertEqual(self.frame(k), 'rounded square')
+                    self.assertEqual(self.cover(), 'rounded square')
+
+    def test_the_lines_keep_the_frames_corners(self):
+        """A line inside or outside the frame (Contours' and Monochrome's outer lines, Glass's glow and hairline, Winter's band) keeps its corners round
+        the frame's: its radius is the frame's plus how far out it lies"""
+        ring = self.src('ThemeRing.java')
+        self.assertIn('static float cornerAt(float corner, float offset) { return Math.max(0f, corner + offset); }', ring)
+        self.assertIn('k = cornerAt(corner, r - Math.min(getBounds().width(), getBounds().height()) / 2f - w / 2);', ring)
+        self.assertIn('k = ThemeRing.cornerAt(corner, rr - r);', self.src('Winter.java'))
+        self.assertIn('float bx = cx, by = cy + rr;', self.src('Winter.java'))   # the bow on the band, not under the cover
+        self.assertIn('ring.forceHasOverlappingRendering(false);', ring)   # no layer cut at the bounds: the outer lines show all the way round
+        for shape in ('drawCircle', 'addCircle', 'setOval', 'addOval', 'setOutlineProvider'):
+            self.assertNotIn(shape, ring)   # no round frame left, and the cover's tile is not touched
 
 
 

@@ -132,8 +132,8 @@ class OffMeansOff(unittest.TestCase):
         self.assertNotIn('vka_pw_hash', c)
 
     def test_the_switch_has_its_row(self):
-        # docs/env_switches.tsv: the fork's switch, kept while vka_pso.c reads it (env_switches.py fork_rows); env-only until the Peanuts tab is open
-        rows = [l.split('\t') for l in read(REPO / 'docs/env_switches.tsv').split('\n')]
+        # peanuts-docs/reference/env_switches.tsv: the fork's switch, kept while vka_pso.c reads it (env_switches.py fork_rows); env-only until the Peanuts tab is open
+        rows = [l.split('\t') for l in read(REPO / 'peanuts-docs/reference/env_switches.tsv').split('\n')]
         row = [r for r in rows if r[0] == 'PN_SHADERWATCH']
         self.assertEqual(len(row), 1)
         self.assertEqual(row[0][1], 'switch')

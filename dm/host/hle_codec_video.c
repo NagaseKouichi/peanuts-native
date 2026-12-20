@@ -31,7 +31,7 @@
 #define CV_READY 4                  // decoded pictures waiting for a released buffer at which the submission-ready event goes down
 #define CV_HOLD 12                  // and at which packets are refused. Mario Tennis Fever's player sends one packet per signal and ignores the result (nro0+0xd16130), so a signal in flight when the
                                     // event goes down must still find room: refused at 4, a packet about 6 s into the title movie was lost, and libvpx found every frame after it corrupt
-#define CV_HOLDMAX (CV_HOLD + 16)  // room past CV_HOLD for frame-parallel dav1d (profile av1_decoder dav1d): its pictures in flight (up to DM_DAV1D_FRAME_DELAY) come at once at the end of a stream
+#define CV_HOLDMAX (CV_HOLD + 16)  // room past CV_HOLD for frame-parallel dav1d (DM_AV1_DAV1D=fp): its pictures in flight (up to DM_DAV1D_FRAME_DELAY) come at once at the end of a stream
 // With the decode thread, compressed packets queue apart from the decoded pictures: up to CV_QMAX packets (the event goes down at CV_QREADY), while the thread decodes only
 // as long as the pictures have room (CV_HOLD). Counted together against CV_HOLD, 5 pictures and 7 packets refused every video packet, and the movie library's demuxer waited
 // on it with the audio packets behind it unread: Super Mario Bros. Wonder's program 1 starved its movie's AudioOut stream (1,520 underruns in 2,000 callbacks) and its
@@ -120,10 +120,9 @@ static void spt_unarm(void *e) { pthread_mutex_lock(&g_spt_mu); for (int k = 0; 
 #define CV_NATIVE_ALIGN 0x4000ull
 static uint32_t native_stride(uint32_t w) { return (w * 4 + 63) & ~63u; }
 static uint64_t native_size(uint32_t w, uint32_t h) { return ((uint64_t)native_stride(w) * h + CV_NATIVE_ALIGN - 1) & ~(CV_NATIVE_ALIGN - 1); }
-// Frame-parallel dav1d (profile av1_decoder dav1d, mav1_async): its pictures are converted to RGBA on the decode thread (into user_priv), so the buffer release, which Fire Emblem
-// Fortune's Weave makes on its main thread, only copies them into the pool (Pad 3, 2560x1440: md_rgba 7-13 ms against a 2 ms copy). DM_AV1_RGBA_EARLY=0 converts at the release.
+// Frame-parallel dav1d (DM_AV1_DAV1D=fp, mav1_async): its pictures are converted to RGBA on the decode thread (into user_priv), so the buffer release, which Fire Emblem
+// Fortune's Weave makes on its main thread, only copies them into the pool (Pad 3, 2560x1440: md_rgba 7-13 ms against a 2 ms copy).
 // Costs 4 w h bytes per picture waiting for a buffer (14.7 MB at 2560x1440)
-static int rgba_early(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_AV1_RGBA_EARLY"); v = !(e && *e == '0'); } return v; }
 static void cv_img_free(vpx_image_t *im) { if (!im) return; free(im->user_priv); im->user_priv = NULL; vpx_img_free(im); }
 // The pool's memory is the game's, under the GPU replay's write tracking (nvn_dirty.c, Android): its pages are read-only after each upload of the texture made over it, and a write
 // faults once per page. A 2560x1440 picture took about 2,500 faults and 16-17 ms a frame on the releasing thread (Fire Emblem Fortune's Weave, Pad 3: 8.3 million faults in one
@@ -142,7 +141,7 @@ static void pool_native_write(cv_pool *p, uint32_t i, const vpx_image_t *im, int
     uint8_t *dst = p->mem + i * native_size(p->w, p->h);
     uint32_t stride = native_stride(p->w);
     if (hold) CV_HOLD_PAGES(dst, (size_t)stride * p->h);
-    if (im->user_priv && im->d_w == p->w && im->d_h == p->h) {   // converted already (rgba_early)
+    if (im->user_priv && im->d_w == p->w && im->d_h == p->h) {   // converted already (on the decode thread)
         if (stride == (uint32_t)p->w * 4) memcpy(dst, im->user_priv, (size_t)p->w * p->h * 4);
         else for (uint32_t y = 0; y < p->h; y++) memcpy(dst + (size_t)y * stride, (uint8_t *)im->user_priv + (size_t)y * p->w * 4, (size_t)p->w * 4);
     }
@@ -517,23 +516,23 @@ static vpx_image_t *av1_to_i420(const mav1_picture *p) {   // the decoder's NV12
 // DM_MOVIE_SKIP (a diagnostic, off by default): `all` ends every stream after 4 packets, `1` those of the session's second decoder and later. The decoder then reports the end of
 // stream once, on the packet it ended, and drops the packets the player still sends until Stop / Flush. It is not what the console does (the player did not send the end of stream
 // and keeps feeding the file), so a player that checks its frames can abort on it. On by default, with an end of stream made for every later packet as well, it aborted Donkey Kong
-// Bananza at its second guide movie (main+0xe1ae94, docs/reference/movies.md "A movie ended by the host aborts the player")
+// Bananza at its second guide movie (main+0xe1ae94, peanuts-docs/reference/movies.md "A movie ended by the host aborts the player")
 static int cv_skip_mode(void) { const char *s = getenv("DM_MOVIE_SKIP"); return !s ? 0 : !strcmp(s, "all") ? 2 : !strcmp(s, "1") ? 1 : 0; }
 // One packet's pictures, at most cap of them, into pic / pts. Touches only the codec state: the decode thread runs it without the decoder lock (Stop / Flush and Finalize
 // wait for it to finish, cv_qwait); the synchronous path holds the lock
-// Frame-parallel dav1d's pictures (mav1_send / mav1_flush): copied, converted to RGBA here on the decode thread (rgba_early), at most cap of them
+// Frame-parallel dav1d's pictures (mav1_send / mav1_flush): copied, converted to RGBA here on the decode thread, at most cap of them
 typedef struct { vpx_image_t **pic; int64_t *pts; int cap, n; } cv_fp;
 static void cv_fp_take(void *c_, const mav1_picture *p, int64_t ts) {
     cv_fp *c = c_; vpx_image_t *im = av1_to_i420(p);
     if (!im) return;
     if (c->n >= c->cap) { static int k; if (k++ < 4) LOG("[RED] nn::codec AV1: a packet gave more pictures than the host holds: one dropped"); vpx_img_free(im); return; }
-    if (rgba_early() && (im->user_priv = malloc((size_t)im->d_w * im->d_h * 4))) md_rgba(im, im->user_priv, (int)im->d_w, (int)im->d_h);
+    if ((im->user_priv = malloc((size_t)im->d_w * im->d_h * 4))) md_rgba(im, im->user_priv, (int)im->d_w, (int)im->d_h);
     c->pic[c->n] = im; c->pts[c->n++] = ts;
 }
 static int cv_room(cv_dec *d) { return d->codec == CV_AV1 && mav1_async(d->av1) ? CV_HOLDMAX : CV_HOLD; }   // pictures a decoder may hold (CV_HOLDMAX: frame-parallel dav1d)
 static int cv_decode(cv_dec *d, const void *data, uint64_t size, int64_t ts, bool eos, vpx_image_t **pic, int64_t *pts, int cap) {
     int n = 0;
-    if (d->codec == CV_AV1 && mav1_async(d->av1)) {   // profile av1_decoder dav1d: pictures leave some packets after their own, each with its packet's time; all of them at the end of the stream
+    if (d->codec == CV_AV1 && mav1_async(d->av1)) {   // DM_AV1_DAV1D=fp: pictures leave some packets after their own, each with its packet's time; all of them at the end of the stream
         cv_fp c = {pic, pts, cap, 0};
         if (size) mav1_send(d->av1, data, (size_t)size, ts, cv_fp_take, &c);
         if (eos) mav1_flush(d->av1, cv_fp_take, &c);

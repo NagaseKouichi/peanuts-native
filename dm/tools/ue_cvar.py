@@ -28,8 +28,11 @@ def registered_at(word, text_end, j):
     x1, decides: a bl with x0 an address made by adrp + add is the variable's constructor (UE 4.18: TAutoConsoleVariable's, which registers it), and x0 is the object; a blr is
     IConsoleManager's register call (UE 4.2x and 5), and the object is the address made by adrp + add that the value pointer it returns is then stored into, str x0, [xN, #0x10] (UE 5
     calls a base constructor between the two). Anything else (a lookup by name, a log line) is no registration. Registers are followed from the last call or branch before the name (UE
-    4.18 loads the object first); those a call or a load overwrites are forgotten, and an adrp x1 after the registration (the next variable's name) ends the search"""
-    if not (name_add := add_imm(word(j))) or name_add[0] != 1: return None
+    4.18 loads the object first); those a call or a load overwrites are forgotten, and an adrp x1 after the registration (the next variable's name) ends the search.
+    Unreal Engine 5.8.1 (Professor Layton and the New World of Steam) passes the name to the variable's constructor in x2 (x0 the object, w1 the flags, x3 the default, x4 the help);
+    the constructor registers it and stores the value pointer at +0x10, as 4.18's does, so a name in x2 counts only for that form: a bl with x0 an address made by adrp + add"""
+    if not (name_add := add_imm(word(j))) or name_add[0] not in (1, 2): return None
+    nreg = name_add[0]   # the register holding the name
     val, name, registered = {}, False, False   # val: register → address made by adrp + add (or copied by mov); name: x1 holds the name
     for t in range(max(0, j - 64), min(text_end, j + 192), 4):
         u = word(t)
@@ -39,6 +42,7 @@ def registered_at(word, text_end, j):
             if not registered:
                 if not name: return None
                 if u >> 26 == 0x25: return val.get(0)                                                  # the variable's constructor
+                if nreg != 1: return None                                                              # a blr registers a name in x1 only
                 registered = True
             for r in range(19): val.pop(r, None)                                                       # what the call may overwrite
             name = False; continue
@@ -46,7 +50,7 @@ def registered_at(word, text_end, j):
         if registered and (u & 0xFFC0001F) == 0xF9000000 and (u >> 10) & 0xFFF == 2 and (u >> 5) & 31 in val: return val[(u >> 5) & 31]   # str x0, [xN, #0x10]
         a, d, v = add_imm(u), u & 31, None   # d: the register the instruction writes, v: the address it then holds (None: unknown)
         if is_adrp(u):
-            if registered and d == 1: break                                                            # the next variable's name
+            if registered and d == nreg: break                                                         # the next variable's name
             v = adrp_page(u, t)
         elif a: v = val[a[1]] + a[2] if a[1] in val else None
         elif (u & 0xFFE0FFE0) == 0xAA0003E0: v = val.get((u >> 16) & 31)                               # mov xD, xS
@@ -54,7 +58,7 @@ def registered_at(word, text_end, j):
             if not (u >> 22) & 1: continue                                                             # a store writes no register
             if (u & 0x3A000000) == 0x28000000: val.pop((u >> 10) & 31, None)                          # ldp: its second register too
         elif (u & 0x1C000000) == 0x14000000: continue                                                 # branches, system instructions
-        if d == 1: name = t == j
+        if d == nreg: name = t == j
         if v is None: val.pop(d, None)
         else: val[d] = v
     return None

@@ -1,3 +1,5 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	ebc700f25b3184be32e51a6de8c97ed8a70eef89c6156484a414969a193b66bb
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-25	0.1.8	a245fcef78aa22c862e44f5152102cafec5f2049a1700d32ae65e703d1cfc312
 new	Builds update 1.0.1.	nomnomab	332

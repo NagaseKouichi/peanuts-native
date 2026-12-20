@@ -119,4 +119,29 @@ final class PadPanel {
         if (b < 0) b = a != KEY_BUTTON_A ? KEY_BUTTON_A : KEY_BUTTON_B;
         return new int[] {a, b};
     }
+
+    // PEANUTS(upstream-candidate) begin: a dialog over the game takes the game's A and B, not Android's (TextInput)
+    /** What a key is to the game's A and B, as {@link #confirmBack} found them: 1 for the confirm key, -1 for the back key, 0 for any other */
+    static int role(int[] cb, int keyCode) { return keyCode == cb[0] ? 1 : keyCode == cb[1] ? -1 : 0; }
+
+    /** Whether the game's A confirms a dialog: not while the focus is on one of the dialog's own buttons, where A presses that button, as Android does */
+    static boolean aConfirms(Object focused, Object... buttons) {
+        for (Object b : buttons) if (b != null && b == focused) return false;
+        return true;
+    }
+
+    /**
+     * A key's release answers a dialog only when the dialog saw the key go down. The button that opens a box (the game's A, on a name field) is let go over the box it opened:
+     * that release must not confirm or cancel it. Feed it each event's action (0 = KeyEvent.ACTION_DOWN, 1 = ACTION_UP); it is true once, on the release of a press it saw
+     */
+    static final class Release {
+        private boolean down;
+        boolean released(int action) {
+            if (action == 0) { down = true; return false; }
+            if (action != 1) return false;
+            boolean was = down; down = false;
+            return was;
+        }
+    }
+    // PEANUTS(upstream-candidate) end
 }

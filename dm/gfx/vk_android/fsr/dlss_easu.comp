@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 // NVN2's DLSS stand-in (vka_dlss.c), FSR 1 mode, pass 2 of 3: AMD's EASU from the render-size work image to the output size. The game renders each frame with a
 // sub-pixel jitter (Halton(2,3), +-0.5 input pixels) that DLSS would resolve; vka_dlss.c moves EASU's sampling position by that jitter (con0.zw), so a still
-// edge lands on the same output pixels every frame instead of crawling (un-jitter, DM_VK_DLSS_UNJITTER)
+// edge lands on the same output pixels every frame instead of crawling (un-jitter, DM_VK_UPSCALE_DEBUG unjitter=)
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 0) uniform sampler2D tex;
 layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D dst;

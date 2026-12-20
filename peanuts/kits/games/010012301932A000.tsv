@@ -1,0 +1,5 @@
+# kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	5dd8061aafc7488b9f49b13787bc31a79a0bcf6a406bbf50402a41da8e1d6f11
+fixed	The boot test route presses its buttons at the frames it was written for again, now that a phone counts each frame once.	igawa6	2479
+version	1.0.0	2026-12-10	0.2.0
+new	Builds version v720896.	pd-phuc	1969,2193,2367

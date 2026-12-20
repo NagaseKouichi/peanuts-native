@@ -33,6 +33,7 @@ extern void (*dm_fontll_leave)(void *slot);
 // PEANUTS end
 void dm_thread_service_connect(void);   // an HLE call that stands for connecting to a service on Horizon: threads started so far get to run (hle_thread.c)
 void dm_thread_service_request(void);   // an HLE call that is a blocking service request on Horizon: the caller gives up its core (hle_thread.c)
+void dm_thread_save_request(void);      // PEANUTS: save-mount request wait for woken save workers (#299)
 uint64_t guest_ns(void);              // Guest clock (hle_os.c; does not advance while frozen, guest_clock_freeze)
 int dm_detclock_enabled(void);
 void dm_guest_clock_advanced(void);
@@ -43,6 +44,8 @@ void guest_clock_read_wait(void);     // A guest read of the system counter: wai
 
 // Forced takeover: even if the SDK module has a definition, all references to that symbol at load time (JUMP_SLOT/GLOB_DAT/ABS64) are resolved to the host implementation.
 // Used only for the service-layer nn:: (service clients of fs/oe/aoc/pctl...); the SDK's libc++ and nn::os internals do not go into this table.
+// One exception: nn::os::SetMemoryAllocatorForThreadLocal (hle_uemalloc.c), a public nn::os entry point whose entry only forwards to the SDK's own definition, with the
+// host zone's allocator pair in place of the game's only for the pair the rewriter names over a cut FMallocBinned3 (ue_malloc.py tls_pair); every other pair passes through.
 // Every entry must state the reason for the takeover; an entry in the table that no module references makes loading report a failure and abort (a wrong list must fail loudly).
 typedef struct { const char *name; void *fn; const char *why; } hle_force_ent;
 #define HLE_FORCE(mangled, why, ret, cname, ...)                                                   \

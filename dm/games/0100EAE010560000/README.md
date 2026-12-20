@@ -37,7 +37,7 @@ From the `v1048576` pack:
 
 ## Memory
 
-The NPDM declares no system resource, so the game runs without virtual address memory and sets its own heap of the pool less the used memory (`mem_reserve 0x100000000`, `mem_alias 0x10000000`, `app_pool 0xCD500000`). The rewritten modules take 72 MB, so with the default 64 MB of used memory `SetHeapSize(pool − 64 MB)` failed, the game ran on a 0.03 GB heap, its 40 MB GPU memory pool had no storage and it crashed at `main+0xf94fa4` (Thor, first boot). `mem_used 0x5000000` (80 MB) fixes it, as for Cuphead ([Heap sized from the application pool less used memory](../../../docs/reference/memory.md#heap-sized-from-the-application-pool-less-used-memory)).
+The NPDM declares no system resource, so the game runs without virtual address memory and sets its own heap of the pool less the used memory (`mem_reserve 0x100000000`, `mem_alias 0x10000000`, `app_pool 0xCD500000`). The rewritten modules take 72 MB, so with the default 64 MB of used memory `SetHeapSize(pool − 64 MB)` failed, the game ran on a 0.03 GB heap, its 40 MB GPU memory pool had no storage and it crashed at `main+0xf94fa4` (Thor, first boot). `mem_used 0x5000000` (80 MB) fixes it, as for Cuphead ([Heap sized from the application pool less used memory](../../../peanuts-docs/reference/memory.md#heap-sized-from-the-application-pool-less-used-memory)).
 
 ## Add-on content
 
@@ -45,8 +45,8 @@ The NPDM declares no system resource, so the game runs without virtual address m
 
 ## Open
 
-- Fixed (2026-11-30): black screen on Android, every draw skipped with `[RED] vk: draw with no vertex shader bound`. Each BNSH holds a vertex-only or a pixel-only program made without separation, which nn::gfx binds with all graphics stage bits (0x1f); the replay gave the vertex stage to the pixel program. A program with no vertex shader now leaves the vertex stage bound, as on Maxwell ([A program with no vertex shader leaves the vertex stage bound](../../../docs/reference/rendering.md#a-program-with-no-vertex-shader-leaves-the-vertex-stage-bound)). The build row's display version stays `?` (1.46 on the title screen; the row is in the rewrite key).
-- SDK 9.3.0: NVN object sizes per docs/reference/nvn-objects.md.
+- Fixed (2026-11-30): black screen on Android, every draw skipped with `[RED] vk: draw with no vertex shader bound`. Each BNSH holds a vertex-only or a pixel-only program made without separation, which nn::gfx binds with all graphics stage bits (0x1f); the replay gave the vertex stage to the pixel program. A program with no vertex shader now leaves the vertex stage bound, as on Maxwell ([A program with no vertex shader leaves the vertex stage bound](../../../peanuts-docs/reference/rendering.md#a-program-with-no-vertex-shader-leaves-the-vertex-stage-bound)). The build row's display version stays `?` (1.46 on the title screen; the row is in the rewrite key).
+- SDK 9.3.0: NVN object sizes per peanuts-docs/reference/nvn-objects.md.
 - Online (Pia / NEX) is untested and out of scope.
 - Not tested: saves across a relaunch, play past the tutorial match, Qualcomm's system driver, a 10-minute session.
 - Game speed at the 20 and 30 fps caps (see [Frame rate](#frame-rate)).

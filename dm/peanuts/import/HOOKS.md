@@ -14,7 +14,7 @@ APK like the other shared libraries in the module. The source list lives in this
 
 ## android/host/CMakeLists.txt (the reader inside the host library, 2026-11-15)
 
-The host reads a game's RomFS straight from its dumps at run time (`DM_ROMFS=nsp:...`, `dm/peanuts/peanuts_nsp.c`, `peanuts/docs/NSP-DIRECT.md`). For that
+The host reads a game's RomFS straight from its dumps at run time (`DM_ROMFS=nsp:...`, `dm/peanuts/peanuts_nsp.c`, `peanuts-docs/development/NSP-DIRECT.md`). For that
 `nx_nca.c`, `nx_crypto.c` and `nx_lz4.c` are also compiled into `libnxhost.so` (the `NSP_C` list between `# PEANUTS begin`/`end`, with `DM_NSP_DIRECT` in the
 host's definitions). Nothing of `nximport.c` (the `.nup` writer), `nx_zip.c` or the JNI goes there, and `libnximport.so` is unchanged. The host's copy is hidden
 by its version script, so the two libraries do not meet. What the run-time reader uses of the internals: `nximport_keys`, `nx_container_open_rt` (by descriptor,

@@ -8,7 +8,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * game, do=fps_cap | console_mode | second_screen | controls | amiibo: the running game's live controls (peanuts/docs/CONTROL.md). The game runs in the ":game" process
+ * game, do=fps_cap | console_mode | second_screen | controls | amiibo: the running game's live controls (peanuts-docs/development/CONTROL.md). The game runs in the ":game" process
  * and the control commands in the launcher's, so {@link Ctl} sends the request as an ordered broadcast to this package only ({@link #ACTION}); GameLink's
  * receiver, registered by GameActivity while its screen is there, runs {@link #run} on the game's main thread against the game's own controls (the calls the
  * second screen's stats page makes, dev.peanuts.ui.GameControls) and hands the answer back as the broadcast's result ({@link #EXTRA_ANSWER}, JSON), which
@@ -25,6 +25,8 @@ public final class GameLive {
     public static final String EXTRA_ANSWER = "answer";
     /** How long the launcher waits for the game's answer */
     public static final long ANSWER_MS = 4000;
+    /** game, do=stop: the game ends itself (GameLink.stop); Ctl ends its process from outside when no answer comes */
+    public static final String STOP = "stop";
     public static final List<String> ACTIONS = Arrays.asList("fps_cap", "console_mode", "second_screen", "controls", "amiibo");
     static final List<String> MODES = Arrays.asList("docked", "handheld"), SCREEN = Arrays.asList("toggle", "on", "off");
 

@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.2.0	2026-12-08	0.1.11
+version	1.2.0	2026-12-08	0.2.0	fa23e7eba12819936792f5492c5dac83f65bb994d55825df2166bb4fa3f00d42
 new	Frame rate caps for update 1.17: 20, 30, 40, 45 and 60 fps, starting at 60. The game's own rate stays a choice. A check on a phone is still pending.	igawa6	2241
 version	1.1.0	2026-12-01	0.1.10	0b6304421bc04e58b092c3b72e1e5c755d2f7493f8e06e2fb51f013d783f501d
 new	Builds on a PC too.	intermission88	889,1122

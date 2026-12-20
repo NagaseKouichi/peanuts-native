@@ -58,9 +58,9 @@ class Wiring(unittest.TestCase):
         # #1384: Android's folder picker refuses the storage's top and Download, so a player with no other folder was stuck on the games step
         games = between(src(UI / 'SetupPage.java'), 'private static void games(', '\n    }\n')
         self.assertIn('if (Environment.isExternalStorageManager()) {', games, 'by path only with All files access')
-        self.assertIn('LibraryFolders.picked(a, FolderKinds.GAMES, download.getPath(), false)', games, 'Download as a game folder, without the picker')
+        self.assertIn('LibraryFolders.picked(a, FolderKinds.GAMES, download.getPath(), null)', games, 'Download as a game folder, without the picker')
         self.assertIn('games.isDirectory() || games.mkdirs()', games, 'a Games folder made and added, without the picker')
-        self.assertIn('LibraryFolders.picked(a, FolderKinds.GAMES, games.getPath(), false)', games)
+        self.assertIn('LibraryFolders.picked(a, FolderKinds.GAMES, games.getPath(), null)', games)
 
     def test_the_peanut_cracks(self):
         page = src(UI / 'SetupPage.java')

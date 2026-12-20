@@ -35,7 +35,7 @@ final class AdvancedSettings {
 
     private static Map<String, String> meanings;
 
-    /** What a switch does, from docs/env_switches.tsv (assets/advanced/), for the developer rows; null when unknown */
+    /** What a switch does, from peanuts-docs/reference/env_switches.tsv (assets/advanced/), for the developer rows; null when unknown */
     static synchronized String meaning(Context c, String name) {
         if (meanings == null) {
             try (InputStream in = c.getAssets().open(AdvancedTable.MEANINGS_ASSET)) { meanings = AdvancedTable.meanings(new String(Streams.readAll(in), StandardCharsets.UTF_8)); }   // PEANUTS: Android 12 (Streams: the same call from API 33)
@@ -99,8 +99,8 @@ final class AdvancedSettings {
         for (Map.Entry<String, String[]> e : active(c, titleId, protectedKeys).entrySet())
             out.add("[adv] " + e.getKey() + "=" + AdvancedTable.redact(e.getKey(), e.getValue()[0]) + " (Advanced, " + e.getValue()[1] + ")");
         for (String[] f : fromFiles) {   // {line, source}
-            int i = f[0].indexOf('=');
-            if (i > 0 && f[0].startsWith("DM")) out.add("[adv] " + f[0].substring(0, i).trim() + "=" + AdvancedTable.redact(f[0].substring(0, i).trim(), f[0].substring(i + 1).trim()) + " (" + f[1] + ")");
+            String n = AdvancedTable.note(f[0], f[1]);
+            if (n != null) out.add(n);
         }
         if (out.isEmpty()) out.add("[adv] none: no Advanced row is set and no DM_ line of env.txt or Extra environment");
         return out;

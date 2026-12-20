@@ -1,4 +1,4 @@
-# NieR:Automata 1.0.3 (v131072), PlatinumGames engine, SDK 12.3.9, NVN.
+# NieR:Automata 1.0.3 (v131072) and 1.0.2 (v65536), PlatinumGames engine, SDK 12.3.9, NVN.
 # Format: see dm/games/README.md; bring-up evidence and status: README.md.
 
 # ---- Identity ----
@@ -14,8 +14,11 @@ pad_layout	full
 
 # ---- Versions ----
 build	v131072	1.0.3	main=3c10ec35c5ef4c3686b4053afb0e58e7	subsdk0=be1ee79a9968a35a6b63fc8f1036a6d4	sdk=e8cdceb1e77a8465fe20f21928e8d296
+# 1.0.2: the same subsdk0 and sdk; its main's rows below and in patches.tsv are 1.0.3's at the places README.md ("Update 1.0.2") lists
+build	v65536	1.0.2	main=e43525f22282a47785aaed2dfff6e2e9	subsdk0=be1ee79a9968a35a6b63fc8f1036a6d4	sdk=e8cdceb1e77a8465fe20f21928e8d296
 package	v131072
-shader_versions	v131072
+# the tables are 1.0.3's; a full split of 1.0.2 makes them row for row (README.md, "Update 1.0.2")
+shader_versions	v65536 v131072
 
 # ---- Files ----
 # every module main imports from
@@ -49,3 +52,7 @@ fps_lock	3c10ec35c5ef4c3686b4053afb0e58e7	interval_mode_u32	@0x192c304	1	0	NieR 
 fps_lock	3c10ec35c5ef4c3686b4053afb0e58e7	interval_i32	0x192be00/0x9c160	1	0	NieR frame interval
 # the preset minimum and maximum scale at main+0x128e068; the checks: the scale clamp and the publish branch the rewrite (patches.py) checks, and the two fallback floors it replaces
 drs_floor	3c10ec35c5ef4c3686b4053afb0e58e7	@0x128e068	0x3f333333	@0x9bf568=0x1e254c80/@0x9bf578=0x54000489/@0x9bf528=0x72a7f00c5280000c/@0x9bf534=0x72a7f00c5280000c	NieR dynamic resolution
+# 1.0.2: the display object at main+0x192b000, the scale bounds at main+0x1290068, the controller's code 0x50 before 1.0.3's
+fps_lock	e43525f22282a47785aaed2dfff6e2e9	interval_mode_u32	@0x192b504	1	0	NieR frame-interval mode
+fps_lock	e43525f22282a47785aaed2dfff6e2e9	interval_i32	0x192b000/0x9c160	1	0	NieR frame interval
+drs_floor	e43525f22282a47785aaed2dfff6e2e9	@0x1290068	0x3f333333	@0x9bf518=0x1e254c80/@0x9bf528=0x54000489/@0x9bf4d8=0x72a7f00c5280000c/@0x9bf4e4=0x72a7f00c5280000c	NieR dynamic resolution

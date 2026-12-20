@@ -107,7 +107,7 @@ int vka_walk(const vka_bstate *s, int st, const dmsh_vk_entry *e, const dmsh_vk_
                 int tid = noslot ? 0 : ubo_tex_id(s, (uint32_t)vka_tex_slot(s, st, (unsigned)reg));   // PEANUTS(upstream-candidate)
                 if (tid) { r.what = VKA_R_TBUF; r.tid = tid; }
                 break; }
-            // PEANUTS: a fallback array of dynamic handles (tex_dyn_slots, nvn_mtl.m NVN_RB_TEXD / SAMPD): element k is slot k, since c2 holds slot indices for the shader (vka_drv_fill, VKA_POOL_DYN)
+            // PEANUTS: a fallback array of dynamic handles (nvn_mtl.m NVN_RB_TEXD / SAMPD): element k is slot k, since c2 holds slot indices for the shader (vka_drv_fill, VKA_POOL_DYN)
             case DMSH_VK_KIND_TEX_DYN: {
                 if (uses_pool) *uses_pool |= VKA_POOL_DYN;
                 uint64_t hk = k < 128 && k < VKA_NTEX ? (s->tex[st][k] ? s->tex[st][k] : s->tex[st][DMSH_SEPTEX_SLOT0 + k]) : 0; int tid = ubo_tex_id(s, (uint32_t)hk);   // PEANUTS(upstream-candidate)

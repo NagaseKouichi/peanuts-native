@@ -23,7 +23,8 @@ import java.io.*;
 public final class RuntimeShaderMapTest {
     public static void main(String[] args) throws Exception {
         try {
-            if (args.length == 2 && args[1].equals("all-runtime")) System.out.println(RuntimeShaderMap.allRuntime(new File(args[0])));   // PEANUTS
+            if (args.length == 6 && args[0].equals("still-missing")) System.out.println(RuntimeShaderMap.stillMissing(Integer.parseInt(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]), Integer.parseInt(args[5])));   // PEANUTS
+            else if (args.length == 2 && args[1].equals("all-runtime")) System.out.println(RuntimeShaderMap.allRuntime(new File(args[0])));   // PEANUTS
             else if (args.length > 2 && args[2].equals("capture-keys")) System.out.println("[" + RuntimeShaderMap.captureKeys(new FileInputStream(args[0]), args[1]) + "]");
             else if (args.length > 3 && args[3].equals("runtime-files")) System.out.println(RuntimeShaderMap.missingRuntime(new File(args[0]), new File(args[2])));
             else if (args.length > 4) System.out.println(RuntimeShaderMap.matchesBuild(new FileInputStream(args[0]), args[1], java.util.Arrays.asList(args[4].split(","))));
@@ -66,6 +67,22 @@ public final class RuntimeShaderMapTest {
         r = subprocess.run(['java', '-cp', str(self.root), 'dev.peanuts.build.RuntimeShaderMapTest', str(archive), title, 'capture-keys'],
                            check=True, capture_output=True, text=True)
         return r.stdout.strip()
+
+    def still_missing(self, need, before, have, left, runtime_left):   # PEANUTS
+        r = subprocess.run(['java', '-cp', str(self.root), 'dev.peanuts.build.RuntimeShaderMapTest', 'still-missing', *map(str, (need, before, have, left, runtime_left))],
+                           check=True, capture_output=True, text=True)
+        return int(r.stdout.strip())
+
+    def test_still_missing_after_the_capture(self):   # PEANUTS: issue #1764
+        """BuildService.stepRuntimeShaders after the capture start: the count to stop the build for, 0 to keep the pack"""
+        self.assertEqual(self.still_missing(31, 0, 31, 0, 0), 0, 'every shader captured')
+        self.assertEqual(self.still_missing(31, 0, 28, 3, 3), 0, 'ASTLIBRA Revision: 28 of 31 in the 150 s, its presses do not lead to the other 3')
+        self.assertEqual(self.still_missing(3, 28, 28, 3, 3), 0, 'its Retry: the folder holds the 28, so no game is started')
+        self.assertEqual(self.still_missing(9, 0, 1, 8, 8), 8, 'a start cut short (Fire Emblem: Three Houses has nine at boot): a Retry starts the game again')
+        self.assertEqual(self.still_missing(31, 0, 5, 31, 31), 31, 'captures the second run did not take')
+        self.assertEqual(self.still_missing(135, 0, 9, 100, 0), 0, 'shaders not made at run time after a capture that made a difference: kept, as before')
+        self.assertEqual(self.still_missing(135, 135, 135, 135, 0), 0, 'or with the files of an earlier build, as before')
+        self.assertEqual(self.still_missing(135, 0, 9, 135, 0), 135, 'and stopped when it made none, as before')
 
     def test_capture_keys(self):
         t = '0100F9F00C696000'
@@ -212,6 +229,43 @@ public final class RuntimeShaderMapTest {
         changed[0] = 'main=' + '1' * 32
         self.assertEqual(self.detect(entries, title, lib, static=True, builds=','.join(changed)), 'false')
         self.assertEqual(self.detect({'README': 'no profile'}, title, lib, static=True, builds=','.join(values)), 'false')
+
+    def test_static_repair_leaves_out_other_versions_rows(self):
+        title = '0100000000000001'
+        game = 'build\tv100\t1.0.0\tmain=' + 'a' * 32 + '\nbuild\tv200\t2.0.0\tmain=' + 'b' * 32 + '\npackage\tv200\n'
+        entries = {f'dm/games/{title}/shader_map.tsv':
+                   'vs_file.bin\t0\tvertex\t1\t/base/file\n'
+                   'vs_file.bin\t1\tvertex\t2\t/v100/old/file\n'      # only 1.0.0 has it
+                   'vs_main.bin\t0\tvertex\t3\tmain@v100\n'            # only 1.0.0's main
+                   'vs_main.bin\t1\tvertex\t4\tmain@v1000\n'           # v1000 is not v100
+                   'vs_file.bin\t2\tvertex\t5\t/v200/new/file\n',      # the package version's own
+                   f'dm/games/{title}/game.tsv': game + 'shader_versions\tv100 v200\n'}
+        lib = self.library(title, [('1', 1), ('4', 1), ('5', 1)])
+        self.assertEqual(self.detect(entries, title, lib, static=True), '0')
+        self.assertEqual(self.detect(entries, title, self.library(title, [('1', 1), ('4', 1)]), static=True), '1')   # its own rows still count
+        self.assertEqual(self.detect(entries, title, self.library(title, [('1', 1), ('5', 1)]), static=True), '1')   # @v1000 is no tag of v100
+        lib = self.library(title, [('1', 1), ('4', 1), ('5', 1)])   # one file: each library() call writes it again
+        entries[f'dm/games/{title}/game.tsv'] = game   # no shader_versions: every row counts, as before
+        self.assertEqual(self.detect(entries, title, lib, static=True), '2')
+        entries[f'dm/games/{title}/game.tsv'] = game.replace('package\tv200', 'package\tv300') + 'shader_versions\tv100 v200\n'
+        self.assertEqual(self.detect(entries, title, lib, static=True), '2')   # a package version the tables were not made from: as before
+
+    def test_shipped_multi_version_profiles_built_from_their_package_version(self):
+        # #658 and #1819: the card asked to build after every build, for the 1,185 and 451 rows of the other version the packer leaves out
+        for title, other in (('01007EF00011E000', 1185), ('010035F022078000', 451)):
+            with self.subTest(title=title):
+                d = REPO / 'dm/games' / title
+                entries = {f'dm/games/{title}/{f}': (d / f).read_text(encoding='utf-8') for f in ('shader_map.tsv', 'game.tsv')}
+                game = entries[f'dm/games/{title}/game.tsv']
+                pkg = next(l.split('\t')[1].strip() for l in game.splitlines() if l.startswith('package\t'))
+                others = [v for l in game.splitlines() if l.startswith('shader_versions\t') for v in l.split('\t')[1].split() if v != pkg]
+                rows = [l.split('\t') for l in entries[f'dm/games/{title}/shader_map.tsv'].splitlines() if l and not l.startswith('#')]
+                rows = [r for r in rows if len(r) >= 5 and r[0].endswith('.bin') and not r[4].startswith('/glslc_capture/')]
+                theirs = {r[3] for r in rows if any(r[4].startswith(f'/{v}/') or f'@{v}' in r[4] for v in others)}
+                self.assertEqual(len(theirs), other)
+                built = sorted({r[3] for r in rows} - theirs)   # what the packer builds for a dump of the package version
+                self.assertEqual(self.detect(entries, title, self.library(title, [(k, 1) for k in built]), static=True), '0')
+                self.assertEqual(self.detect(entries, title, self.library(title, [(k, 1) for k in built[1:]]), static=True), '1')
 
     def test_static_repair_does_not_reject_a_generated_profile(self):
         title = '0100000000000001'

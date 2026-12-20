@@ -69,6 +69,29 @@ public final class FileChoiceJvmTest {
         File one = new File("one.nsp");
         BuildRequest r = new BuildRequest("0100152000022000", "Game", one, one, Arrays.asList(one, new File("dlc.nsp"), one), null, null);
         check(r.inputs().equals(Arrays.asList(one, new File("dlc.nsp"))), "each file once, the base first: " + r.inputs());
+
+        // a dump folder as the base skips the import, which alone takes in separate files: they are left out, and the build says so (#2494)
+        try {
+            File dir = java.nio.file.Files.createTempDirectory("leftout").toFile(), dump = new File(dir, "Game"), direct = new File(dir, "direct");
+            File upd = new File(dir, "update.nsp"), dlc = new File(dir, "dlc.nsp"), manifest = new File(direct, "nsp-direct.tsv");
+            check(dump.mkdir() && direct.mkdir() && manifest.createNewFile(), "the folders");
+            BuildRequest f = new BuildRequest("0100152000022000", "Game", dump, upd, Arrays.asList(dlc), null, null);
+            check(f.leftOut().equals(Arrays.asList(upd, dlc)), "a dump folder: its update and DLC files are left out: " + f.leftOut());
+            check(f.leftOutNote().startsWith(" Its update and DLC files beside it were not taken in: a game built from a dump folder"), f.leftOutNote());
+            f.update = null;
+            check(f.leftOutNote().startsWith(" Its DLC files beside it"), "only DLC: " + f.leftOutNote());
+            f.update = upd; f.dlcs.clear();
+            check(f.leftOutNote().startsWith(" Its update file beside it"), "only the update: " + f.leftOutNote());
+            f.update = null;
+            check(f.leftOut().isEmpty() && f.leftOutNote().isEmpty(), "a dump folder alone: nothing left out");
+            for (File base : new File[] {new File(dir, "game.nsp"), new File(dir, "game.xci"), new File(dir, "Game.nup"), direct}) {
+                BuildRequest g = new BuildRequest("0100152000022000", "Game", base, upd, Arrays.asList(dlc), null, null);
+                check(g.leftOut().isEmpty() && g.leftOutNote().isEmpty(), "the import, a .nup's Import again or direct NSP/XCI take them: " + base.getName());
+            }
+            check(manifest.delete() && direct.delete() && dump.delete() && dir.delete(), "cleanup");
+        } catch (java.io.IOException e) {
+            throw new AssertionError(e);
+        }
         System.out.println("ok");
     }
 }

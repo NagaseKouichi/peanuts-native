@@ -42,7 +42,7 @@ def tlvs(b):
 def merged_meta(base_meta, upd_meta):
     """The newest update's block with the application's records (icon, title, publisher) of the base's added where it has none"""
     b, u = tlvs(base_meta), tlvs(upd_meta)
-    shifted = any(t == 0 for t, _ in b + u)   # the a55uka/nup packer's numbering, one lower (android/NUP.md)
+    shifted = any(t == 0 for t, _ in b + u)   # the a55uka/nup packer's numbering, one lower (peanuts-docs/development/android/NUP.md)
     app = {2, 4, 5} if shifted else {3, 5, 6}
     have = {t for t, _ in u}
     recs = sorted(u + [(t, d) for t, d in b if t in app and t not in have], key=lambda r: r[0])

@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 
 /**
  * A kit's versions and what each changed, the same for build kits ({@link Kits}) and mod kits ({@link ModKits}): numbers as 1.2.0, and note rows of a kind, a text for
- * players and the GitHub names of who made it (peanuts/docs/BUILD-KITS.md, "The versions"; written by peanuts/scripts/kits.py).
+ * players and the GitHub names of who made it (peanuts-docs/development/BUILD-KITS.md, "The versions"; written by peanuts/scripts/kits.py).
  */
 public final class KitNotes {
     private KitNotes() {}
@@ -52,6 +52,17 @@ public final class KitNotes {
         List<String> authors = new ArrayList<>();
         if (c.length > 5) for (String a : c[5].split(",")) if (a.matches("[A-Za-z0-9][A-Za-z0-9-]{0,38}")) authors.add(a);
         return new Note(c[1], c[2], "", KNOWN, c[4].trim(), Collections.unmodifiableList(authors));
+    }
+
+    /**
+     * The version a game page's What's new line shows: the newest of the history (newest first) that this app's kit has (now), while the pack was built with an
+     * older one (built). null when the game is not built, its pack keeps no version, or it was built with that one: the line goes once the game is rebuilt.
+     * Shown only when the Build kit row says a newer version is ready (KitsUi.sheetRow: built older than now)
+     */
+    public static Version news(List<Version> history, String built, String now) {
+        if (history == null || built == null || built.isEmpty() || now == null || now.isEmpty()) return null;
+        for (Version v : history) if (compare(v.version, now) <= 0) return compare(built, v.version) < 0 ? v : null;   // a newer one is a later app's kit
+        return null;
     }
 
     /** Versions by their three numbers; a text that is no version is the oldest */

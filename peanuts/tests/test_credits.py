@@ -1,6 +1,7 @@
 """The README's features and credits (peanuts/scripts/credits.py): both READMEs and CONTRIBUTORS.md are what the script writes, everyone who brought a game is named, and a row
 that the script cannot use is refused."""
 import importlib.util
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,7 +23,7 @@ class Credits(unittest.TestCase):
         self.assertEqual(credits_mod.document(), text, 'run python3 peanuts/scripts/credits.py')
         self.assertNotIn('<details', text)
         for login in dict.fromkeys(r[0] for r in credits_mod.rows()):
-            self.assertIn(f'### [{login}](', text)
+            self.assertRegex(text, rf'### \[@?{re.escape(login)}\]\(')   # @login with a role
 
     def test_each_person_is_in_one_place(self):
         logins = [r[0] for r in credits_mod.rows()]
@@ -38,9 +39,9 @@ class Credits(unittest.TestCase):
         self.assertEqual(text.count('<details>'), len(shut), 'one folded entry per person but the ones written out')
         self.assertEqual(text.count('</details>'), len(shut))
         for login in credits_mod.OPEN:
-            self.assertIn(f'#### [{login}](https://github.com/{login})', text, 'written out')
-            self.assertNotIn(f'<summary><b>{login}</b></summary>', text)
-        at = [text.index(f'#### [{login}](') for login in credits_mod.OPEN] + [text.index(f'<summary><b>{login}</b></summary>') for login in shut]
+            self.assertRegex(text, rf'#### \[@?{re.escape(login)}\]\(https://github.com/{re.escape(login)}\)', 'written out')
+            self.assertNotRegex(text, rf'<summary><b>@?{re.escape(login)}</b>')
+        at = [re.search(rf'#### \[@?{re.escape(login)}\]\(', text).start() for login in credits_mod.OPEN] + [re.search(rf'<summary><b>@?{re.escape(login)}</b>', text).start() for login in shut]
         self.assertEqual(at[:4], sorted(at)[:4], 'the main contributors come first')
         for login in shut:
             self.assertIn(f'[github.com/{login}](https://github.com/{login})', text)
@@ -49,10 +50,27 @@ class Credits(unittest.TestCase):
 
     def test_text(self):
         for login, area, feature, text, prs in credits_mod.rows():
-            self.assertTrue(not text or text.endswith('.'), f'{login}: {text}')
+            if area == credits_mod.ROLE:   # a role is a name, no sentence, and the only one of its person
+                self.assertTrue(text and not text.endswith('.') and not feature and not prs, login)
+                self.assertEqual([r for r in credits_mod.rows() if r[0] == login and r[1] == area], [(login, area, feature, text, prs)], login)
+            else:
+                self.assertTrue(not text or text.endswith('.'), f'{login}: {text}')
             for bad in ('—', '–', '·', '|'):
                 self.assertNotIn(bad, feature + text + prs, login)
             self.assertNotIn('http', text + prs, 'pull requests without a link')
+
+    def test_a_role_stands_beside_the_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / 'peanuts').mkdir()
+            (root / 'peanuts/games.json').write_text('{"games": []}', encoding='utf-8')
+            (root / 'peanuts/contributors.tsv').write_text('other\tRole\t\tKeeper\t\nother\tApp\tThing\tDoes it.\t#1\nthird\tApp\t\tHelps.\t\n', encoding='utf-8')
+            open_, folded = credits_mod.contributors(root, fold=False), credits_mod.contributors(root)
+            self.assertIn('#### [@other](https://github.com/other) | Keeper', open_)
+            self.assertIn('<summary><b>@other</b> | Keeper</summary>', folded)
+            self.assertIn('#### [third](https://github.com/third)', open_, 'no role: the name as before')
+            self.assertNotIn('Role', open_ + folded, 'a role is nothing someone made')
+            self.assertNotIn('Keeper', credits_mod.features(root))
 
     def test_a_game_without_its_contributor_is_refused(self):
         with tempfile.TemporaryDirectory() as d:

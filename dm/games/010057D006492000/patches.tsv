@@ -1,0 +1,77 @@
+format	1
+# PEANUTS: OCTOPATH TRAVELER (010057D006492000) 1.0.5 (v327680), main 67dacc049ceee8585b1583336c565b43.
+# Fixes party-follower 2-frame jitter/ghosting above 30 fps:
+# 1. AKSPartyManager::Tick (main+0x1bb64, +0x1bbf8): remove 1/30 s LocationTimeMax gate and 5.0-unit FollowDistance threshold so every moving frame records.
+# 2. AKSPartyManager history lookups (main+0x1c184, +0x1c1ec, +0x1c214): scale offset by max(1.0, t.MaxFPS / 30.0) clamped to 127 (Capacity - 1).
+# 3. UObject::CallFunction Blueprint dispatch (main+0x44d160): when Script.Num == 3417 (KSPartyCharacter::UpdateFollow), patch Divide_FloatFloat(1.0f, 30.0f) -> 0.0f.
+cut	67dacc049ceee8585b1583336c565b43	0x1bb64	45070054	1f2003d5	AKSPartyManager::Tick: remove 1/30 s LocationTimeMax gate (b.pl -> nop)
+cut	67dacc049ceee8585b1583336c565b43	0x1bbf8	2108221e	e103271e	AKSPartyManager::Tick: FollowDistance threshold -> 0.0f so every moving frame records (fmul -> fmov wzr)
+step_label	67dacc049ceee8585b1583336c565b43	scale_fn
+step_adrp	67dacc049ceee8585b1583336c565b43	x9	0x50b5000	adrp x9, page of the pointer to t.MaxFPS's value
+step_word	67dacc049ceee8585b1583336c565b43	f9434d29	ldr x9, [x9, #0x698] (pointer to t.MaxFPS's value)
+step_word	67dacc049ceee8585b1583336c565b43	bd400120	ldr s0, [x9] (t.MaxFPS)
+step_word	67dacc049ceee8585b1583336c565b43	52a83e09	movz w9, #0x41f0, lsl #16 (30.0f)
+step_word	67dacc049ceee8585b1583336c565b43	1e270121	fmov s1, w9
+step_word	67dacc049ceee8585b1583336c565b43	1e211800	fdiv s0, s0, s1
+step_word	67dacc049ceee8585b1583336c565b43	1e2e1001	fmov s1, #1.0
+step_word	67dacc049ceee8585b1583336c565b43	1e214800	fmaxnm s0, s0, s1
+step_word	67dacc049ceee8585b1583336c565b43	1e220021	scvtf s1, w1
+step_word	67dacc049ceee8585b1583336c565b43	1e200821	fmul s1, s1, s0
+step_word	67dacc049ceee8585b1583336c565b43	1e240021	fcvtas w1, s1
+step_word	67dacc049ceee8585b1583336c565b43	7101fc3f	cmp w1, #127
+step_word	67dacc049ceee8585b1583336c565b43	52800fe9	movz w9, #127
+step_word	67dacc049ceee8585b1583336c565b43	1a81c121	csel w1, w9, w1, gt
+step_word	67dacc049ceee8585b1583336c565b43	d61f0160	br x11
+step_site	67dacc049ceee8585b1583336c565b43	0x1c184	085c44b9
+step_label	67dacc049ceee8585b1583336c565b43	hist_get
+step_word	67dacc049ceee8585b1583336c565b43	1000004b	adr x11, +8
+step_b	67dacc049ceee8585b1583336c565b43	scale_fn	call scale_fn
+step_word	67dacc049ceee8585b1583336c565b43	b9445c08	original ldr w8, [x0, #0x45c]
+step_b	67dacc049ceee8585b1583336c565b43	0x1c188	return to GetLocationHistory+4
+step_put	67dacc049ceee8585b1583336c565b43	0x1c184	b:hist_get	AKSPartyManager::GetLocationHistory: scale offset by t.MaxFPS/30 (clamped <=127)
+step_site	67dacc049ceee8585b1583336c565b43	0x1c1ec	085c44b9
+step_label	67dacc049ceee8585b1583336c565b43	hist_idx
+step_word	67dacc049ceee8585b1583336c565b43	1000004b	adr x11, +8
+step_b	67dacc049ceee8585b1583336c565b43	scale_fn	call scale_fn
+step_word	67dacc049ceee8585b1583336c565b43	b9445c08	original ldr w8, [x0, #0x45c]
+step_b	67dacc049ceee8585b1583336c565b43	0x1c1f0	return to GetLocationHistoryIndex+4
+step_put	67dacc049ceee8585b1583336c565b43	0x1c1ec	b:hist_idx	AKSPartyManager::GetLocationHistoryIndex: scale offset by t.MaxFPS/30 (clamped <=127)
+step_site	67dacc049ceee8585b1583336c565b43	0x1c214	0a5844b9
+step_label	67dacc049ceee8585b1583336c565b43	hist_off
+step_word	67dacc049ceee8585b1583336c565b43	1000004b	adr x11, +8
+step_b	67dacc049ceee8585b1583336c565b43	scale_fn	call scale_fn
+step_word	67dacc049ceee8585b1583336c565b43	b944580a	original ldr w10, [x0, #0x458]
+step_b	67dacc049ceee8585b1583336c565b43	0x1c218	return to GetLocationHistoryOffset+4
+step_put	67dacc049ceee8585b1583336c565b43	0x1c214	b:hist_off	AKSPartyManager::GetLocationHistoryOffset: scale offset by t.MaxFPS/30 (clamped <=127)
+step_site	67dacc049ceee8585b1583336c565b43	0x44d160	685240b9
+step_label	67dacc049ceee8585b1583336c565b43	bp_dispatch
+step_word	67dacc049ceee8585b1583336c565b43	b9405268	ldr w8, [x19, #80] (Script.Num)
+step_word	67dacc049ceee8585b1583336c565b43	5281ab2a	movz w10, #3417
+step_word	67dacc049ceee8585b1583336c565b43	6b0a011f	cmp w8, w10
+step_word	67dacc049ceee8585b1583336c565b43	54000301	b.ne done (+24 insns)
+step_word	67dacc049ceee8585b1583336c565b43	f940266a	ldr x10, [x19, #72] (Script.Data)
+step_word	67dacc049ceee8585b1583336c565b43	b40002ca	cbz x10, done (+22 insns)
+step_word	67dacc049ceee8585b1583336c565b43	5280000b	movz w11, #0
+step_word	67dacc049ceee8585b1583336c565b43	52a7f00d	movz w13, #0x3f80, lsl #16 (1.0f)
+step_word	67dacc049ceee8585b1583336c565b43	52a83e0e	movz w14, #0x41f0, lsl #16 (30.0f)
+step_word	67dacc049ceee8585b1583336c565b43	386b694c	ldrb w12, [x10, x11]
+step_word	67dacc049ceee8585b1583336c565b43	7100799f	cmp w12, #0x1e
+step_word	67dacc049ceee8585b1583336c565b43	540001a1	b.ne next (+13 insns)
+step_word	67dacc049ceee8585b1583336c565b43	8b0b0149	add x9, x10, x11
+step_word	67dacc049ceee8585b1583336c565b43	b840112c	ldur w12, [x9, #1]
+step_word	67dacc049ceee8585b1583336c565b43	6b0d019f	cmp w12, w13
+step_word	67dacc049ceee8585b1583336c565b43	54000121	b.ne next (+9 insns)
+step_word	67dacc049ceee8585b1583336c565b43	3940152c	ldrb w12, [x9, #5]
+step_word	67dacc049ceee8585b1583336c565b43	7100799f	cmp w12, #0x1e
+step_word	67dacc049ceee8585b1583336c565b43	540000c1	b.ne next (+6 insns)
+step_word	67dacc049ceee8585b1583336c565b43	b840612c	ldur w12, [x9, #6]
+step_word	67dacc049ceee8585b1583336c565b43	6b0e019f	cmp w12, w14
+step_word	67dacc049ceee8585b1583336c565b43	54000061	b.ne next (+3 insns)
+step_word	67dacc049ceee8585b1583336c565b43	b800113f	stur wzr, [x9, #1] (1.0f -> 0.0f)
+step_word	67dacc049ceee8585b1583336c565b43	14000004	b done (+4 insns)
+step_word	67dacc049ceee8585b1583336c565b43	1100056b	add w11, w11, #1
+step_word	67dacc049ceee8585b1583336c565b43	7108017f	cmp w11, #512
+step_word	67dacc049ceee8585b1583336c565b43	54fffde3	b.lo loop (-17 insns)
+step_b	67dacc049ceee8585b1583336c565b43	0x44d164	return to UObject::CallFunction+4
+step_put	67dacc049ceee8585b1583336c565b43	0x44d160	b:bp_dispatch	UObject::CallFunction: remove KSPartyCharacter::UpdateFollow 1/30 s Blueprint gate
+binding	what=party-follower 30 Hz history/Blueprint throttle fix (2 cuts + 4 stubs)	now=build	goal=game	purpose=frame rate	why=AKSPartyManager::Tick, history lookup offsets, and KSPartyCharacter::UpdateFollow Blueprint throttle are hardcoded to 30 Hz	blocked=helper stubs have no function-matched form yet

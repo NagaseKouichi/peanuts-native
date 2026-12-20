@@ -20,7 +20,7 @@ void hle_signal_system_event(void *ev) { (void)ev; }
 uint64_t hle_system_event_binding(void *ev) { (void)ev; abort(); }
 int hle_signal_system_event_binding(uint64_t binding) { (void)binding; abort(); }
 uint32_t hle_hid_connected_npad(void) { return 0; }
-void dm_host_helper_qos(qos_class_t q) { (void)q; }
+void dm_host_helper_qos(plat_qos_t q) { (void)q; }
 static void *forced(const hle_force_ent *e, const char *name) {
     // ASan places redzones between section globals; inspect the emitted registration
     // objects individually instead of treating the Mach-O section as a packed array.
@@ -41,10 +41,14 @@ int main(void) {
     Result (*stop)(const NfpDeviceHandle *) = forced(&hle_force_h_nfp_Stop, "_ZN2nn3nfp13StopDetectionERKNS0_12DeviceHandleE");
     int (*device_state)(const NfpDeviceHandle *) = forced(&hle_force_h_nfp_State, "_ZN2nn3nfp14GetDeviceStateERKNS0_12DeviceHandleE");
     Result (*tag_info)(void *, const NfpDeviceHandle *) = forced(&hle_force_h_nfp_TagInfo, "_ZN2nn3nfp10GetTagInfoEPNS0_7TagInfoERKNS0_12DeviceHandleE");
+    int (*lib_state)(void) = forced(&hle_force_h_nfp_LibState, "_ZN2nn3nfp8GetStateEv");
     if (fails) return 1;
     CHECK(state() == 0, "NFC begins uninitialized");
+    // A game that never initializes nfp hears None, as from the SDK's own: Monster Hunter Rise takes its amiibo events down on leaving the merchant when it hears initialized (#2604)
+    CHECK(lib_state() == 0, "the amiibo library begins uninitialized");
     CHECK(enabled() == 0, "NFC has no physical reader before initialization");
     nfp_init();
+    CHECK(lib_state() == 1, "nfp::Initialize makes the amiibo library initialized");
     struct { uint64_t before; NfpDeviceHandle handle; uint64_t after; } device;
     memset(&device, 0xa5, sizeof device);
     int count = -1;
@@ -70,6 +74,9 @@ int main(void) {
     CHECK(stop(&device.handle) == RES_OK && device_state(&device.handle) == NFP_STATE_INIT, "NFP detection stops normally");
     nfp_fini();
     CHECK(state() == 0, "NFP finalization leaves NFC finalized");
+    CHECK(lib_state() == 0, "nfp::Finalize makes the amiibo library uninitialized again");
+    nfp_init(); CHECK(lib_state() == 1, "a second Initialize after Finalize is initialized again");
+    nfp_fini(); CHECK(lib_state() == 0, "and its Finalize uninitialized");
     CHECK(lookups == 0, "NFC and NFP hooks do not call an original SDK service path");
     printf("NFC availability: %d checks, %d failed\n", checks, fails);
     return fails != 0;

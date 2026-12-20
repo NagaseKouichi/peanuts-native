@@ -11,11 +11,12 @@ ipa	EaSportsFc27.ipa
 app_category	public.app-category.sports-games
 
 # ---- Versions ----
-# PEANUTS: Exact build IDs for the 1.8d.6523 regulator and 1.8d.f570 (1.8d.f570: intermission88, PR #152).
+# PEANUTS: Exact build IDs for the 1.8d.6523 regulator, 1.8d.f570 and 1.8f.2caf (1.8d.f570 and 1.8f.2caf: intermission88).
 build	v458752	1.8d.6523	main=570dc9f1750fa7ea9df20b95b482d039	sdk=fed212d6e0963706f9f4b16ea5d65879
 build	v524288	1.8d.f570	main=464512b32a94dd3b6517a5b5d711d0d0	sdk=fed212d6e0963706f9f4b16ea5d65879
-package	v524288
-shader_versions	v458752 v524288
+build	v655360	1.8f.2caf	main=731ae9feaa0c8856657f5123951cf2d2	sdk=fed212d6e0963706f9f4b16ea5d65879
+package	v655360
+shader_versions	v458752 v524288 v655360
 
 # ---- Files ----
 # every module main imports from (the renderer NRO is loaded at run time, nro_collect.py)
@@ -50,6 +51,7 @@ present_interval	display
 fps_lock	a48c0de3bc353efa0e4d359bde05ef24	fps_f64	0xda20e38/0x8	2	0	FIFA frame regulator
 fps_lock	570dc9f1750fa7ea9df20b95b482d039	fps_f64	0xda450d8/0x8	2	0	FIFA frame regulator
 fps_lock	464512b32a94dd3b6517a5b5d711d0d0	fps_f64	0xda5d0f8/0x8	2	0	FIFA frame regulator
+fps_lock	731ae9feaa0c8856657f5123951cf2d2	fps_f64	0xda67198/0x8	2	0	FIFA frame regulator
 # PEANUTS begin: picture shapes, untested candidates (aspect_plan, dm/host/aspect_plan.h): Game settings > Display > Fill
 # NOT SEEN ON A DEVICE. Every place the 1.8d.6523 pack's main has the packed 1920x1080 sizes in code and the 16/9 float words (a scan of the code on 2026-11-21, no community patch behind them):
 # the 3D view may follow the screen, the 2D layer may not, or the game may draw wrongly or not start with Fill. Fit is unchanged. Take out the

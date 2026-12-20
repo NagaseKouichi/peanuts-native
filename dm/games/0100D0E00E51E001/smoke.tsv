@@ -1,0 +1,9 @@
+# Android: fresh save to the main menu (Start Game, from about 15 s), A, which goes straight to the tutorial's dialogue; A through its
+# seven lines, then the tutorial room under the player's control from about 52 s (Odin 2, Turnip T30, 2026-12-08). The presses are in
+# seconds, 4 s apart.
+android_save	new
+android_keys	20:A,24:A,28:A,32:A,36:A,40:A,44:A,48:A
+android_secs	72
+android_reach	3900@70
+android_window	54	15
+android_shots	58,70

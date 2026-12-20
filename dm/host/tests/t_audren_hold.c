@@ -34,6 +34,8 @@ static size_t sdk_generate(void *sys, void *cl, size_t n) { (void)sys; (void)cl;
 static void sdk_nothing(void *p) { (void)p; }
 static void sdk_tmax(void *proc, uint32_t t) { (void)proc; (void)t; }
 static void sdk_setup(void *proc, const void *cl, size_t n) { (void)proc; (void)cl; (void)n; }
+static void sdk_attach(void *ev, uint32_t h, int managed, int clear) { (void)ev; (void)h; (void)managed; (void)clear; }
+static uint32_t sdk_readable(const void *ev) { (void)ev; return 1; }
 // render_once's update_lock reads the update's first instructions for its lock: it gets nops (no lock found, so SdkMutexType's functions), not this file's code, which is not arm64
 // on every host. The update hook has taken sdk_update by then: a renderer's first update renders no catch-up frame
 static uint32_t nops[24];
@@ -51,6 +53,9 @@ void *guest_sym(const char *name) {
     if (!strcmp(name, "_ZN2nn5audio3dsp20CommandListProcessor17SetProcessTimeMaxEj")) return sdk_tmax;
     if (!strcmp(name, "_ZN2nn5audio3dsp20CommandListProcessor5SetupEPKvm")) return sdk_setup;
     if (!strcmp(name, "_ZN2nn5audio3dsp20CommandListProcessor7ProcessEv")) return sdk_nothing;
+    if (!strcmp(name, "_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE")) return sdk_nothing;   // the renderer's own event (ar_open, h_ar_Close)
+    if (!strcmp(name, "_ZN2nn2os33AttachReadableHandleToSystemEventEPNS0_15SystemEventTypeEjbNS0_14EventClearModeE")) return sdk_attach;
+    if (!strcmp(name, "_ZN2nn2os30GetReadableHandleOfSystemEventEPKNS0_15SystemEventTypeE")) return sdk_readable;
     return NULL;
 }
 void *objmap_get(const void *key) { (void)key; return NULL; }
@@ -70,6 +75,8 @@ void *dm_pcmout_released(void *k) { (void)k; return NULL; }
 void dm_pcmout_wait(void *k, int ms) { (void)k; (void)ms; }
 void hle_bind_system_event(void *ev, int ac) { (void)ev; (void)ac; }
 uint32_t hle_dup_readable_handle(uint32_t h) { return h; }
+static uint8_t *cleared; static int clears, event_set;   // the event last cleared, the clears, and the renderer event as the game sees it (set by a frame's signal until cleared)
+void hle_clear_system_event(void *ev) { cleared = ev; clears++; event_set = 0; }
 
 // An AudioRendererParameter: the counts, then a CPU renderer with manual execution (the game's own, so the open keeps the SDK's contract), and the revision where `layout` puts it:
 // 9 at +0x34 (SDK 9 and later; the bytes after its 0x38 are not the game's), 8 at +0x38 behind SDK 8's extra word, 0 nowhere
@@ -201,6 +208,36 @@ static void case_unknown_timeout(void) {   // with effects, never named (render 
     close_renderer(a); close_renderer(b);
 }
 
+// A game that waits on the renderer event between its updates (Xenoblade Chronicles 2's sound thread): an update with nothing rendered since the one before waits for the render
+// thread's frame, and that frame's signal is cleared, since the update answers it. Left set, the game's next wait returned at once and every update after it waited 5 ms for a
+// frame, for good. Here a thread renders one frame as the render thread does (the render lock held from the count through the SDK's signal and the wake), 3 ms into the wait
+static ar_t *render_ar;
+static void *one_frame(void *arg) {
+    (void)arg;
+    usleep(3000);
+    render_lock(); atomic_fetch_add(&render_ar->renders, 1); event_set = 1; cq_popped(render_ar); render_unlock();
+    return NULL;
+}
+static void case_event_answered(void) {
+    uint8_t p[P_SIZE]; param(p, 3, 9); *(int32_t *)(p + P_DEVICE) = 0;   // as the game asks: the DSP service, with an event, so the renderer gets an event of its own
+    void *handle[2]; static uint8_t game_ev[0x80];
+    assert(!h_ar_Open(handle, game_ev, p, NULL, 0));
+    ar_t *a = NULL;
+    for (int i = 0; i < AR_MAX && !a; i++) if (g_ar[i].handle[0] == handle[0]) a = &g_ar[i];
+    uint8_t *ev = rev_find(handle[0]);
+    assert(a && ar_holds(a) && ev);
+    a->sys = sys_of(a); render_ar = a;
+    update(a);   // the first: nothing to hold for
+    pthread_t th; assert(!pthread_create(&th, NULL, one_frame, NULL));
+    update(a);   // nothing rendered since the first: it waits for the frame
+    pthread_join(th, NULL);
+    assert(sys_updates(a) == 2 && atomic_load(&a->renders) == 1 && atomic_load(&a->catchups) == 0);
+    assert(clears == 1 && cleared == ev && !event_set);   // the frame's signal was answered: the game's next wait waits for the next frame
+    update(a);   // no frame comes within 15 ms: a catch-up frame, and no signal to clear
+    assert(sys_updates(a) == 3 && atomic_load(&a->catchups) == 1 && clears == 1);
+    close_renderer(a);
+}
+
 static void run(void (*fn)(void), const char *wait) {
     pid_t pid = fork(); assert(pid >= 0);
     if (!pid) {
@@ -222,6 +259,7 @@ int main(void) {
     run(case_unknown_systems, NULL);
     run(case_unknown_plain, NULL);
     run(case_unknown_timeout, NULL);
-    puts("audren hold: effect count by layout (SDK 9+, SDK 8, unknown, out of range), renderers without effects not held, with effects held, two renderers of each kind at once, DM_AUDREN_WAIT=1/0/empty holding every renderer, updates before two renderers' systems are known passed");
+    run(case_event_answered, NULL);
+    puts("audren hold: effect count by layout (SDK 9+, SDK 8, unknown, out of range), renderers without effects not held, with effects held, two renderers of each kind at once, DM_AUDREN_WAIT=1/0/empty holding every renderer, updates before two renderers' systems are known, the renderer event's signal cleared once a held update answers its frame passed");
     return 0;
 }

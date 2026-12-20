@@ -87,7 +87,7 @@ class Sources(unittest.TestCase):
         mp = (LAUNCHER / 'ModsPanel.java').read_text(encoding='utf-8')
         self.assertRegex(mp, r'if \(shows\) names\.add\(CHEATS\);\s+if \(mods\) names\.add\(MODS\);\s+'
                              r'(?:if \(dev\.peanuts\.amiibo\.AmiiboTab\.wanted\(a, titleId\)\) names\.add\(dev\.peanuts\.amiibo\.AmiiboTab\.NAME\);[^\n]*\s+)?'
-                             r'(?:if \((?:dev\.peanuts\.local\.LocalStart\.on\(\) \|\| )?dev\.peanuts\.Bridge\.localRoomSafe\(\)\.present\) names\.add\(PLAYERS\);[^\n]*\s+)?'
+                             r'(?:if \((?:dev\.peanuts\.local\.LocalStart\.on\(\) \|\| )?dev\.peanuts\.Bridge\.localRoomSafe\(\)\.present(?: \|\| dev\.peanuts\.play\.PlayMode\.online\(\)\.offered\(\))?\) names\.add\(PLAYERS\);[^\n]*\s+)?'
                              r'names\.add\("Controls"\);',
                          'the quick menu: Cheats, then Mods, before Controls (the canvas page "In-game menus"); the amiibo tab (#582) and Peanuts Local\'s Players between Mods and Controls')
         bridge = (LAUNCHER / 'CheatsBridge.java').read_text(encoding='utf-8')
@@ -96,7 +96,7 @@ class Sources(unittest.TestCase):
         tab = (MODS / 'ModsTab.java').read_text(encoding='utf-8')
         self.assertIn('CheatStatus.parse(CheatsBridge.status())', tab, "the chips come from the host's status")
         self.assertIn('R.style.Theme_Banana_Dialog', tab, "the tab's dialogs are the app's sheet, also in the game's process")
-        self.assertIn('android.R.attr.dialogPreferredPadding', tab, "the details' text starts under the sheet's title, as a message does")
+        self.assertIn('dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(c);', tab, "the details' text starts under the sheet's title, in the sheet's column")
         sections = (APP / 'main/java/dev/peanuts/ui/SettingsSections.java').read_text(encoding='utf-8')
         app = sections[sections.index('new Section("app"'):sections.index('new Section("help"')]
         controls = sections[sections.index('new Section("controls"'):sections.index('new Section("screens"')]

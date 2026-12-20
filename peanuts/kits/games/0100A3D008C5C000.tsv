@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.1.2	2026-12-10	0.2.0	3be138825a15c0efd76f15599fb6060864f0227bd9705963e557a506a863cff0
+changed	Its settings use the app's newer names. Nothing changes in play.	igawa6	2349
 version	1.1.1	2026-12-01	0.1.10	f21ee3eabef22de5e16f8e8cd7591e4f56737f0e3789c4cc6f396b49ff405131
 fixed	Cutscenes keep their pace at the 30 fps cap, and characters no longer shake at 60 fps.	aaron4567891-prog	1308
 version	1.1.0	2026-11-30	0.1.10

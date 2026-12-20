@@ -20,10 +20,11 @@ class Wiring(unittest.TestCase):
         p = PAGE.read_text(encoding='utf-8')
         self.assertIn('name("Add a user", "",', p)
         self.assertIn('name("Rename", u.name,', p)
-        self.assertIn('private void name(String title, String initial, java.util.function.Consumer<String> done) { nameDialog(a, title, initial, done).show(); }', p)
+        self.assertIn('AlertDialog d = nameDialog(a, title, initial, done);', p)   # Add and Rename both open this dialog
+        self.assertIn('b.performClick();', p)   # the keyboard's Done or Enter is OK
         self.assertIn('count.setText(NameHint.count(s.toString()));', p)   # P9: the counter follows the field
-        self.assertIn('PUi.add(box, PUi.small(a, NameHint.SEEN), 8);', p)
-        self.assertIn('PUi.add(box, PUi.small(a, NameHint.LONG), 6);', p)
+        self.assertIn('box.note(NameHint.SEEN);', p)
+        self.assertIn('box.note(NameHint.LONG);', p)
 
     def test_no_name_question(self):
         # the profile games start with plays under its own name (the root user's "Player" too); the host page's Change renames it

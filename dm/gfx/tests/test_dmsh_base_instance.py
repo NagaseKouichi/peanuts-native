@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """c0 + 0x644 in a vertex shader through the offline translator: the Android Vulkan build (a job with ssbo_align) reads the BaseInstance builtin, which holds an indirect draw's base instance
-too (the replay can write only the recorded one into c0: docs/reference/shaders.md "The base instance of indirect draws comes from the device on Android"). Apple's jobs stay on c0, and so do the
+too (the replay can write only the recorded one into c0: peanuts-docs/reference/shaders.md "The base instance of indirect draws comes from the device on Android"). Apple's jobs stay on c0, and so do the
 words around it. Set DMSH_TEST_XLATE to the offline translator."""
 import json, os, struct, subprocess, tempfile, unittest
 from pathlib import Path

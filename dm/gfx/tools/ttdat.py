@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # PEANUTS: TT Games' DAT archives (LEGO CITY UNDERCOVER on the Switch: GAME.DAT, GAME0-2.DAT and the update's PATCH.DAT, 8.5 GB). The file's first u32 (little-endian) is where the
 # index is: with the top bit set, ((v ^ 0xffffffff) << 8) + 0x100, else v itself; the second u32 is the index's length. The index is big-endian: u32 length, '.CC40TAD', i32 version
-# (-11 here, the only one read), u32 ?, u32 file count, u32 name count, u32 name table length, the name table (NUL-terminated strings), then one 12-byte entry per name
+# (-11 in LEGO CITY UNDERCOVER and MARVEL Super Heroes, -12 in LEGO DC Super-Villains: the same layout, with more bytes after the file table that this does not read; no other version is read), u32 ?, u32 file count, u32 name count, u32 name table length, the name table (NUL-terminated strings), then one 12-byte entry per name
 # {u16 last child (0 for a file), u16 previous sibling, u32 name offset, u16 parent, u16 file index}, then u32 0, i32 version again, u32 file count, and one 16-byte entry per file
 # {u64 offset, u32 stored length, u32 length | 0x80000000 when compressed}. A compressed file is a run of 'RFPK' chunks {u32 stored length, u32 length (little-endian), the stored bytes},
 # each stored as it is when the two lengths are equal, else a RefPack-like stream that the game's own `unref` (main+0xc77ee8 in 1.0.3, called by DecodeBuffer::Decode) decodes; unref() below is that function, op for op.
@@ -13,6 +13,7 @@ from romfs import open
 
 SIG = b'.CC40TAD'
 PACKED = 0x80000000
+KNOWN_VERSIONS = (-11, -12)
 RFPK, ZIPX = b'RFPK', b'ZIPX'
 
 
@@ -45,7 +46,7 @@ def files(path):
         f.seek(at[0]); b = f.read(at[1] + 4)
     _, sig, ver, _, nfiles, nnames, nsize = struct.unpack_from('>I8siIIII', b)
     if sig != SIG: raise ValueError(f'no {SIG.decode()} index')
-    if ver != -11: raise ValueError(f'index version {ver}: only -11 is known')
+    if ver not in KNOWN_VERSIONS: raise ValueError(f'index version {ver}: only {", ".join(map(str, KNOWN_VERSIONS))} are known')
     st = b[0x20:0x20 + nsize]
     t = 0x20 + nsize
     ents = [struct.unpack_from('>HHIHH', b, t + 12 * i) for i in range(nnames)]

@@ -1,11 +1,11 @@
 # kit notes	format 1
-version	1.2.0	2026-12-08	0.1.11
+version	1.2.0	2026-12-08	0.2.0	66a245f6715e8f4d55975883c427e5d09af5b280c3c3632d9b9bdab670097c6b
 new	Frame rate caps for versions 1.5.0 and 2.2.0: 20, 30, 40, 45 and 60 fps, starting at 60. The game's own rate stays a choice. A check on a phone is still pending.	igawa6	2241
-version	1.1.3	2026-12-08	0.1.11
+version	1.1.3	2026-12-08	0.2.0
 changed	This kit no longer cuts the game's online service calls at its start: the app's offline stand-in now answers them the way a console with no network does, for every game that ships them. A check on a phone is still pending.	igawa6
-version	1.1.2	2026-12-07	0.1.11
+version	1.1.2	2026-12-07	0.2.0
 changed	The answer that lets a new character's name pass the game's word check is part of the app for every game now, so this kit no longer sets it. Nothing changes in play.	igawa6
-version	1.1.1	2026-12-07	0.1.11
+version	1.1.1	2026-12-07	0.2.0
 changed	Particle effects that pick their textures while the game runs now load through the app's own check for every game, so this kit no longer turns them on. Effects look the same.	igawa6	2057
 version	1.1.0	2026-11-27	0.1.9	990341765afb72af9b37cecc8b0d567fcdba518c8d1eb967ead0505dfa6bcd1e
 game	Builds update 2.2.0 too.	tapionallanaire	800

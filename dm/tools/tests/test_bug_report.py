@@ -71,34 +71,6 @@ class BugReport(unittest.TestCase):
         for s in ('Fake Game', TID, '1.2.3', 'abc1234', 'Apple M9', 'DM_FPS_TARGET=60', 'launcher.DM_FPS_TARGET = 30', 'Mac app'): self.assertIn(s, r)
         self.assertIn('Collector checkout', r)
 
-    def test_current_packer_metadata(self):
-        # Use the producer's plist rather than inventing provenance fields it does not write.
-        spec = importlib.util.spec_from_file_location('pack_app_report', REPO / 'dm/mac/pack_app.py')
-        assert spec and spec.loader
-        packer = importlib.util.module_from_spec(spec); spec.loader.exec_module(packer)
-        args = packer.parse([str(self.app), '--host', 'host', '--patched', 'patched', '--romfs', 'romfs', '--msl', 'msl',
-                             '--tables', 'profile', '--font', 'font', '--title-id', TID, '--name', 'Packed Game', '--version', '4.5.6',
-                             '--bundle-id', 'org.example.packed'])
-        (self.app / 'Contents/Info.plist').write_bytes(plistlib.dumps(packer.info_plist(args, '26.0', False)))
-        res = self.app / 'Contents/Resources'
-        (res / 'msl/b-0123456789ab').mkdir(parents=True)
-        (res / 'msl/b-0123456789ab/secret.metallib').write_bytes(b'library decoy')
-        (res / 'dm').mkdir()
-        (res / 'dm/env.txt').write_text(f'DM_MOTION=0\nDM_ROOT={self.home}/game\ntitle_key = {KEY}\n')
-        with mock.patch.object(br, 'git_state', return_value='collector-commit'), mock.patch.object(br, 'chain_version', return_value='collector-chain'), \
-                mock.patch.object(br, 'read_prefs', return_value={}) as prefs:
-            code, out = self.run_main(str(self.app))
-        self.assertEqual(code, 0)
-        z = zipfile.ZipFile(out); report = z.read('report.md').decode()
-        self.assertIn(f'Packed Game, {TID}, 4.5.6', report)
-        self.assertIn('## nxnative commit\nunknown (not recorded by the app)', report)
-        self.assertIn('## Shader chain version\n0123456789ab', report)
-        self.assertIn('Contents/Resources/msl/b-0123456789ab', report)
-        self.assertIn('Collector checkout: collector-commit; shader chain: collector-chain', report)
-        for value in ('DM_FPS_TARGET=60', 'DM_MOTION=0', 'DM_ROOT=~/game'): self.assertIn(value, report)
-        for value in (KEY, str(self.home), 'library decoy'): self.assertNotIn(value, report)
-        prefs.assert_called_once_with('org.example.packed')
-
     def test_stamped_app_provenance_wins(self):
         p = self.app / 'Contents/Info.plist'; info = plistlib.loads(p.read_bytes())
         info['DMChain'] = 'abcdef012345'; p.write_bytes(plistlib.dumps(info))

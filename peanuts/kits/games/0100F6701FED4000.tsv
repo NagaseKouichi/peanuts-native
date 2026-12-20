@@ -1,3 +1,5 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	d5ef4024f7797b519b75ecaf7647b04ce027c17d2089bc43a47e42f90f72177e
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-11-28	0.1.10	33f938781f7eae4bd1c4e19f48436d21f472598842ac1acb640643af3f227968
 new	Builds the base game 1.0.0, with a first profile.	tapionallanaire	581

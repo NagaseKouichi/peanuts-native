@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """NROs a boot stub packs into main (dm/tools/boot_nro.py), on synthetic streams made by the inverse of its decoding, and what nro_collect.py takes from them:
 the registered hashes of a version 1 NRR, and a decoded NRO kept only when an NRR registers it. The real check is Mario Tennis Fever 1.1.1's main, whose six parts make
-the NRO its NRR registers (boot_nro.py's docstring); this keeps the format from drifting without the game's files."""
+the NRO its NRR registers (boot_nro.py's docstring); Mario Golf: Super Rush 4.0.0's shape (per-byte size keys, three parts handed over as ends, MT19937 last) is
+covered by a synthetic stream and by that same real check. This keeps the format from drifting without the game's files."""
 import hashlib, os, struct, sys, tempfile, unittest
 from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -33,8 +34,9 @@ def put(path, data):
 def rotr(b): return (b >> 1 | b << 7) & 0xff
 
 
-def scramble(plain, size, key0, step, xor, seed):
-    """The stream bytes (low address first), its end right after them: the inverse of boot_nro's reading"""
+def scramble(plain, size, key0, step, xor, seed, size_key0=0, size_step=0):
+    """The stream bytes (low address first), its end right after them: the inverse of boot_nro's reading. size_key0/size_step: Mario Golf's per-byte key on the
+    size word (Mario Tennis Fever XORs the whole word with xor instead)"""
     mt = None
     if seed is not None:
         mt = boot_nro.mt19937(seed)
@@ -45,7 +47,7 @@ def scramble(plain, size, key0, step, xor, seed):
     ks = [next(mt) & 0xff if mt else 0 for _ in range(4)]
     up = [0] * 5; up[4] = 0x5a   # up[j]: byte end-4-j
     for j in range(3, -1, -1):
-        b = words[j] ^ ks[j] ^ up[j + 1]   # rotr(up[j]) = b
+        b = words[j] ^ ks[j] ^ up[j + 1] ^ ((size_key0 + j * size_step) & 0xff)   # rotr(up[j]) = b
         up[j] = (b << 1 | b >> 7) & 0xff
     raw = [0] * len(plain); prev = up[4]; key = key0
     for i, p in enumerate(plain):
@@ -60,8 +62,10 @@ class BootNro(unittest.TestCase):
     def image(self, chunks, parts):
         """An image: a data area, then each part's stream; the table of the stream ends after them"""
         img = bytearray(b'\0' * 0x40); ends = []
-        for data, (key0, step, xor, seed) in zip(chunks, parts):
-            img += scramble(lz_pack(data), len(data), key0, step, xor, seed); ends.append(len(img))
+        for data, p in zip(chunks, parts):
+            key0, step, xor = p[0], p[1], p[2]
+            seed, sk0, sstep = (p[5], p[3], p[4]) if len(p) == 6 else (p[3], 0, 0)
+            img += scramble(lz_pack(data), len(data), key0, step, xor, seed, sk0, sstep); ends.append(len(img))
         table = len(img)
         for e in ends: img += struct.pack('<Q', e)
         return bytes(img), table
@@ -76,6 +80,15 @@ class BootNro(unittest.TestCase):
         parts = [(0x68, 0x0d, 0x34414e5b, None)]
         img, table = self.image([b'0123456789' * 5], parts)
         with self.assertRaises(boot_nro.Error): boot_nro.decode(img, 0x40, table, [(0x68, 0x0d, 0x34414e5c, None)])
+
+    def test_per_byte_size_keys_and_ends_given_directly(self):
+        # Mario Golf: Super Rush's shape: a per-byte key on the size word, the last part MT19937, and the ends handed over as a tuple instead of a table
+        parts = [(0x68, 0x0d, 0, 0x34, 0x0d, None), (0x78, 0x0f, 0, 0x3c, 0x0f, 0x76)]
+        chunks = [b'NRO0 header and code ' * 7 + bytes(range(30)), b'abcdabcdabcdXYZ' * 15 + b'tail']
+        img = bytearray(b'\0' * 0x40); ends = []
+        for data, p in zip(chunks, parts):
+            img += scramble(lz_pack(data), len(data), p[0], p[1], p[2], p[5], p[3], p[4]); ends.append(len(img))
+        self.assertEqual(boot_nro.decode(bytes(img), 0x40, tuple(ends), parts), b''.join(chunks))
 
     def test_mt19937_reference(self):
         # init_genrand(5489), the C++ standard's default_seed: its 10,000th output is 4,123,659,995

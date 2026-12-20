@@ -48,7 +48,7 @@ resource, so `IsVirtualAddressMemoryEnabled` is false, as on Horizon.
 
 - SDK **6.4.0** (`NintendoSDK_NVN`, `libz`, `movie`, `nnSdk`, all 6_4_0). The survey's caution applies to every NVN
   object size, API version and service layout: the host was converted for SDK 12 and 16 sizes, and this is a 6.4.0
-  game. Check them one by one per `docs/reference/nvn-objects.md`.
+  game. Check them one by one per `peanuts-docs/reference/nvn-objects.md`.
 - RomFS: 128 files, 12.59 GB — `gamedata/nvn` 114 files (1.99 GB), `filesizetables/nx` 12 `.fst`, and the two root
   files (10.58 GB, `FFXII_TZA.vbf` plus one more). 40 `.mkv` movies: `zip_store` keeps `.mkv`, `.vbf` and
   `.metallib` uncompressed in the IPA.

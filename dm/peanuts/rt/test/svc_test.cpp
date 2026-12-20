@@ -15,6 +15,8 @@
 #include <thread>
 #include <vector>
 
+#include "../shim/pn_bc_decode.h"
+
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -76,14 +78,15 @@ void Present() {
         vka_rb_result r{pick.status, 0, rq.width, rq.height, 0, pick.candidates, nullptr, 0, 0};
         if (pick.status == VKA_RB_READY) {
             const auto& image = g_images[index[pick.index]];
-            if (!vka_rb_copyable(image.cand.format, rq.format)) {
+            if (!vka_rb_copyable_as(image.cand.format, rq.format, rq.decode_blocks)) {
                 r.status = VKA_RB_UNSUPPORTED;
             } else {
                 r.addr = image.cand.addr;
                 r.generation = image.cand.generation;
                 r.rows = image.texels.data();
                 r.row_bytes = image.stride;
-                r.bgra = image.cand.format >= VKA_RB_F_BGRA8;
+                r.bgra = image.cand.format == VKA_RB_F_BGRA8 || image.cand.format == VKA_RB_F_BGRA8_SRGB;
+                r.block = vka_rb_is_block(image.cand.format) ? image.cand.format : 0;
             }
         }
         rq.done(rq.user, &r);
@@ -120,7 +123,11 @@ void TestReadback() {
     CHECK(vka_rb_format_class(VKA_RB_VK_R8G8B8A8_UNORM, 0) == VKA_RB_F_RGBA8 && vka_rb_format_class(VKA_RB_VK_R8G8B8A8_UNORM, 1) == VKA_RB_F_RGBA8_SRGB);
     CHECK(vka_rb_format_class(VKA_RB_VK_B8G8R8A8_UNORM, 1) == VKA_RB_F_BGRA8_SRGB && vka_rb_format_class(VKA_RB_VK_R8_UNORM, 0) == VKA_RB_F_R8);
     CHECK(vka_rb_format_class(VKA_RB_VK_A8B8G8R8_SRGB_PACK32, 0) == VKA_RB_F_RGBA8_SRGB);
-    CHECK(vka_rb_format_class(131 /* BC1 */, 0) == VKA_RB_F_OTHER && vka_rb_format_class(97 /* RGBA16F */, 0) == VKA_RB_F_OTHER && vka_rb_format_class(122 /* B10G11R11 */, 0) == VKA_RB_F_OTHER);
+    CHECK(vka_rb_format_class(131 /* BC1 */, 0) == VKA_RB_F_BC1 && vka_rb_format_class(137 /* BC3 */, 0) == VKA_RB_F_BC3 && vka_rb_format_class(138 /* BC3 sRGB */, 1) == VKA_RB_F_BC3 &&
+          vka_rb_format_class(140 /* BC4 SNORM */, 0) == VKA_RB_F_OTHER && vka_rb_format_class(143 /* BC6H */, 0) == VKA_RB_F_OTHER);
+    CHECK(vka_rb_format_class(97 /* RGBA16F */, 0) == VKA_RB_F_OTHER && vka_rb_format_class(122 /* B10G11R11 */, 0) == VKA_RB_F_OTHER);
+    CHECK(!vka_rb_copyable(VKA_RB_F_BC3, VKA_RB_RGBA8) && vka_rb_copyable_as(VKA_RB_F_BC3, VKA_RB_RGBA8, 1) && !vka_rb_copyable_as(VKA_RB_F_BC3, VKA_RB_R8, 1) &&
+          vka_rb_copy_bytes(800, 800, VKA_RB_RGBA8, VKA_RB_F_BC3) == 200u * 200 * 16 && vka_rb_copy_bytes(30, 5, VKA_RB_RGBA8, VKA_RB_F_BC1) == 8u * 2 * 8);
     CHECK(vka_rb_in_bounds(2048, 2048, VKA_RB_RGBA8) && !vka_rb_in_bounds(2049, 16, VKA_RB_R8) && !vka_rb_in_bounds(0, 16, VKA_RB_R8) && !vka_rb_in_bounds(16, 16, 3));
     CHECK(vka_rb_copyable(VKA_RB_F_BGRA8_SRGB, VKA_RB_RGBA8) && !vka_rb_copyable(VKA_RB_F_R8, VKA_RB_RGBA8) && !vka_rb_copyable(VKA_RB_F_OTHER, VKA_RB_R8));
 
@@ -133,6 +140,23 @@ void TestReadback() {
     g_images.push_back(MakeImage(0x90000, 64, 32, VKA_RB_F_BGRA8, true, true, 7, 0x31));
     g_images.push_back(MakeImage(0xA0000, 32, 32, VKA_RB_F_R8, false, false, 3, 0x55));
     g_images.push_back(MakeImage(0xB0000, 128, 128, VKA_RB_F_OTHER, false, false, 1, 0x77));
+    {   // an 8x8 BC3 texture of two by two blocks: the top left block is opaque white-ish c0 = 0xFFFF, c1 = 0 with every index 0; the others hold alpha 0 and the colours index 1
+        FakeImage bc{{0xC0000, 8, 8, VKA_RB_F_BC3, 1, 1, 0, 0, 9}, {}, 2 * 16 + 4};   // rows of blocks padded by 4 bytes
+        bc.texels.assign(bc.stride * 2, 0);
+        for (int by = 0; by < 2; ++by) {
+            for (int bx = 0; bx < 2; ++bx) {
+                u8* b = bc.texels.data() + by * bc.stride + bx * 16;
+                const bool first = bx == 0 && by == 0;
+                b[0] = first ? 255 : 0;   // alpha end values a0, a1 (indices 0: a0)
+                b[1] = 0;
+                b[8] = 0xFF; b[9] = 0xFF;   // c0 = 0xFFFF (white)
+                b[10] = 0; b[11] = 0;       // c1 = 0
+                const u32 idx = first ? 0 : 0x55555555u;   // 1: c1 (black) in the others
+                std::memcpy(b + 12, &idx, 4);
+            }
+        }
+        g_images.push_back(bc);
+    }
 
     Core::Mods::TextureReadbackBroker broker{std::make_unique<ShimBackend>()};
     auto now = Clock::now();
@@ -186,6 +210,35 @@ void TestReadback() {
         const u8* src = bgra.texels.data() + 5 * bgra.stride + 9 * 4;
         const u8* dst = out.data() + (5 * 64 + 9) * 4;
         CHECK(dst[0] == src[2] && dst[1] == src[1] && dst[2] == src[0] && dst[3] == src[3]);
+    }
+    // A block-compressed texture: not without DECODE_BLOCKS (a mismatch by address, not found by size), decoded with it
+    now += std::chrono::milliseconds{600};
+    rq = Request(EDEN_DSMOD_TEXTURE_RGBA8, 0xC0000, 8, 8, 0);
+    ticket = broker.Request(&rq, &status, now);
+    Present();
+    CHECK(broker.Poll(ticket, out.data(), out.size(), &info, now) == EDEN_DSMOD_TEXTURE_MISMATCH);
+    now += std::chrono::milliseconds{600};
+    rq = Request(EDEN_DSMOD_TEXTURE_RGBA8, 0, 8, 8, EDEN_DSMOD_TEXTURE_DECODE_BLOCKS);
+    ticket = broker.Request(&rq, &status, now);
+    Present();
+    CHECK(broker.Poll(ticket, out.data(), out.size(), &info, now) == EDEN_DSMOD_TEXTURE_READY && info.size == 8 * 8 * 4 && info.gpu_address == 0xC0000);
+    {
+        const u8* p00 = out.data();                     // block (0, 0): opaque white
+        const u8* p40 = out.data() + (0 * 8 + 4) * 4;   // block (1, 0): alpha 0, black
+        const u8* p07 = out.data() + (7 * 8 + 7) * 4;   // block (1, 1)
+        CHECK(p00[0] == 255 && p00[1] == 255 && p00[2] == 255 && p00[3] == 255);
+        CHECK(p40[0] == 0 && p40[1] == 0 && p40[2] == 0 && p40[3] == 0 && p07[3] == 0);
+    }
+    now += std::chrono::milliseconds{600};
+    rq = Request(EDEN_DSMOD_TEXTURE_R8, 0, 8, 8, EDEN_DSMOD_TEXTURE_DECODE_BLOCKS);   // blocks decode to four bytes a pixel only
+    CHECK(broker.Request(&rq, &status, now) == 0 && status == EDEN_DSMOD_TEXTURE_INVALID);
+    {   // the decoder's own rules (pn_bc_decode.h): BC1 with c0 <= c1 has a transparent index 3; BC4 is grey; a short source is refused
+        std::vector<u8> px;
+        const u8 bc1[8] = {0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};   // c0 = 0, c1 = white, every index 3: transparent black
+        CHECK(PnShim::DecodeBlocks(1, 4, 4, bc1, sizeof bc1, 8, px) && px.size() == 64 && px[0] == 0 && px[3] == 0);
+        const u8 bc4[8] = {200, 100, 0, 0, 0, 0, 0, 0};   // every index 0: a0 = 200
+        CHECK(PnShim::DecodeBlocks(4, 4, 4, bc4, sizeof bc4, 8, px) && px[0] == 200 && px[1] == 200 && px[2] == 200 && px[3] == 255);
+        CHECK(!PnShim::DecodeBlocks(3, 8, 8, bc4, sizeof bc4, 16, px) && !PnShim::DecodeBlocks(9, 4, 4, bc4, sizeof bc4, 8, px));
     }
     // R8; and the wrong layout for it
     now += std::chrono::milliseconds{600};

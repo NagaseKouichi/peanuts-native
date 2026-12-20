@@ -3,7 +3,7 @@
 Readers opt into Path/open/os/mmap here; the real filesystem is untouched. A path
 like /game/RomFS.img/Data/archive is a bounded view of that image entry, and one like
 /games/game.nup:update/458752/romfs/Data/archive a file of that NUP package (nup.py,
-android/NUP.md). Ordinary paths retain their normal behavior, including writes to
+peanuts-docs/development/android/NUP.md). Ordinary paths retain their normal behavior, including writes to
 generated outputs.
 """
 import builtins
@@ -353,7 +353,36 @@ class _Map:
     def __exit__(self, *args): self.close()
 
 
+class _Reads:
+    """PEANUTS (#1821): a file read with slices, each slice read from the file when it is asked for (_Mmap.whole): no map of the file and no copy of it"""
+    def __init__(self, f):
+        self.f = f; f.seek(0, 2); self.length = f.tell()
+    def __len__(self): return self.length
+    def __getitem__(self, key):
+        if isinstance(key, slice):
+            a, b, step = key.indices(self.length)
+            if step != 1: raise ValueError('a file read with slices takes only contiguous slices')
+            if b <= a: return b''
+            self.f.seek(a); data = self.f.read(b - a)
+            if len(data) != b - a: raise OSError(errno.EIO, f'read {len(data)} of {b - a} bytes at {a}')
+            return data
+        i = key + self.length if key < 0 else key
+        if not 0 <= i < self.length: raise IndexError('index out of range')
+        return self[i:i + 1][0]
+    def size(self): return self.length
+    def close(self): pass
+    def __enter__(self): return self
+    def __exit__(self, *args): pass
+
+
 class _Mmap:
+    @staticmethod
+    def whole(f):
+        """PEANUTS (#1821): all of the open file f, for a reader that takes slices of it (a range of an archive's entries): its map, or, when the file's
+        descriptor would first be a copy of all of it (a direct NSP or XCI's file, nsp_romfs._NspFile.fileno), a _Reads that reads each slice. A range job of
+        the shader split mapped its whole archive, so each of Super Smash Bros. Ultimate's 128 data.arc jobs copied 17.6 GB, four workers at a time"""
+        if getattr(getattr(f, 'raw', f), 'copies_on_fileno', False): return _Reads(f)
+        return mmap.mmap(f.fileno(), 0, access=_mmap.ACCESS_READ)
     @staticmethod
     def mmap(fd, length, *args, **kwargs):
         if fd not in _fd_ranges: return _mmap.mmap(fd, length, *args, **kwargs)

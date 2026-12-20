@@ -1,4 +1,4 @@
-"""The pack contract (docs/reference/packing.md, The pack contract): pack.tsv stays format 1 in the packer (scripts/pack_android.py FORMAT) and the launcher (Pack.FORMAT),
+"""The pack contract (peanuts-docs/reference/packing.md, The pack contract): pack.tsv stays format 1 in the packer (scripts/pack_android.py FORMAT) and the launcher (Pack.FORMAT),
 and new facts are optional rows: rewrite_key <module> <key> for each module with a key file and chain <DMSH_VK_CHAIN> when the pack has a library (contract_rows), beside
 the packer row (the tools' commit). The launcher reads them tolerantly (Pack.read and Pack.Contract, compiled with Pack's sources and a stub BuildConfig, driven by
 android/app/src/jvmtest's PackContractJvmTest): a pack without them reads as before with empty facts, the rows of a new pack are parsed, a row nobody knows yet is

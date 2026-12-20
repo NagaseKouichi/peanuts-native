@@ -1,7 +1,9 @@
 # kit notes	format 1
-version	1.1.0	2026-12-07	0.1.11
+version	1.1.1	2026-12-10	0.2.0	fe243dba9b63f9b1d6d6cad307e63ebe0f8e5bac55b361657070b9c101a28ed7
+changed	A setting that only repeated the app's default is gone. Nothing changes in play.	igawa6	2349
+version	1.1.0	2026-12-07	0.2.0
 new	A 60 fps cap with update 2.2.1. 30 fps stays the default, and cutscenes stay at 30.	tapionallanaire	1313
-version	1.0.1	2026-12-06	0.1.11
+version	1.0.1	2026-12-06	0.2.0
 changed	The game keeps its own memory layout, as on the Switch, with more room for later areas.	igawa6	2023
 version	1.0.0	2026-11-27	0.1.10	9425e2306a26abb9f2042b01e6590f347368ddedc821ba81b797df4e052d1b4a
 about	The profile comes from Banana Native.

@@ -1,0 +1,46 @@
+# Game profile of Tales of Eternia Remastered (Switch, update v131072)
+# Format: see dm/games/README.md; bring-up and measurements in README.md beside this file
+# Unity 6000.0.66f2 (IL2CPP) with CRIWARE, SDK 21.4.4, NVN; subsdk0 is the movie module. The shaders are Unity's Shader objects in the Addressables bundles under Data/StreamingAssets/aa, plus the player's GLSLC outputs in main.
+# The game's own plugin Plugins/GameNative.nro is loaded with nn::ro; the packer collects and rewrites it beside the modules.
+
+# ---- Identity ----
+title_id	010006E0230AC000
+program_id	010006E0230AC000
+
+# ---- App ----
+name	Tales of Eternia Remastered
+ipa	TalesOfEterniaRemastered.ipa
+app_category	public.app-category.role-playing-games
+
+# ---- Versions ----
+build	v131072	2.1.0	main=b52625611ef77737706f69c3187a5df3	subsdk0=fc537f0b21c880e89d6f247d22a150ca	sdk=148394139d9d26ca8afd5c9ba5d30601
+package	v131072
+shader_versions	v131072
+
+# ---- Files ----
+# load order as on Horizon: main, subsdk*, sdk (subsdk0 = NintendoSDK_movie)
+modules	main subsdk0 sdk
+romfs_marker	Data/StreamingAssets/Archive/DATA.zarc
+zip_store	.acb:.assets:.awb:.bundle:.dat:.ress:.zarc
+
+# ---- Memory ----
+# The NPDM declares 256 MB of system resource (virtual address memory) and main never sets a heap: Unity 6 maps its memory itself in the alias region
+# (as Hollow Knight and Silksong). The 5 GB block of the other Unity games with virtual address memory and the hardware pool.
+sys_resource	0x10000000
+mem_reserve	0x140000000
+mem_alias	0x118000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+
+# The game sets near = 0 at startup (device log on the Odin 2, both drivers: "[nvn] depth mode near=0"), so pipeline bases made before it runs take the main0_z entries
+depth_mode	zero
+
+# ---- Graphics ----
+# Qualcomm's driver before 512.800 (512.676, Adreno 740): with push descriptors on, Reid's field sprite in the second forest road scene of a new game
+# is drawn with tiles of the font and UI atlases, every time; with them off (DM_VK_PUSH_DESC=0) it is drawn right, and DM_VK_PUSH_DELTA=0 alone does not
+# help (README.md). Turnip and newer Qualcomm drivers keep push descriptors. DM_VK_PUSH_DESC still overrides it
+push_desc_qcom_old	off
+
+# ---- Shader split (shader_split.py; Unity Shader objects, read by unityfs.py) ----
+shader_groups	/Data/=data
+shader_note	Tales of Eternia Remastered shaders

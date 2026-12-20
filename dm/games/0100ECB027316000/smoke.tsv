@@ -1,0 +1,10 @@
+# Android: an empty save. A on the title, A on slot 1's New Game, Down three times to OK on the character screen, A; then A through the train ride and
+# the arrival scenes into the first task, "Weed the area around the entrance" (player control from about 94 s); Left and A on the weeds beside the
+# path, Right and A on the other side, then a walk down and up. The presses are in seconds (AYN Odin3, Turnip Gen8 V39, 2026-12-11).
+android_save	new
+android_keys	15:A,20:A,24:Down,25:Down,26:Down,28:A,32:A*11/4,75:A*7/3,96:LLeft~0.35,97:A*5/1,103:LRight~0.8,105:A*5/1,111:LDown~1,113:LUp~1
+android_secs	130
+android_reach	4800@125
+android_window	110	15
+android_shots	30,60,95,108,120
+android_hang	20

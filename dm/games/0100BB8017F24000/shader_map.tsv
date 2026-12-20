@@ -1,0 +1,20 @@
+# kind: evidence  17 shaders: 5 recovered from main's raw control sections (the built-in effects) and 12 from the device's DM_NVN_SHDUMP (.ctl/.code) that the game bound at run time; the game's own .zxnb/.zpbn container still holds its effect shaders in a form no reader here decodes yet (dm/gfx/tools/shader_split.py)
+# column 5 records where each key first appears; no PC shader pairing supplied
+package	index	stage	dm_ctl_sha16	source
+vs_main.bin	0	vertex	b0c8528773702447	main#RAW@0x799c6dc
+vs_main.bin	1	vertex	f830a936fe3441ab	main#RAW@0x79be7ac
+ps_main.bin	0	pixel	1786096e8f5db763	main#RAW@0x79c508c
+vs_main.bin	2	vertex	6542a28440be35eb	main#RAW@0x79cc69c
+vs_main.bin	3	vertex	9a04f2f4f3ce4907	main#RAW@0x79cf95c
+ps_other.bin	0	pixel	0ea4e754f5657970	/nvn_shdump/0ea4e754f5657970
+ps_other.bin	1	pixel	3ef999309b3ef2f7	/nvn_shdump/3ef999309b3ef2f7
+vs_other.bin	0	vertex	5bdbc7bc31789a02	/nvn_shdump/5bdbc7bc31789a02
+ps_other.bin	2	pixel	6911ae8a14e7429b	/nvn_shdump/6911ae8a14e7429b
+vs_other.bin	1	vertex	8594bb05128448a5	/nvn_shdump/8594bb05128448a5
+vs_other.bin	2	vertex	a125598feeafe66f	/nvn_shdump/a125598feeafe66f
+ps_other.bin	3	pixel	b7a641e9914e2273	/nvn_shdump/b7a641e9914e2273
+vs_other.bin	3	vertex	cbe47a55be092309	/nvn_shdump/cbe47a55be092309
+ps_other.bin	4	pixel	d5bdd72eaee5e41b	/nvn_shdump/d5bdd72eaee5e41b
+vs_other.bin	4	vertex	de4e31f2f4bb1b25	/nvn_shdump/de4e31f2f4bb1b25
+vs_other.bin	5	vertex	e5142a7732461fdc	/nvn_shdump/e5142a7732461fdc
+ps_other.bin	5	pixel	e92777006f176997	/nvn_shdump/e92777006f176997

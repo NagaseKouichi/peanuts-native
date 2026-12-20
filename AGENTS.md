@@ -1,34 +1,113 @@
 # Notes for agents
 
-- This repository is Banana Native, moceure's Android compatibility layer for Switch 2 titles, built on [nxnative](https://github.com/seedds/nxnative). Like Wine, it supplies the system rather than modelling hardware: the game's own ARM64 code runs natively on the phone's CPU, rewritten only where the host requires it (`dm/tools/patch_nso.py --target android`), in a process whose host answers Horizon's SVCs and the SDK's services (`dm/host`, `android/host`), with NVN translated to Vulkan (`dm/gfx/vk_android`) and the game's shaders translated ahead of time to SPIR-V (`dm/gfx/tools`). `android/app` is the launcher; `scripts/pack_android.py` prepares a game's pack. nxnative's Mac and iOS host and tooling stay as the upstream toolchain: the shader chain's front half, bring-up and debugging on the Mac. Player pages: [.github/README.md](docs/banana-native-README.github.md) and [README.md](README.md);<!--PEANUTS--> Android internals and building: [android/README.md](android/README.md). The [games table](dm/games/README.md#games) lists every profile and links its note, `dm/games/<id>/README.md`.
-- Inputs: the project takes only a dump folder that the user made from their own console (`base/`, `updates/<version>/`, `dlc/`, each with `exefs/` and `romfs/`), or a `.nup` package of one. It uses no keys and contains no Nintendo code, firmware or keys. Add nothing that asks for keys or explains how to obtain games.
-- Where to start:
+Peanuts Native is built on [Banana Native](https://git.eden-emu.dev/moceure/BananaNative) and adds a
+dual-screen companion (Eden Duo's package/runtime format) on the second display of a dual-screen Android handheld
+(developed on the AYN Thor). Full narrative status and the day-by-day log: `PEANUTS.md` at the repo root. Full
+contributor guide (prose): `CONTRIBUTING.md` beside this file.
 
-  | Task | Read first |
-  |---|---|
-  | A crash, abort, hang, `[RED]` line, wrong picture, player issue | [`issue_digest.py`](docs/agents/05-debugging.md#players-issues-and-logs) first, then [docs/agents/symptoms.md](docs/agents/symptoms.md): search it for the text in the log or what you see; it leads to the entry in [docs/reference](docs/reference/README.md) and the games it was found on. Recipes are in [05-debugging.md](docs/agents/05-debugging.md) |
-  | A run on the phone, its log, switches, saves | [android/TESTING.md](android/TESTING.md) |
-  | A game that does not reach its frame loop | [03-bringup.md](docs/agents/03-bringup.md), then the symptom index |
-  | Rendering or shaders | [android/SHADERS.md](android/SHADERS.md), [04-graphics.md](docs/agents/04-graphics.md), then [rendering](docs/reference/rendering.md), [shaders](docs/reference/shaders.md) and [NVN objects](docs/reference/nvn-objects.md) |
-  | Work on one game, or a change to its profile | its note, `dm/games/<id>/README.md`, then [dm/games/README.md](dm/games/README.md) for the keys |
-  | Another title | `scripts/build_ipa_from_nsp.py` on its dump folder (survey: `<dump folder>/<title ID>_survey/survey.md`), then [docs/agents](docs/agents/README.md) |
-  | Packing, building, the launcher, GPU drivers | [android/README.md](android/README.md); the upstream tools in [docs/development.md](docs/development.md) |
-  | Checking a change before a pull request | [06-dev-loop.md](docs/agents/06-dev-loop.md) |
-- Where a new finding goes, once: a fact about one game (its passes, shader keys, measurements, why its profile needs a key or a cut, its status) in that game's note, in the section it belongs to and marked current or resolved; a general mechanism (a host or tool change that holds for other games) as an entry in its `docs/reference/<subsystem>.md` section (Symptom, Cause, Fix, Found on with the game's note linked), then `python3 dm/tools/docs_symptoms.py` to update the symptom index, and a line under the game note's "Found on this game". Link findings; do not repeat them. Adding a game takes its note and its row in the games table. This file changes only when a rule does; it states no game count (the games table is the count). `dm/tools/tests/test_docs.py` checks the links and anchors, the notes and their table rows, the symptom index, and the length of this file (1,500 words) and of each guide in `docs/agents` (6,000).
-- Each game's constants and shader tables form a game profile in `dm/games/<id>/`, where `<id>` is the base game's title ID: `game.tsv` plus the tables (and `patches.py` when the rewriter has patches for its builds). Donkey Kong Bananza's profile is `040074A01BF12000`. Tools pick it with `DM_GAME`, `make -C dm/host` and the unit tests with `GAME`, the APK with `-PnxGames`. The tools have no default game: set it every time. Put per-game values in the profile, not in code ([dm/games/README.md](dm/games/README.md)).
-- Prefer general optimizations and fixes to game-specific rules. Performance work (frame pacing, power, heat, memory, load times) counts as much as correctness. First look for a change that holds for every game: Horizon / NVN / Vulkan semantics, or what the binary, its SDK version, its imports or its files show. Use a game-specific rule (a profile key, a rewriter cut, a build-ID gate, a per-game branch in the host) only when it is absolutely necessary, that is, when no general rule can do it. Driver differences key on what the driver reports (`driverID`, features), never on its name.
-- Find a bug's root cause and fix it there; do not just work around it. Before changing code, find why it happens: the faulting instruction and its decompilation, the value that went wrong and who wrote it, the Horizon / NVN / Vulkan semantics the host or the translator gets wrong. Then fix that place. A change that only hides the symptom (a stub, a skipped call, a clamp, a retry, a sleep or a longer timeout, a cache flush, a profile key that turns a feature off) is a workaround: use one only when the cause is known and lies where it cannot be fixed (the game's own code, which a rewriter cut changes deliberately, or a platform or driver limit), or when the user asks for a stopgap. Then say so in the code comment and in the game note or reference entry: the cause, or what is still unknown, marked open.
-- Per-build knowledge is keyed by the NSO build ID: rewriter cuts, observation gates and frame-step stubs in the profile's `patches.py` (a game's own modules) or `dm/tools/sdk_patches.tsv` (Nintendo's `sdk` modules, which several games ship), which `dm/tools/patch_nso.py` (the general rewriter) loads, the profile's `build` rows, and host behaviour that uses fixed module addresses checks `module_t.build_id` (from `fixups.tsv`; `dm_main_build()`). When a new game build appears, carry addresses over with `dm/tools/nso_fnmap.py` and check them by disassembly; never let fixed addresses run on a build they were not found in. For automatic cuts across updates, opt individual patches into `MATCH_CUTS` only after verifying their function fingerprints and assumptions; follow [Function-matched cuts](docs/reference/rewriter.md#function-matched-cuts-for-unregistered-builds).
-- Scripts the user runs live in `scripts/` and run from a terminal (non-zero exit on error); tools only agents or other scripts call stay under `dm/`.
-- Game files and anything extracted from them stay with the game's dump folder, never in this repository or the home folder (nearly full): the work folder `<dump folder>/<id>-work` for extraction, runs and analysis; `pack_android.py` writes `<id>-work/android-pack`. Tool venvs and large scratch data go there too. No local paths, phone serials, private repository names, personal e-mail addresses or internal IP addresses in any committed file.
-- Language: English everywhere (docs, code comments, log messages, script output, the app's text). Red log lines (something unimplemented or wrong) start with `[RED] `. Text that must match a game's own Chinese data is written as escapes (`"\xE8\xB5\xB7"`), never as characters.
-- The shader translation chain has one version for every game, `DMSH_CHAIN` in `dm/gfx/nvn/dmsh_chain.h`, which the host is compiled with and loads only libraries of. It covers the chain's tools: `dm/gfx/tools/dmsh_*` (`dmsh_build.py`, `dmsh_chain.py`, `dmsh_fetch.py`, `dmsh_vin.py`, `dmsh_pull.py` and `dmsh_pull.metal`, `dmsh_geometry.py`, `dmsh_facts.py`), `Program.cs`, `ios_metal.py`, `dm/gfx/nvn/dmsh_abi.h` and `dmsh_chain.lock`. A profile's own inputs (`shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `bf_want.tsv`, its `shader_*` / `nvn_*` keys) are not part of it: they are in each shader's cache key, and their digest stamps the libraries (`b-<V>/inputs.tsv`). The Android library has its own version on top of it, `DMSH_VK_CHAIN` (and `DMSH_VK_ABI`) in `dm/gfx/nvn/dmsh_chain_vk.h`, covering `DMSH_CHAIN`, `vk_android_build.py`, `vk_android_spv.py`, `vk_android_delta.py` and `dmsh_abi_vk.h` ([Versions](android/SHADERS.md#versions)). The procedure:
-  1. After changing a chain tool, run `dmsh_chain.py --header` once and commit `dm/gfx/nvn/dmsh_chain.h` with the change. After that, or after changing a Vulkan chain file, run `vk_android_build.py --header` and commit `dm/gfx/nvn/dmsh_chain_vk.h` (the tests catch a stale header).
-  2. After that, or after changing a profile's inputs, rebuild that profile's shaders: a full `dmsh_build.py` run stamps its libraries and writes the profile's `c1_full.tsv` and `cb_extent.tsv` (git ignores them), then the Android library ([Build](android/SHADERS.md#build)). Give each game its own output directory.
-  3. Rebuild the host and the APK.
+Peanuts Native is no longer synced from Banana Native: it was detached on 2026-12-02. No `PEANUTS` markers or
+upstream edit rows are needed for new changes. Leave the `PEANUTS` comments already in the code as they are.
 
-  The translator is `dm/gfx/tools/dmsh_xlate_bin`, which matches `dmsh_chain.lock`; a fresh `dotnet publish` does not.
-- Checking a change ([06-dev-loop.md](docs/agents/06-dev-loop.md#checking-a-change-for-android)): the unit tests (`make -C dm/host/tests GAME=<id> run`, and `dm/gfx/tests` where the change reaches graphics), the Python tests in `dm/tools/tests` (they include the launcher's JVM tests, `test_android_*.py`), then short phone runs. Phone runs use the test app `dev.nxnative.android` only, never the play app `dev.nxnative.android.play` or the release; never delete or overwrite a save folder ([Saves](android/TESTING.md#saves)); about 20 s of roaming play per run is enough ([Fast test runs](android/TESTING.md#fast-test-runs)); every round includes a run on a Turnip driver through `DM_VK_DRIVER` ([Custom GPU drivers](android/README.md#custom-gpu-drivers)) as well as the system driver; force-stop the test app afterwards. The pull request says what ran, on which driver, and what was not.
-- The Mac and iOS path (Metal host, IPAs) is upstream's; Android work does not need to build or test it.
-- Pull requests bring source only: no binary (`dm/gfx/tools/dmsh_xlate_bin`, `.so`, `.dll`, APK, GPU driver), no `dmsh_chain.lock` or chain header, no edit under `dm/third_party/`, no branch carrying commits the public branch no longer has. Every binary is built here from source; vendored code changes only as a documented version bump. Review with [07-pr-review.md](docs/agents/07-pr-review.md) and `dm/tools/pr_risk.py` before any merge.
-- Commit only when asked, with this checkout's git identity; public commits come only from the publish scripts.
+## Where code goes
+
+- `android/app/src/main/java/dev/peanuts/` — launcher side (Java).
+- `android/app/src/peanuts/` — the Peanuts flavor source set (icons, strings, manifest fragment); does not exist
+  upstream.
+- `dm/peanuts/` — host side (plain C): companion loader, guest readers, tick, input, importer, `.nup` RomFS
+  provider, the companion runtime port (`dm/peanuts/rt/`).
+- `peanuts/` — companion packages, docs, tests, scripts.
+- A change to a file that came from Banana Native is fine where it belongs. Keep it to what the change needs; never
+  reformat, restyle, or "fix" anything else in the file as part of an unrelated change.
+- A new default for a `DM_VK_*` switch that can change a game's look or timing ships as a default gate
+  (`peanuts-docs/development/development.md`, Default gates): games keep the default they were checked with until their profile's
+  `baseline` takes the new one. A proven core fix of the replay (it replaces the per-game rows that worked around
+  it, with A/B runs on a phone across games) becomes the default for every game without a gate.
+- A fix that's true for every title belongs in the core (`dm/peanuts/`, or the shared host code). A fix true only
+  for one title's own code goes in that title's profile (`dm/games/<title ID>/patches.tsv` rows, or `patches.py` for code, gated by build ID), never
+  as a per-title branch in shared code.
+- A profile change and an engine change never share a pull request: the engine change lands first, off by default or
+  behind a switch, and the profile that takes it stacks on it. `peanuts/scripts/pr_ready.py` runs the profile rules
+  (`CONTRIBUTING.md`, "The profile rules"), the kit notes of a change among them.
+- **The shader chain is one chain.** `dm/gfx/tools/dmsh_*.py` and `dm/gfx/tools/vk_android_*.py` are not
+  independent of each other (`DMSH_VK_CHAIN` covers `DMSH_CHAIN`). Never touch any file in either without the full
+  regenerate-and-byte-compare procedure in `CONTRIBUTING.md` ("The shader chain is one thing, not two"), and never add a `vk_android_same.tsv`
+  row without an evidence string that names an actual build and an actual byte comparison — "by inspection" does
+  not count as evidence for this file.
+
+## Before touching anything
+
+1. Read `PEANUTS.md`'s code map and its latest status entries: know what's already verified and what's open.
+2. Identify which of these you're doing, since they're different jobs:
+   - Getting a title running at all → a host problem; fix it in the host code where the bug is.
+   - Fixing or completing a title's **profile** (`dm/games/<id>/`: `game.tsv`, shader tables, `patches.py`) → edit
+     the profile, not shared code.
+   - Companion work (loading, matching, native module, RomFS reads) → `dm/peanuts/` + `dev/peanuts/`.
+3. Never write game files, keys, `.nup`s, packs, or anything extracted from a game into the repository, the chat, a
+   commit, or an issue. Keys and game data stay on the device/build machine, with the game's own dump folder. Keep
+   that dump/work folder outside the repository and git-ignored, and delete a title's folder once you're done with
+   it (disk-budget practice, and it makes "did I stage game data" trivial to answer by inspection).
+
+## Verification checklist (mandatory before marking anything done)
+
+- [ ] **Booted on a real device**, not just "it compiles" or "the build succeeded." Name the device, the GPU driver
+      (system or Turnip + version), the title, and its build ID as reported in the log.
+- [ ] **Pack build vs. profile build checked**, for anything touching version handling: is the dump's build *listed*
+      in `game.tsv`, and if so is it the *package* build (fast targeted shader scan) or a different listed one
+      (slower full scan, not a bug)? A build not listed at all is a real gap (Dragon Quest III HD-2D Remake is the
+      live example) — say which case you're in, don't conflate them.
+- [ ] **Companion loads and reads correctly**, if the change touches companion code: confirm with an actual gameplay
+      state (not just the standby page) when the change could affect live reads. Also confirm the companion's own
+      `build_ids` actually cover the pack build you tested — a companion can support fewer builds than the pack
+      profile (Mario Kart 8 Deluxe's 4.0.0-only companion against a 4.0.0/4.0.1 pack is the live example).
+- [ ] **Frame rate / crash status checked**, not assumed, for anything that could regress performance or stability:
+      state the number or the "no crash in N seconds" window actually observed, with what that's based on (watched
+      live, or how long a log/recording covers).
+- [ ] **Driver coverage stated.** If only the system driver was tried, or only Turnip, say so — don't imply both were
+      checked when they weren't.
+- [ ] **A native crash is symbolicated**, not guessed at: `llvm-addr2line -f -C -e <unstripped libnxhost_<id>.so>
+      <pc offset>` — note it is `libnxhost_<id>.so`, not `libnxlaunch.so`, for a companion-side crash too, since
+      `dm/peanuts/` and the runtime are linked into the host. Match the symbol file to the exact build that produced
+      the log, before proposing a fix.
+
+## Hard rules — never do these
+
+- Never commit, paste into chat, or attach to an issue/PR: game ROM/RomFS/NSP/XCI data, decrypted game code or
+  assets, `prod.keys` or any key value (key *names* are fine), a `.nup`, a built pack, a shader library, or a
+  companion's resolved-from-game-data content.
+- Never publish or distribute a shader library, pack, or `.nup` — these are derived directly from someone's own game
+  files and redistributing them is redistributing that game's assets.
+- Never add anything that asks for keys/games, explains how to obtain them, or links to a site that provides them.
+- Never send a contribution derived from this project toward Eden's upstream (the Eden emulator) — that project bans
+  AI-assisted contributions, which is exactly why Eden Duo's companion runtime (and this port of it) stays private.
+  Keep that boundary; don't assume work done here is upstream-portable to Eden itself. (Banana Native's own upstream
+  has no such restriction and does accept AI-assisted PRs — don't conflate the two upstreams' policies.)
+- Never install, uninstall, or overwrite a build on someone else's device without saying the package name and size
+  first and getting an explicit go-ahead; never touch their existing (non-test) install without being told to.
+- Never carry a fixed/hardcoded address or offset across a game build without checking its build ID gate first.
+- Never change a shader-chain file (`dmsh_*.py`, `vk_android_*.py`, `dmsh_abi_vk.h`) without the full
+  regenerate-and-byte-compare procedure — see "Where code goes" above.
+- Never touch this repository's git state beyond reading it (no commit/reset/stash/checkout/restore/rebase/
+  merge/push) unless explicitly asked.
+
+## Diffs and commits
+
+- Small, single-concern, independently verifiable. A large speculative change is hard to review.
+- Commit message states the symptom, the cause, the fix, and what was checked on-device — cite the evidence (log
+  line, crash address + symbol, frame-rate number, screenshot filename), don't just assert it works.
+- Commit and push only when explicitly asked. `origin` is a local bare repo; the GitHub repository is private and
+  only the owner pushes to it.
+- **No AI attribution:** never add a `Co-Authored-By`, `Signed-off-by`, `Assisted-by` or "Generated with" line naming
+  an AI tool or vendor, and never commit as an AI identity. The commit author is the owner's identity only.
+- **No private data:** no LAN or adb addresses, home or mount paths, work-folder paths, or personal e-mails in any
+  committed file or message; use placeholders (`<work dir>`, `<device ip>`).
+- `sh peanuts/scripts/check-publish.sh` must print "clean" before any push.
+- Run `sh peanuts/scripts/install-hooks.sh` once in every clone (worktrees share its hooks): the `commit-msg` and `pre-push` hooks then refuse an AI trailer and run `check-publish.sh` on every push, so the rules above are checked, not only read. `CLAUDE.md` at the root links to this file and `CLAUDE.md` here to the `AGENTS.md` beside it, for agents that read only that name; the repository-wide notes are in `AGENTS.md` at the root. A Windows checkout with `core.symlinks=false` gets a one-line text file holding the target path instead of the link: open that path yourself.
+
+## Where findings go
+
+- A fact about one title (why its profile needs a key, a measured frame rate, a known gap) → that title's own note
+  (`dm/games/<id>/README.md`).
+- A general mechanism (true for every title) → the relevant page of `peanuts-docs/reference/` if it's a
+  fact about the engine, or `PEANUTS.md`'s status log
+  if it's Peanuts-specific and not yet stable enough for its own doc section.
+- Don't repeat a finding in two places — link to it.

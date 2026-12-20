@@ -1,0 +1,11 @@
+# Boot smoke route (peanuts/scripts/device_smoke.py): the 1.15 save at the Hell on Earth street checkpoint. The presses take the title, the main menu, the
+# campaign and save screens and the level's load prompt, stamped in presented frames at the profile's 60 fps (menus and loads present at 60); the player
+# stands on the street from about 121 s at 60 fps (frame 6,010 on an Adreno 740 with Turnip) and about 205 s under that GPU's 30 fps default, so the reach
+# and window allow both. Presses after that land in gameplay (a jump). Android only so far.
+android_save	hell_on_earth
+android_keys	f1500:A,f2250:A,f3450:A,f3900:A,f4350:A,f5850:A,f6300:A,f6750:A
+android_secs	280
+android_reach	6200@250
+android_window	220	40
+android_shots	225,255
+android_hang	20

@@ -1,6 +1,6 @@
 // PEANUTS: code cheats on Android, the declarations dm/host/hle_cheats.c's hooks call (the bodies: peanuts_cheats.inc, included at the end of that file).
 // hle_cheats.c writes a cheat's word into main's code through a writable alias of the image (the Mac's mach_vm_remap); Android has no such alias (plat_mem_alias,
-// android/PORTING.md: the loader maps modules as private anonymous memory). Here a pass collects its code writes instead, compared with what main holds, and writes the
+// peanuts-docs/development/android/PORTING.md: the loader maps modules as private anonymous memory). Here a pass collects its code writes instead, compared with what main holds, and writes the
 // ones that change something in one stop of the game's threads (hle_thread.c dm_guest_stop_all, the stop peanuts_patches.cpp and peanuts_helper.cpp write under).
 // Included once, after hle_cheats.c's cheat_t and g_cheat; every function is static to that file.
 #pragma once

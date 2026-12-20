@@ -1,0 +1,19 @@
+# Program 4 of the collection 010090C022978000 (Kingdom Hearts HD 1.5+2.5 ReMIX), base v0. See README.md.
+title_id	010090C022978004
+program_id	010090C022978004
+name	Kingdom Hearts Birth by Sleep Final Mix
+ipa	010090c022978004.ipa
+app_category	public.app-category.games
+build	v0	1.0.0	main=f6716b59006be88b0c55874fbf83dc3b	subsdk1=99e21f98a397434b534c1459fc38a2b8	sdk=bc204aae7319bab274894f1cc3f5da92
+package	v0
+modules	main subsdk1 sdk
+romfs_marker	bbs_first.pkg
+zip_store	.mp4:.pkg
+# Not measured on a device: mem_reserve, mem_alias.
+mem_reserve	0x100000000
+mem_alias	0x10000000
+# The rounded image charge for main, subsdk1 and sdk is 229 MiB (main alone has 202.5 MiB of bss).
+mem_used	0xe500000
+sys_resource	0x0
+guest_spirv	f6716b59006be88b0c55874fbf83dc3b	50ae94	317d8	b52c690589823afbec647ef9d6fdce886b4af4243c3b0f16ae4ba8f7ea0efd8b
+shader_note	Kingdom Hearts Birth by Sleep Final Mix has no NVN shaders (native Vulkan: its SPIR-V modules come from the verified bank in main, guest_spirv)

@@ -85,7 +85,7 @@ public final class GamePagePort {
 
     /** Whether the game is one of upstream's list (its page has upstream's rows) */
     private static boolean listed(MainActivity a, Game g) {
-        for (Game x : Game.load(a)) if (x.gameDir.equals(g.gameDir)) return true;
+        for (Game x : Game.load(a)) if (x.gameDir.equals(g.gameDir) && !GameList.otherProgram(x.titleId, g.titleId, g.gameDir)) return true;   // not another game of a collection's .nup
         return false;
     }
 

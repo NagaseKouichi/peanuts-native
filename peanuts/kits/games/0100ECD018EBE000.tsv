@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	22b397cf349ee1fe8d9e07ae497142bb85deb48f039e70e644856d145e42c4b1
+changed	Its frame rate code and its game code fixes come with this kit now as data, so a later fix can reach you without an app update. The game's code is rewritten once at its next build; the shaders are kept. Nothing changes in play.	igawa6	1921,1937
 version	1.0.0	2026-12-01	0.1.10	5c4ab29742f463688e88d974137dd3e6c94c7b0ede6b2aeaecb69285c41544b3
 about	The profile comes from Banana Native.
 new	Builds update 1.0.1, at 30 or 60 fps. 60 fps is the default.	Filip722	1271

@@ -48,7 +48,7 @@ class Wiring(unittest.TestCase):
     def test_folder_kind(self):
         kinds = read(JAVA / 'folders/FolderKinds.java')
         self.assertRegex(kinds, r'new FolderKind\("media", "Frontend pictures", "Frontend pictures", "picture",')
-        self.assertIn('Arrays.asList(GAMES, ADDONS, BUILDS, MEDIA, FRONTEND)', kinds)
+        self.assertIn('Arrays.asList(GAMES, ADDONS, BUILDS, SAVES, MEDIA, FRONTEND)', kinds)
         self.assertIn('PeanutsPrefs.mediaDirs(c)', kinds)
         lib = read(JAVA / 'ui/LibrarySettings.java')
         # a kind's request code may be past 70: the kinds are asked before the 60 to 70 range check

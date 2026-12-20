@@ -123,17 +123,25 @@ def profile_cuts(g):
 
 class CutMatchesPatches(unittest.TestCase):
     def test_row_cut_is_the_patches_py_cut(self):
+        """Each row's cut is one its patch tables make, with the instruction the host checks; or, for a profile that names rule ue3_gmalloc and has no cut there, the rule's
+        (patch_nso.py ue3_gmalloc_sites: a b from the setup's first word; the word against the game's main: dm/tools/tests/test_ue3_gmalloc.py ListedSites)"""
+        import sys
+        sys.path.insert(0, str(ROOT / 'dm/tools'))
+        from nso_match import read_patch_table
         for g in games():
             spec = ue_malloc_of(g)
             if not spec: continue
             table = profile_cuts(g)
+            rules = read_patch_table(str(GAMES / g / 'patches.tsv')).get('RULES', {}) if (GAMES / g / 'patches.tsv').is_file() else {}
             for row in spec.split(';'):
-                build, _, _, _, cut, insn = row.split(',')
+                build, layout, _, _, cut, insn = row.split(',')
                 with self.subTest(game=g, build=build):
                     cuts = {off: new for off, _, new, _ in table.get(build, [])}
-                    self.assertIn(int(cut, 16), cuts, 'the row names a cut its patches.tsv / patches.py does not make')
+                    if int(cut, 16) not in cuts and 'ue3_gmalloc' in rules:
+                        self.assertEqual((layout, int(insn, 16) >> 26), ('UE3', 0x05), "the rule's cut is a b, of the UE3 layout")
+                        continue
+                    self.assertIn(int(cut, 16), cuts, 'the row names a cut its patches.tsv / patches.py does not make, and the profile names no rule ue3_gmalloc')
                     self.assertEqual(int.from_bytes(bytes.fromhex(cuts[int(cut, 16)]), 'little'), int(insn, 16), "the instruction the host checks is the cut's new word")
-
 
 if __name__ == '__main__':
     unittest.main()

@@ -20,7 +20,7 @@ On the Mac (2026-10-29, a short gameplay check): the publisher logos and the int
 
 ## Shaders
 
-- **Current:** 127 shaders (49 vertex, 78 pixel), all translated for the Mac: 64 from the MonoGame effects in `main` (SpriteBatch's and the engine's) and 63 from the 14 XNB effects in `shader/` (`post`, `glow`, `palettize`, `eliteshield`, …). Read as MGFX effects: [MGFX effects in MonoGame XNB files](../../../docs/reference/shaders.md#mgfx-effects-in-monogame-xnb-files).
+- **Current:** 127 shaders (49 vertex, 78 pixel), all translated for the Mac: 64 from the MonoGame effects in `main` (SpriteBatch's and the engine's) and 63 from the 14 XNB effects in `shader/` (`post`, `glow`, `palettize`, `eliteshield`, …). Read as MGFX effects: [MGFX effects in MonoGame XNB files](../../../peanuts-docs/reference/shaders.md#mgfx-effects-in-monogame-xnb-files).
 - The prewarm list (`pso_manifest.tsv`) is empty: the NSP script's prebuild makes the bases of the 98 shader pairs (`shader_pairs.tsv`) before the first frame.
 
 ## Rendering
@@ -38,8 +38,8 @@ On the Mac (2026-10-29, a short gameplay check): the publisher logos and the int
 
 ## Found on this game
 
-- **SVCs leave the stack below sp untouched** (BRUTE's collector freed an array a sleeping thread still held, in two boots of three): [threads](../../../docs/reference/threads.md#svcs-leave-the-stack-below-sp-untouched).
-- **`nvnCommandBufferDrawTexture`** (black screen; then the movie frame from the wrong texture pool): [rendering](../../../docs/reference/rendering.md#nvncommandbufferdrawtexture).
+- **SVCs leave the stack below sp untouched** (BRUTE's collector freed an array a sleeping thread still held, in two boots of three): [threads](../../../peanuts-docs/reference/threads.md#svcs-leave-the-stack-below-sp-untouched).
+- **`nvnCommandBufferDrawTexture`** (black screen; then the movie frame from the wrong texture pool): [rendering](../../../peanuts-docs/reference/rendering.md#nvncommandbufferdrawtexture).
 
 ## Open
 

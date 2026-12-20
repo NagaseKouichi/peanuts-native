@@ -63,3 +63,5 @@ The base game (`v0`) is not listed: the update is the package build. Every Andro
 - **The opening fly-over** (New Game, the camera high over the island) looked blocky and dark in its distant terrain on Turnip's first run, with a cold pipeline cache; not compared with the Switch, and not rechecked with a warm cache.
 - **Android, not checked.** The game past the early areas; the base game without the update; Turnip or Qualcomm's driver on any other device; phones with less than 11.0 GiB `totalMem`; frame limits above 60; a run killed by Android and resumed; the touchscreen and remapped controls; the other languages.
 - Mac and iPhone: not built or run from this profile in Peanuts.
+
+On the release list from 0.2.0 (`peanuts/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->

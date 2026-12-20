@@ -1,0 +1,17 @@
+format	1
+# Ori and the Will of the Wisps (01008DD013200000): the rewriter's patches of this game's own builds. dm/tools/patch_nso.py loads this file and applies the rows of a
+# module's NSO build ID (dm/games/README.md, patches.tsv).
+#
+# 1.2.1 (v196608) main. Unity's NVN graphics device (the object GetGfxDevice returns, main+0x13ba40; vtable main+0x74c6cc8) keeps a sorted std::vector of 40-byte entries
+# (a u64 key, a std::set at +0x10) at +0x3068, which main+0x2d640 searches and inserts into with no lock. Two of its methods use it: main+0x24de0 on UnityGfxDeviceWorker
+# (core 1) and main+0x34f80, vtable slot 66, which the main thread (core 0) calls on the real device about twice in the first seconds. When the main thread inserts while
+# the worker shifts the vector, std::set's copy walks freed nodes: SIGSEGV at main+0x3e528 / +0x3e5d0 / +0x44970 in about 1 run in 10 on the phone, on either driver.
+# The gates take one guest lock (OBS_GUEST_LOCK = 38, lock 0, recursive) at each method's entry and give it back before its one return; neither has another exit
+# (dm/host/hle_thread.c guest_lock; peanuts-docs/reference/threads.md, "Two threads of a Unity NVN device"). Gate number 38 | 0 << 8 (0x26) enters, 38 | 1 << 8 (0x126) leaves.
+obs	11c33c7c2dbd3c5491841f67495c7ee8	0x24de0	0x26	d101c3ff	NVN device registry: UnityGfxDeviceWorker method entry (sub sp, sp, #0x70) takes guest lock 0
+obs	11c33c7c2dbd3c5491841f67495c7ee8	0x24ed8	0x126	9101c3ff	NVN device registry: UnityGfxDeviceWorker method, before its ret (add sp, sp, #0x70), gives guest lock 0 back
+obs	11c33c7c2dbd3c5491841f67495c7ee8	0x34f80	0x26	d101c3ff	NVN device registry: main-thread method (vtable slot 66) entry (sub sp, sp, #0x70) takes guest lock 0
+obs	11c33c7c2dbd3c5491841f67495c7ee8	0x35138	0x126	9101c3ff	NVN device registry: main-thread method (vtable slot 66), before its ret (add sp, sp, #0x70), gives guest lock 0 back
+#
+# How general each patch is and could be (dm/tools/docs_patches.py "Binding", listed in peanuts-docs/agents/game-patches.md)
+binding	what=NVN device registry lock	now=build	goal=unreviewed	purpose=race	why=the race is in Unity's NVN graphics device of this player build; whether other Unity 2018.4 Switch games call the device from two threads the same way is not known

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The fix finder's table (dm/tools/advanced_fix.tsv, its columns described there) and the table of wiki/Troubleshooting.md written from it, so the wiki and the app say the same.
+"""The fix finder's table (dm/tools/advanced_fix.tsv, its columns described there) and the table of peanuts-docs/players/troubleshooting/start-and-crashes.md written from it, so the wiki and the app say the same.
   advanced_fix.py           print the wiki table
-  advanced_fix.py --write   replace the block between the markers in wiki/Troubleshooting.md
+  advanced_fix.py --write   replace the block between the markers in peanuts-docs/players/troubleshooting/start-and-crashes.md
   advanced_fix.py --check   exit 1 when the block is not what --write would write, or the table breaks a rule (problems())
 """
 from pathlib import Path
@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parents[2]
 TABLE = REPO / 'dm/tools/advanced_fix.tsv'
 RULES = REPO / 'dm/tools/log_rules.tsv'
 LOGDIGEST = REPO / 'android/app/src/main/java/dev/nxnative/android/LogDigest.java'
-WIKI = REPO / 'wiki/Troubleshooting.md'
+WIKI = REPO / 'peanuts-docs/players/troubleshooting/start-and-crashes.md'
 COLS = ['rule_id', 'advanced_id', 'value', 'scope', 'sentence']
 BEGIN = '<!-- fix-table:begin (dm/tools/advanced_fix.py) -->'
 END = '<!-- fix-table:end -->'
@@ -64,7 +64,7 @@ def problems(head, rows, adv, log_rules, kinds):
             if k[len(EXIT):] not in EXIT_SEEN: no('no EXIT_SEEN text in dm/tools/advanced_fix.py')
         elif k not in log_rules: no('rule_id is no id of dm/tools/log_rules.tsv')
         a = adv.get(n)
-        if a is None: no('advanced_id is no row of docs/advanced_settings.tsv'); continue
+        if a is None: no('advanced_id is no row of peanuts-docs/reference/advanced_settings.tsv'); continue
         if a['tier'] not in ('friendly', 'advanced'): no(f'the row is {a["tier"]}, not friendly or advanced')
         if a['owner']: no(f'the row is owned by {a["owner"]}: the fix finder sets only rows the Advanced page edits')
         if not advanced_switches.accepts(a, r['value']): no(f'the row does not accept {r["value"]!r}')
@@ -107,7 +107,7 @@ if __name__ == '__main__':
     lr = rules()
     if sys.argv[1:] == ['--check']:
         bad = problems(head, rows, adv, lr, exit_kinds())
-        if not bad and WIKI.read_text(encoding='utf-8') != wiki_text(table(rows, adv, lr)): bad.append('wiki/Troubleshooting.md: the fix table is not current (run dm/tools/advanced_fix.py --write)')
+        if not bad and WIKI.read_text(encoding='utf-8') != wiki_text(table(rows, adv, lr)): bad.append('peanuts-docs/players/troubleshooting/start-and-crashes.md: the fix table is not current (run dm/tools/advanced_fix.py --write)')
         print('\n'.join(bad))
         sys.exit(1 if bad else 0)
     block = table(rows, adv, lr)

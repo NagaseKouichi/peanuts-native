@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.0.1	2026-12-08	0.1.11
+version	1.0.1	2026-12-08	0.2.0	b3d81a511e6b1f369f8d969d18e0f8583b28bc36794443dc77ae50c132b38ec1
 fixed	The picture no longer stops for good while the sound plays on.	marojiro	1902
 version	1.0.0	2026-12-01	0.1.10	deb8b598221be61b4577d6a8abfdc38108117b1ebced147d4ca01a5f6b013fcc
 new	Builds update 1.0.6 of the free edition.	marojiro	941,1244

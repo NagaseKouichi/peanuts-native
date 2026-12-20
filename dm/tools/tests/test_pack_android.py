@@ -1,11 +1,14 @@
 """scripts/pack_android.py's swap of a rewritten module into a pack (the phone's packer updates the user's pack in place): the module's files go in from its
 staging folder by rename and its key file comes last, so a pack stopped before the key is written has a module without a key, which the launcher refuses.
-Also: the check of the modules' builds against every build row of the profile."""
+Also: the check of the modules' builds against every build row of the profile, and the add-ons' indices given to the shader split."""
+import argparse
+import inspect
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'scripts'))
@@ -64,6 +67,44 @@ class Progress(unittest.TestCase):
             self.assertEqual(pack_android.nso_text_size(f), 0x123400)
             f.write_bytes(b'NOPE' + bytes(0x40))
             self.assertEqual(pack_android.nso_text_size(f), 0)
+
+
+class AddOns(unittest.TestCase):
+    """The add-ons the split reads are named by their index (aoc/<index>/..., as pack.tsv's aoc rows and a profile's shader_files.tsv name them). Every add-on
+    root pack_dump.scan gives ends in romfs (a .nup's <file>.nup:addon/<title ID>/romfs, a dump's dlc/<title ID>/0/romfs), and the split took that name: all
+    of them were aoc/romfs/..., so a profile whose shader_files.tsv names aoc/1/... was not split targeted (Assassin's Creed: The Ezio Collection's programs
+    1 and 2, a multi-program .nup packed with --program N). No game files needed"""
+    APP = 0x0100670014482000   # the application; its program N is APP + N, and its add-ons are APP + 0x1000 + <index> whichever program is packed
+    NUP = '/games/Collection [0100670014482000][v196608].nup'
+    DLC = {APP + 0x1002: f'{NUP}:addon/0100670014483002/romfs', APP + 0x1001: f'{NUP}:addon/0100670014483001/romfs'}
+
+    def test_each_add_on_has_its_index(self):
+        want = [(1, self.DLC[self.APP + 0x1001]), (2, self.DLC[self.APP + 0x1002])]
+        for program in (0, 1, 2):   # program 0, or the program a --program N pack is of
+            self.assertEqual(pack_android.indexed_aoc(self.DLC, self.APP + program), want, f'program {program}')
+        self.assertEqual(pack_android.indexed_aoc({}, self.APP), [])
+
+    def test_the_split_is_given_each_index(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, seen = Path(d), []
+            def run(cmd, env): seen.append(cmd); return argparse.Namespace(returncode=1)   # stops split_shaders right after the call
+            g = argparse.Namespace(id=f'{self.APP + 1:016X}', dir=root / 'profile')
+            with patch.multiple(pack_android, shader_python=lambda *a, **k: 'python', child_env=lambda **kw: dict(kw), peanuts_env=lambda step: {}):
+                with patch.object(pack_android.subprocess, 'run', side_effect=run):
+                    with self.assertRaisesRegex(pack_android.Error, 'exit code 1'):
+                        pack_android.split_shaders(argparse.Namespace(shader_python=None), g, root / 'v', root / 'pkg', (root / 'romfs', root / 'exefs'),
+                                                   pack_android.indexed_aoc(self.DLC, self.APP + 1))
+                    with self.assertRaisesRegex(pack_android.Error, 'exit code 1'):   # no add-on: no DLC argument, as before
+                        pack_android.split_shaders(argparse.Namespace(shader_python=None), g, root / 'v', root / 'pkg', (root / 'romfs', root / 'exefs'))
+        sep = '\x1f'   # shader_split.py LIST_SEP: a path may hold a comma
+        self.assertEqual(seen[0][-1], f'1={self.DLC[self.APP + 0x1001]}{sep}2={self.DLC[self.APP + 0x1002]}')
+        self.assertTrue(seen[1][-1].endswith('pso_pairs.tsv'), seen[1])
+
+    def test_the_pack_gives_the_split_the_indices_of_its_aoc_rows(self):
+        src = inspect.getsource(pack_android.main)
+        self.assertTrue('indexed_aoc(dlc, app))' in src, 'pack_shaders is given the add-ons with their indices')
+        self.assertTrue("('aoc', f'{i}\\t{rel(p)}') for i, p in indexed_aoc(dlc, app)" in src, 'pack.tsv\'s aoc rows: the same indices')
+        self.assertFalse('list(dlc.values())' in src, 'the roots alone: named by themselves')
 
 
 # PEANUTS begin: the in-process rerun (#177)

@@ -101,9 +101,9 @@ In event dialogue, hold X to fast-forward; A advances and confirms the default a
 
 ## Found on this game
 
-- [ADR-relative jump tables with 64-bit bounds](../../../docs/reference/rewriter.md#adr-relative-jump-tables-with-64-bit-bounds): the main module's `cmp x9,#4` exposed the shared recognizer's width assumption. The fix follows register-copy provenance and accepts either comparison width.
+- [ADR-relative jump tables with 64-bit bounds](../../../peanuts-docs/reference/rewriter.md#adr-relative-jump-tables-with-64-bit-bounds): the main module's `cmp x9,#4` exposed the shared recognizer's width assumption. The fix follows register-copy provenance and accepts either comparison width.
 
-- [Partial vertex builds missing paired pixel sources](../../../docs/reference/shaders.md#partial-vertex-builds-missing-paired-pixel-sources): fifteen startup-cache vertices lacked the paired pixel inputs' default outputs. The general dependency and cache-publication fix rebuilds them before the Mac archive is packed.
+- [Partial vertex builds missing paired pixel sources](../../../peanuts-docs/reference/shaders.md#partial-vertex-builds-missing-paired-pixel-sources): fifteen startup-cache vertices lacked the paired pixel inputs' default outputs. The general dependency and cache-publication fix rebuilds them before the Mac archive is packed.
 
 ## Open
 
@@ -111,3 +111,5 @@ In event dialogue, hold X to fast-forward; A advances and confirms the default a
 - Visual replay and memory measurement with the full Mac libraries.
 - Later areas in both games and combat on the Mac. Ten shader records carry the translator's unresolved `imageBuffer` handle-source diagnostic; those paths were not played.
 - Unsigned iPhone build and user-run iPhone validation.
+
+On the release list from 0.2.0 (`peanuts/release-titles.txt`, so in the default APK). Use Turnip: on Qualcomm's own driver (676.53) the picture is overexposed at 60 fps. <!-- PEANUTS: on the 0.2.0 release list -->

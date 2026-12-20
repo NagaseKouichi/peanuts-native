@@ -1,0 +1,7 @@
+# Android, empty save through the title into solo movement of both medics.
+android_save	new
+android_keys	f600:A~f8,f628:A~f8,f780:LDown~f7,f795:A~f8,f825:A~f8,f1680:A~f9,f1710:A~f9,f1950:LRight+RRight~f35,f1995:Y~f9,f2020:LUp+RUp~f22
+android_secs	105
+android_reach	2700@103
+android_window	73	12
+android_shots	78,101

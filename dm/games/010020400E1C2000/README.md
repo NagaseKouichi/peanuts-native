@@ -25,7 +25,7 @@ Base game 1.0.0 (v0), SDK 7.3.2. Unity 2018.3.10f1 IL2CPP with FMOD on NVN. Modu
 
 ## Files and shaders
 
-- **Resolved: offline depth metadata.** Base 1.0.0 selects near-zero NVN depth in `regress/runs/20261028-171226-candidate-full-1/log.txt` (through frame 5,100), with no later GL switch. A short isolated boot reproduced the call with matching registered module IDs; evidence is in `010020400E1C2000-work/depth-mode-audit/boot-20261031/` beside the NSPs. The profile now declares `depth_mode zero` for the [shared archive mechanism](../../../docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree). This confirms the input; rebuilt archive acceptance and performance were not retested.
+- **Resolved: offline depth metadata.** Base 1.0.0 selects near-zero NVN depth in `regress/runs/20261028-171226-candidate-full-1/log.txt` (through frame 5,100), with no later GL switch. A short isolated boot reproduced the call with matching registered module IDs; evidence is in `010020400E1C2000-work/depth-mode-audit/boot-20261031/` beside the NSPs. The profile now declares `depth_mode zero` for the [shared archive mechanism](../../../peanuts-docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree). This confirms the input; rebuilt archive acceptance and performance were not retested.
 - The story's pictures are loose PNG / JPG files in `StreamingAssets` that the game loads itself.
 - 452 shaders: the 48 `Shader` objects of the player's serialized files (`Data/*.assets`, the Unity built-ins in `Data/Resources`; 450 subprograms) and the player's 4 GLSLC outputs in `main`.
 - **Resolved: the split stopped with "no bundle has a Shader type tree of the same hash to borrow"** (hash `8db76007…`). There are no bundles, and no game of that Unity version with a bundle was at hand, so `SHADER_2018_3` in `unityfs.py`'s `KNOWN_TREES` is written from AssetRipper's TypeTreeDumps (`StructsDump/release/2018.3.10f1.dump`), checked node for node against the dump (1,325 nodes, the alignment flags included). It is a layout of its own, older than the common structs: no conservative raster state, `BufferBinding` without `m_ArraySize`, `ConstantBuffer` without `m_IsPartialCB`, the parameters in each subprogram and no `m_CommonParameters`, one segment per platform (the pre-2019.3 form Cuphead's trees gave `shader_programs`). Each of the 48 objects reads to its exact end: 450 subprograms of version 201802150 (older than the local keyword list, which starts at 201806140).
@@ -39,12 +39,12 @@ Base game 1.0.0 (v0), SDK 7.3.2. Unity 2018.3.10f1 IL2CPP with FMOD on NVN. Modu
 
 ## Found on this game
 
-- **Offline depth metadata:** [Offline pipeline archive and profile depth disagree](../../../docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree).
-- **Direct extraction and scanning of a RomFS image:** [RomFS image build pipeline](../../../docs/reference/packing.md#building-creates-a-full-romfs-tree-before-packing-its-image).
+- **Offline depth metadata:** [Offline pipeline archive and profile depth disagree](../../../peanuts-docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree).
+- **Direct extraction and scanning of a RomFS image:** [RomFS image build pipeline](../../../peanuts-docs/reference/packing.md#building-creates-a-full-romfs-tree-before-packing-its-image).
 
-- **Unity 2018.3's `Shader` layout written out** (`SHADER_2018_3`, from AssetRipper's TypeTreeDumps): [Unity Shader layouts written out for players without bundles](../../../docs/reference/shaders.md#unity-shader-layouts-written-out-for-players-without-bundles).
+- **Unity 2018.3's `Shader` layout written out** (`SHADER_2018_3`, from AssetRipper's TypeTreeDumps): [Unity Shader layouts written out for players without bundles](../../../peanuts-docs/reference/shaders.md#unity-shader-layouts-written-out-for-players-without-bundles).
 - **The heap check keeps the hardware pool** for a Unity 2018.3 game that maps only inside StandardAllocator's region: [dm/games/README.md, Adding a game](../README.md#adding-a-game).
 
 ## Open
 
-- Status disagrees: the `game.tsv` header says "Plays on the Mac", docs/development.md says playable on an iPhone.
+- Status disagrees: the `game.tsv` header says "Plays on the Mac", peanuts-docs/development/development.md says playable on an iPhone.

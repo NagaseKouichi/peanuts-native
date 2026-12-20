@@ -70,6 +70,16 @@ int main(void) {
     t = ok; t.obj = UINT64_MAX - 7; assert(uem_check(&t, 25, 0x1000, 0x1000, 0x2000, 0x3000));
     assert(uem_check(&ok, 25, 0, 0, 0, 0x3000));                                                          // no segment table
     assert(uem_check(&ok, 25, 0x1000, 0x1000, 0x4000, 0x3000));
+    // the rewriter's UE3 GMalloc cut (fixups UE3_GMALLOC_OBJ / _VT / _CUT) as a layout UE3 row: the same bounds, aligned, none of the three 0
+    assert(!uem_rule_row(0x2000, 0x1000, 0xffc, &t, 25, 0x1000, 0x1000, 0x2000, 0x3000) && t.layout == UE3 && t.obj == 0x2000 && t.vtable == 0x1000 && t.cut == 0xffc);
+    assert(uem_rule_row(0x2004, 0x1000, 0xffc, &t, 25, 0x1000, 0x1000, 0x2000, 0x3000));   // object not 8-aligned
+    assert(uem_rule_row(0x2000, 0x1004, 0xffc, &t, 25, 0x1000, 0x1000, 0x2000, 0x3000));   // vtable not 8-aligned
+    assert(uem_rule_row(0x2000, 0x1000, 0xffe, &t, 25, 0x1000, 0x1000, 0x2000, 0x3000));   // cut not 4-aligned
+    assert(uem_rule_row(0x2000, 0x1000, 0, &t, 25, 0x1000, 0x1000, 0x2000, 0x3000));       // no cut
+    assert(uem_rule_row(0x2000, 0x1000, 0x1000, &t, 25, 0x1000, 0x1000, 0x2000, 0x3000));  // cut past the code
+    assert(uem_rule_row(0x1ff8, 0x1000, 0xffc, &t, 25, 0x1000, 0x1000, 0x2000, 0x3000));   // object in read-only data
+    // the word at the cut: the rule's b (Batman: Arkham Knight 1.0.5: a4040014), not the setup's own adrp (68cb0090)
+    assert(uem_cut_is_b(0x140004a4) && uem_cut_is_b(0x17ffffff) && !uem_cut_is_b(0x9000cb68) && !uem_cut_is_b(0x940004a4) && !uem_cut_is_b(0xd503201f));
     puts("ok");
     return 0;
 }

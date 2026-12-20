@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.2	2026-12-10	0.2.0	91a1bab8b7954ffcc806ee1d396b48fc26c74f62aaaba3afd527f1c96a584f09
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.1	2026-12-03	0.1.11	44704103f7d308113c38dc1280447fbd2604f19743ad55d3e38e05b8073bc739
 fixed	It no longer closes right at the start, as it did with 0.1.10.	ddagent	1527
 version	1.0.0	2026-11-29	0.1.10	84449cf5118557aaa50fcf76fbce6c28ba4513d1ab424fdffb73c6e3b8669f70

@@ -1,0 +1,43 @@
+# Game profile of Suikoden I&II HD Remaster Gate Rune and Dunan Unification Wars (Switch, update v196608)
+# Format: see dm/games/README.md
+# PEANUTS: a Peanuts Native profile (Banana Native has none for this title); whole file Peanuts' own
+# Unity 2022.3.28f1 IL2CPP with CRIWARE and FMOD, SDK 17.5.7, NVN. Started from dm/games/profile_guess.py; the memory layout is Ace Attorney Investigations Collection's and Cult of the Lamb's
+
+# ---- Identity ----
+title_id	01004BD017080000
+program_id	01004BD017080000
+
+# ---- App ----
+name	Suikoden I&II HD Remaster
+ipa	SuikodenIandIIHDRemaster.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v196608	1.0.3	main=a481e5e6a88fdfb77e3bb158c3b89b7b	subsdk0=20ddc7f33d8113f6c736225ccd9d15a2	sdk=f6931914435114887d4648aaeeac3f90
+package	v196608
+shader_versions	v196608
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 sdk
+romfs_marker	Data/StreamingAssets/Movie/GS2_OP_HD_JPN.VP9.usm
+zip_store	.awb:.bundle:.dat:.json:.usm
+
+# ---- Memory ----
+# PEANUTS: a 5 GB block, a 1 GB pool. With the survey's 3.2 GB pool Unity's address regions reached +4.26 GB of the 4.38 GB alias region
+# within seconds and the game crashed (SIGSEGV at main+0x9df3e4); with this layout it played 11 minutes (AYN Thor, 2026-12-03)
+mem_reserve	0x140000000
+mem_alias	0x118000000
+app_pool	0x40000000
+# the NPDM declares 16 MB of system resource: virtual address memory
+sys_resource	0x1000000
+# PEANUTS: off, as Cult of the Lamb: the game maps up to the whole 1 GB pool (1.00 GB at the peak of the 11-minute run). Not tried with it on
+mem_map_limit	off
+
+# ---- Graphics ----
+# the game calls nvnDeviceSetDepthMode with near = 0
+depth_mode	zero
+
+# ---- Shader split ----
+shader_groups	/Data/=data
+shader_note	Suikoden I&II HD Remaster shaders

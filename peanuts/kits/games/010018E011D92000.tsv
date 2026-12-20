@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.2.3	2026-12-10	0.2.0	f16073d4ca1e4eca2e6670b3ee20db91cf9cf4af33927e5f61fca93bcbb3cbf5
+changed	Its frame rate lock comes with this kit now, not with the app, and its settings use the app's newer names. Nothing changes in play.	igawa6	1943,1920,2349
 version	1.2.2	2026-12-01	0.1.10	d3277669b2456e4186e88de538aae50c3ce865104177e63955455eda0e33f36e
 fixed	Builds with Luminescent Platinum get more memory, it crashed on a loading screen.	aaron4567891-prog	1007
 version	1.2.1	2026-11-28	0.1.10

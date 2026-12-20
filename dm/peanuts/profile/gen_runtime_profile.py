@@ -42,33 +42,32 @@ SCALAR = {
     'ENC_THREAD': ('enc_thread', 'int'), 'PAD_LAYOUT': ('pad_layout', 'int'), 'OPMODE': ('opmode', 'int'), 'PERF_BOOST': ('perf_boost', 'int'),
     'TEX_FLUSH_UPLOAD': ('tex_flush_upload', 'int'), 'SHADER_KEY_SKIP_OFF': ('shader_key_skip_off', 'int'),
     'SHADER_KEY_SKIP_LEN': ('shader_key_skip_len', 'int'), 'RENDER_COND': ('render_cond', 'int'), 'TEX_DIRTY_UPLOAD': ('tex_dirty_upload', 'int'),
-    'TEX_DYN_SLOTS': ('tex_dyn_slots', 'int'), 'TEX_SOFT': ('tex_soft', 'int'), 'GPU_TS_SEGMENT': ('gpu_ts_segment', 'int'),
-    'DRAW_BARRIERS_GAME': ('draw_barriers_game', 'int'), 'VCONV_RANGE': ('vconv_range', 'int'), 'AV1_DAV1D': ('av1_dav1d', 'int'),
+    'TEX_SOFT': ('tex_soft', 'int'), 'GPU_TS_SEGMENT': ('gpu_ts_segment', 'int'),
+    'VCONV_RANGE': ('vconv_range', 'int'),
     'ROMFS_SUBST': ('romfs_subst', 'str'), 'NWINDOW_FN': ('nwindow_fn', 'int'), 'NSUBGROUP_ONE_LANE': ('nsubgroup_one_lane', 'int'),
     'NMESH_VEGETATION_CUT': ('nmesh_vegetation_cut', 'int'), 'NMESH_PREPASS_CUT': ('nmesh_prepass_cut', 'int'), 'NFPS_STEPS': ('nfps_steps', 'int'),
-    'NDRS_CTL': ('ndrs_ctl', 'int'), 'NRES_LEVELS': ('nres_levels', 'int'),
-    'LOW_RAM_PLACE_PART_MB': ('low_ram_place_part_mb', 'int'),
-    'LOW_RAM_IMG_CACHE_MAX_MB': ('low_ram_img_cache_max_mb', 'int'), 'LOW_RAM_APP_POOL_MB': ('low_ram_app_pool_mb', 'int'),
-    'PLACE_JOIN_MB': ('place_join_mb', 'int'), 'PUSH_DESC_QCOM_OLD_OFF': ('push_desc_qcom_old_off', 'int'),
-    'RENDER_DEFAULT_OUT': ('render_default_out', 'str'), 'NRENDER_CFG': ('nrender_cfg', 'int'), 'NRT_POOL': ('nrt_pool', 'int'),
-    'TEX_POOL_RANGE': ('tex_pool_range', 'int'),   # PEANUTS: hle_nvn.c texpool_range
+    'NDRS_CTL': ('ndrs_ctl', 'int'), 'PUSH_DESC_QCOM_OLD_OFF': ('push_desc_qcom_old_off', 'int'),
     'AVC_LOW_LATENCY': ('avc_low_latency', 'int'),   # PEANUTS: movie_avc_android.c (game.tsv avc_low_latency)
     'MOVIE_NV12_COLORSPACE': ('movie_nv12_colorspace', 'int'),   # PEANUTS: hle_movie.c (game.tsv movie_nv12_colorspace)
     'SB_GW': ('sb_gw', 'int'),   # PEANUTS: vka_draw.c stage_writes (game.tsv sb_gw)
     'IMAGE_RAW32': ('image_raw32', 'int'),   # PEANUTS: vka_tex.c id_view (game.tsv image_raw32)
     'TBUF_COPY_OFF': ('tbuf_copy_off', 'int'),   # PEANUTS: vka_draw.c tbuf_view (game.tsv tbuf_copy)
     'SPARSE_PLAIN_ALL': ('sparse_plain_all', 'int'),   # PEANUTS: vka_tex.c storage_mode / vka_tex_mirror_mip (game.tsv sparse_plain_all)
-    'AVC_REORDER': ('avc_reorder', 'int'),   # PEANUTS: movie_avc_android.c open_codec (game.tsv avc_reorder)
     'BASELINE': ('baseline', 'int'),   # PEANUTS: vka_ctl.c gate_default (game.tsv baseline, the default-gate epoch the game was checked at)
     'ADDRESS_SPACE': ('address_space', 'int'),   # hle_svc.c mem_init_once, guest_layout.h (game.tsv address_space, the NPDM's address space type)
+    'IKB_APPEAR_DELAY': ('ikb_appear_delay', 'int'),   # PEANUTS: hle_swkbd.c h_ikb_Appear (game.tsv ikb_appear_delay)
+    'IKB_WORD_GUARD': ('ikb_word_guard', 'int'),   # PEANUTS: hle_swkbd.c h_ikb_UnsetWords (game.tsv ikb_word_guard)
+    'AUDIO_CLOCK_OWN': ('audio_clock_own', 'int'),   # PEANUTS: peanuts.c peanuts_tick, the audio follower (game.tsv audio_clock own)
+    'DEPTH_MODE': ('depth_mode', 'int'),   # PEANUTS: vka_pso.c pcl_open (game.tsv depth_mode: 0 not set, 1 gl, 2 zero)
+    'MEM_FILEBACK': ('mem_fileback', 'int'),   # vka_mem.c fb_kinds (game.tsv mem_fileback)
+    'POOL_GIVEBACK_ASYNC': ('pool_giveback_async', 'int'),   # vka_mem.c giveback_async (game.tsv pool_giveback)
 }
 # PRESENCE: macros header() emits only when the game.tsv key is set (optional; absent means "the host decides some other way", e.g. by SDK version).
-PRESENCE = {'SHARED_FONT_TTF': 'shared_font_ttf', 'NVN_API_MAJOR': 'nvn_api_major', 'NVN_API_MINOR': 'nvn_api_minor'}
-# ARRAY: macros used upstream only as a `static const T x[] = DM_GAME_FOO;` initializer - the nine sites game_profile_generic.h leaves undefined
+PRESENCE = {}   # none today: the NVN API version (once device_api) follows the game's SDK for every game (hle_nvn.c nvn_api)
+# ARRAY: macros used upstream only as a `static const T x[] = DM_GAME_FOO;` initializer - the eight sites game_profile_generic.h leaves undefined
 # on purpose (see its header comment). Each needs its own literal parser (the C-literal shapes are fixed by game.py, checked against game.py's own
 # tests by check-all below) and a fixed-capacity encoder matching profile_rt.h.
-ARRAY_NAMES = {'MODULES', 'DISPLAY_VERSIONS', 'WINDOW_FN', 'SUBGROUP_ONE_LANE', 'MESH_VEGETATION_CUT', 'MESH_PREPASS_CUT', 'FPS_STEPS', 'DRS_CTL', 'RES_LEVELS',
-               'RENDER_CFG', 'RENDER_QUALITY', 'RT_POOL'}
+ARRAY_NAMES = {'MODULES', 'DISPLAY_VERSIONS', 'WINDOW_FN', 'SUBGROUP_ONE_LANE', 'MESH_VEGETATION_CUT', 'MESH_PREPASS_CUT', 'FPS_STEPS', 'DRS_CTL'}
 
 KNOWN = set(SCALAR) | set(PRESENCE) | ARRAY_NAMES
 FIELD_MACRO = {f: m for m, (f, _) in SCALAR.items()}   # struct field -> macro name
@@ -85,28 +84,27 @@ LAYOUT = [
     ('mem_map_limit', 'u32'), ('present_display', 'u32'), ('core_preempt', 'u32'), ('alloc_big_align', 'u32'), ('fps_target', 'u32'), ('fps_hold', 'u32'), ('fps_limit', 'u32'),
     ('ue_texture_pool', 'u32'), ('ue_fps_cvar', 'char[32]'), ('present_snap', 'u32'), ('pso_mtl4', 'u32'), ('enc_thread', 'u32'),
     ('pad_layout', 'u32'), ('opmode', 'u32'), ('perf_boost', 'u32'), ('tex_flush_upload', 'u32'), ('shader_key_skip_off', 'u64'), ('shader_key_skip_len', 'u64'),
-    ('render_cond', 'u32'), ('tex_dirty_upload', 'u32'), ('tex_dyn_slots', 'u32'), ('tex_soft', 'u32'), ('gpu_ts_segment', 'u32'), ('draw_barriers_game', 'u32'),
-    ('vconv_range', 'u32'), ('av1_dav1d', 'u32'), ('has_shared_font_ttf', 'u32'), ('shared_font_ttf', 'u32'), ('has_nvn_api', 'u32'), ('nvn_api_major', 'u32'), ('nvn_api_minor', 'u32'),
+    ('render_cond', 'u32'), ('tex_dirty_upload', 'u32'), ('tex_soft', 'u32'), ('gpu_ts_segment', 'u32'),
+    ('vconv_range', 'u32'),
     ('nmod', 'u32'), ('modules', f"char[{8}][32]"), ('ndisplay_versions', 'u32'), ('display_versions', 'row[16]:char[48]+char[16]'),
     ('nwindow_fn', 'u32'), ('window_fn', 'row[8]:char[48]+u64+u64+u32+u32'), ('nsubgroup_one_lane', 'u32'), ('subgroup_one_lane', 'u64[16]'),
     ('nmesh_vegetation_cut', 'u32'), ('mesh_vegetation_cut', 'u64[128]'), ('nmesh_prepass_cut', 'u32'), ('mesh_prepass_cut', 'row[64]:u64x4'),
     ('nfps_steps', 'u32'), ('fps_steps', 'row[8]:char[48]+u64+u32+u32+u32+u64[3]'), ('ndrs_ctl', 'u32'), ('drs_ctl', 'row[8]:char[48]+u64x4'),
-    ('nres_levels', 'u32'), ('res_levels', 'row[8]:char[48]+u64+u32+u32+row[12]:u64+u32'),
-    ('low_ram_place_part_mb', 'u32'), ('low_ram_img_cache_max_mb', 'u32'), ('low_ram_app_pool_mb', 'u32'), ('place_join_mb', 'u32'),
     ('push_desc_qcom_old_off', 'u32'),
-    ('render_default_out', 'char[16]'), ('render_quality', 'u32[4]'),
-    ('nrender_cfg', 'u32'), ('render_cfg', 'row[4]:char[48]+u64+u32x4+u32[8][4]+u32x5'),
-    ('nrt_pool', 'u32'), ('rt_pool', 'row[4]:char[48]+char[16]+u64+u32x3+u32[4]x3+u32'),
-    ('tex_pool_range', 'u64'),   # PEANUTS
     ('avc_low_latency', 'u32'),   # PEANUTS
     ('movie_nv12_colorspace', 'u32'),   # PEANUTS
     ('sb_gw', 'u32'),   # PEANUTS
     ('image_raw32', 'u32'),   # PEANUTS
     ('tbuf_copy_off', 'u32'),   # PEANUTS
     ('sparse_plain_all', 'u32'),   # PEANUTS
-    ('avc_reorder', 'u32'),   # PEANUTS
     ('baseline', 'u32'),   # PEANUTS
     ('address_space', 'u32'),
+    ('ikb_appear_delay', 'u32'),   # PEANUTS
+    ('ikb_word_guard', 'u32'),   # PEANUTS
+    ('audio_clock_own', 'u32'),   # PEANUTS
+    ('depth_mode', 'u32'),   # PEANUTS
+    ('mem_fileback', 'u32'),
+    ('pool_giveback_async', 'u32'),
 ]
 
 
@@ -171,7 +169,7 @@ def parse_modules(rhs): return [unq(x) for x in split_top(unbrace(rhs))] if rhs.
 
 
 def parse_display_versions(rhs):
-    # Unlike WINDOW_FN/DRS_CTL/RES_LEVELS, game.py's header() does not wrap this one in an outer brace (game.py:96 `vers`, :287): the RHS is a bare
+    # Unlike WINDOW_FN/DRS_CTL, game.py's header() does not wrap this one in an outer brace (game.py:96 `vers`, :287): the RHS is a bare
     # top-level comma list of already-braced {build, display} rows, or empty text when the profile has no main builds.
     rhs = rhs.strip()
     if not rhs: return []
@@ -221,22 +219,11 @@ def parse_drs_ctl(rhs, n):
     return out
 
 
-def parse_res_levels(rhs, n):
-    if n == 0: return []
-    out = []
-    for row in split_top(unbrace(rhs))[:n]:
-        p = split_top(unbrace(row))
-        build, table, lvln, nl = unq(p[0]), as_int(p[1]), as_int(p[2]), as_int(p[3])
-        lists = [tuple(as_int(x) for x in split_top(unbrace(pair))) for pair in split_top(unbrace(p[4]))]
-        out.append((build, table, lvln, nl, lists))
-    return out
-
-
 # --- binary encoding: natural C struct alignment, not packed (found in review: #pragma pack(1) let call sites take a typed pointer into an
 # unaligned uint64_t field, UB even though AArch64 tolerates the actual load). Packer mirrors the C compiler's own layout rules (each field aligned to its
 # own size, a struct's size rounded up to its own largest member alignment, so an array of structs has uniform stride) - the one thing that must stay in
 # step with profile_rt.h's field order by hand; DM_PROFILE_LAYOUT_SIZE (schema_stamp) and the _Static_assert in profile_rt.c catch the two drifting apart.
-CAPS = dict(modules=8, display_versions=16, window_fn=8, subgroup_one_lane=16, mesh_vegetation_cut=128, mesh_prepass_cut=64, fps_steps=8, drs_ctl=8, res_levels=8, render_cfg=4, rt_pool=4)
+CAPS = dict(modules=8, display_versions=16, window_fn=8, subgroup_one_lane=16, mesh_vegetation_cut=128, mesh_prepass_cut=64, fps_steps=8, drs_ctl=8)
 
 
 def pad(s, n):
@@ -293,58 +280,6 @@ def row_drs_ctl(build, params, pick, budget, preset):
     return p.finish()
 
 
-def row_res_levels(build, table, n, nl, lists12):
-    p = Packer(); p.raw(build, 48); p.u64(table); p.u32(n); p.u32(nl)
-    sub = Packer()
-    for off, ln in lists12:
-        s = Packer(); s.u64(off); s.u32(ln); b, a = s.finish(); sub.sub(b, a)
-    b, a = sub.finish()
-    p.sub(b, a)
-    return p.finish()
-
-
-RCFG_SLOTS = 8   # rcfg_row_t's RCFG_MAX (dm/host/render_cfg.h)
-RTP_TIERS = 4    # rtpool_row_t's RTP_TIERS (dm/host/rt_pool.h)
-
-
-def parse_render_cfg(rhs, n):
-    if n == 0: return []
-    out = []
-    for row in split_top(unbrace(rhs))[:n]:
-        p = split_top(unbrace(row))
-        sz = [tuple(as_int(x) for x in split_top(unbrace(e))) for e in split_top(unbrace(p[6]))]
-        out.append((unq(p[0]), as_int(p[1]), as_int(p[2]), as_int(p[3]), as_int(p[4]), as_int(p[5]), sz, [as_int(x) for x in p[7:12]]))
-    return out
-
-
-def parse_rt_pool(rhs, n):
-    if n == 0: return []
-    out = []
-    for row in split_top(unbrace(rhs))[:n]:
-        p = split_top(unbrace(row))
-        out.append((unq(p[0]), unq(p[1]), as_int(p[2]), as_int(p[3]), as_int(p[4]), as_int(p[5]),
-                    [as_int(x) for x in split_top(unbrace(p[6]))], [as_int(x) for x in split_top(unbrace(p[7]))], [as_int(x) for x in split_top(unbrace(p[8]))], as_int(p[9])))
-    return out
-
-
-def row_render_cfg(build, table, n, stride, out_off, ren_off, sz, tail):
-    p = Packer(); p.raw(build, 48); p.u64(table)
-    for v in (n, stride, out_off, ren_off): p.u32(v)
-    for i in range(RCFG_SLOTS):
-        for v in (list(sz[i]) if i < len(sz) else [0, 0, 0, 0]): p.u32(v)
-    for v in tail: p.u32(v)
-    return p.finish()
-
-
-def row_rt_pool(build, module, off, word, base, nt, mb, w, h, out_h):
-    p = Packer(); p.raw(build, 48); p.raw(module, 16); p.u64(off)
-    for v in (word, base, nt): p.u32(v)
-    for a in (mb, w, h):
-        for i in range(RTP_TIERS): p.u32(a[i] if i < len(a) else 0)
-    p.u32(out_h)
-    return p.finish()
-
-
 def pack_rows(rows, cap, zero_row):
     """cap already-built (bytes, alignment) rows into one (bytes, alignment); slots past len(rows) get zero_row (a (bytes, alignment) of the same row
     type with every field 0/"", built even when there are zero real rows - a title's count alone must not change this table's per-row size/alignment)."""
@@ -395,8 +330,7 @@ def build_profile_bytes(g, modules_override=None):
                             (as_int(val('NWINDOW_FN')), CAPS['window_fn'], 'window_fn'), (as_int(val('NSUBGROUP_ONE_LANE')), CAPS['subgroup_one_lane'], 'subgroup_one_lane'),
                             (as_int(val('NMESH_VEGETATION_CUT')), CAPS['mesh_vegetation_cut'], 'mesh_vegetation_cut'),
                             (as_int(val('NMESH_PREPASS_CUT')), CAPS['mesh_prepass_cut'], 'mesh_prepass_cut'), (as_int(val('NFPS_STEPS')), CAPS['fps_steps'], 'fps_steps'),
-                            (as_int(val('NDRS_CTL')), CAPS['drs_ctl'], 'drs_ctl'), (as_int(val('NRES_LEVELS')), CAPS['res_levels'], 'res_levels'),
-                            (as_int(val('NRENDER_CFG')), CAPS['render_cfg'], 'render_cfg'), (as_int(val('NRT_POOL')), CAPS['rt_pool'], 'rt_pool')):
+                            (as_int(val('NDRS_CTL')), CAPS['drs_ctl'], 'drs_ctl')):
         if cnt > cap: sys.exit(f"gen_runtime_profile.py: {g.id}: {label} has {cnt} rows, past this script's fixed capacity {cap} (raise CAPS['{label}'] and the matching cap in profile_rt.h)")
 
     p = Packer()
@@ -410,11 +344,7 @@ def build_profile_bytes(g, modules_override=None):
     p.u32(as_int(val('UE_TEXTURE_POOL'))); p.raw(unq(val('UE_FPS_CVAR')), 32)
     for n in ('PRESENT_SNAP', 'PSO_MTL4', 'ENC_THREAD', 'PAD_LAYOUT', 'OPMODE', 'PERF_BOOST', 'TEX_FLUSH_UPLOAD'): p.u32(as_int(val(n)))
     p.u64(as_int(val('SHADER_KEY_SKIP_OFF'))); p.u64(as_int(val('SHADER_KEY_SKIP_LEN')))
-    for n in ('RENDER_COND', 'TEX_DIRTY_UPLOAD', 'TEX_DYN_SLOTS', 'TEX_SOFT', 'GPU_TS_SEGMENT', 'DRAW_BARRIERS_GAME', 'VCONV_RANGE', 'AV1_DAV1D'): p.u32(as_int(val(n)))
-
-    p.u32(int('SHARED_FONT_TTF' in d)); p.u32(as_int(d.get('SHARED_FONT_TTF', '0')))
-    has_api = 'NVN_API_MAJOR' in d
-    p.u32(int(has_api)); p.u32(as_int(d.get('NVN_API_MAJOR', '0'))); p.u32(as_int(d.get('NVN_API_MINOR', '0')))
+    for n in ('RENDER_COND', 'TEX_DIRTY_UPLOAD', 'TEX_SOFT', 'GPU_TS_SEGMENT', 'VCONV_RANGE'): p.u32(as_int(val(n)))
 
     if modules_override is not None: nmod, mods = len(modules_override), list(modules_override)
     else: nmod = as_int(val('NMOD')); mods = parse_modules(val('MODULES'))
@@ -460,30 +390,9 @@ def build_profile_bytes(g, modules_override=None):
     zdrs = row_drs_ctl('', 0, 0, 0, 0)
     b, a = pack_rows([row_drs_ctl(*r) for r in drs], CAPS['drs_ctl'], zdrs); p.sub(b, a)
 
-    nrl = as_int(val('NRES_LEVELS')); rl = parse_res_levels(val('RES_LEVELS'), nrl)
-    p.u32(nrl)
-    zrl = row_res_levels('', 0, 0, 0, [(0, 0)] * 12)
-    rl_rows = [row_res_levels(b_, table, lvln, nl, (lists + [(0, 0)] * 12)[:12]) for b_, table, lvln, nl, lists in rl]
-    b, a = pack_rows(rl_rows, CAPS['res_levels'], zrl); p.sub(b, a)
-
-    for n in ('LOW_RAM_PLACE_PART_MB', 'LOW_RAM_IMG_CACHE_MAX_MB', 'LOW_RAM_APP_POOL_MB', 'PLACE_JOIN_MB', 'PUSH_DESC_QCOM_OLD_OFF'): p.u32(as_int(val(n)))
-    p.raw(unq(val('RENDER_DEFAULT_OUT')), 16)
-    rq = [as_int(x) for x in split_top(unbrace(val('RENDER_QUALITY')))]
-    assert len(rq) == 4, rq
-    for v in rq: p.u32(v)
-
-    nrc = as_int(val('NRENDER_CFG')); rc = parse_render_cfg(val('RENDER_CFG'), nrc)
-    p.u32(nrc)
-    zrc = row_render_cfg('', 0, 0, 0, 0, 0, [], [0] * 5)
-    b, a = pack_rows([row_render_cfg(*r) for r in rc], CAPS['render_cfg'], zrc); p.sub(b, a)
-
-    nrt = as_int(val('NRT_POOL')); rt = parse_rt_pool(val('RT_POOL'), nrt)
-    p.u32(nrt)
-    zrt = row_rt_pool('', '', 0, 0, 0, 0, [], [], [], 0)
-    b, a = pack_rows([row_rt_pool(*r) for r in rt], CAPS['rt_pool'], zrt); p.sub(b, a)
-    # Every simple scalar key appended to LAYOUT after rt_pool: packed from the tables (macro found through SCALAR, width through LAYOUT), so a new key
+    # Every simple scalar key appended to LAYOUT after drs_ctl: packed from the tables (macro found through SCALAR, width through LAYOUT), so a new key
     # needs no edit here. Its order in the profile.bin is its order in LAYOUT.
-    for field, typ in LAYOUT[[n for n, _ in LAYOUT].index('rt_pool') + 1:]:
+    for field, typ in LAYOUT[[n for n, _ in LAYOUT].index('drs_ctl') + 1:]:
         macro = FIELD_MACRO.get(field)
         problem = appended_field_problem(field, typ)
         if problem: sys.exit(f'gen_runtime_profile.py: {problem}')
@@ -502,23 +411,25 @@ def build_profile_bytes(g, modules_override=None):
 FIELD_NOTES = {
     'magic': 'DM_PROFILE_MAGIC: a file of another kind is refused',
     'schema': 'DM_PROFILE_MAGIC, DM_PROFILE_SCHEMA_VERSION (gen_runtime_profile.py): a mismatch is refused, never silently defaulted',
-    'has_shared_font_ttf': 'presence macro: absent (has=0) -> the host decides by SDK version, as today (hle_sdk16.c)',
-    'has_nvn_api': 'presence macro: absent (has=0) -> decided by SDK version (hle_nvn.c)',
     'push_desc_qcom_old_off': 'game.tsv push_desc_qcom_old off (vka_pso.c layout_slow)',
-    'tex_pool_range': 'PEANUTS: game.tsv tex_pool_range (hle_nvn.c texpool_range)',
     'avc_low_latency': 'PEANUTS: game.tsv avc_low_latency (movie_avc_android.c)',
     'movie_nv12_colorspace': 'PEANUTS: game.tsv movie_nv12_colorspace (hle_movie.c)',
     'sb_gw': 'PEANUTS: game.tsv sb_gw on (vka_draw.c stage_writes)',
     'image_raw32': 'PEANUTS: profile image_raw32 (vka_tex.c id_view)',
     'tbuf_copy_off': 'PEANUTS: game.tsv tbuf_copy off (vka_draw.c tbuf_view)',
-    'sparse_plain_all': 'PEANUTS: profile sparse_plain_all (vka_tex.c storage_mode / vka_tex_mirror_mip)',
-    'avc_reorder': 'PEANUTS: game.tsv avc_reorder (movie_avc_android.c open_codec)',
+    'sparse_plain_all': "PEANUTS: profile sparse_plain_all: 0 not set (the replay's default, on), 1 on, 2 off (vka_sparse_plain.h; vka_tex.c storage_mode / vka_tex_mirror_mip)",
     'baseline': 'PEANUTS: game.tsv baseline (vka_ctl.c gate_default: below a default gate\'s epoch the game keeps its old default)',
     'gpu_ts_segment': "game.tsv gpu_timestamps: 0 not set (the host's default, segment), 1 segment, 2 submission (dm/gfx/nvn/nvn_gpu_ts.h)",
     'address_space': "game.tsv address_space, the NPDM's address space type: 39 = the Switch's 64 GB alias region (hle_svc.c mem_init_once, guest_layout.h)",
+    'ikb_appear_delay': 'PEANUTS: game.tsv ikb_appear_delay (hle_swkbd.c h_ikb_Appear)',
+    'ikb_word_guard': 'PEANUTS: game.tsv ikb_word_guard (hle_swkbd.c h_ikb_UnsetWords)',
+    'audio_clock_own': 'PEANUTS: game.tsv audio_clock own (peanuts.c peanuts_tick: the audio follower counts no frames)',
+    'depth_mode': 'PEANUTS: game.tsv depth_mode: 0 not set, 1 gl (near = -w), 2 zero (near = 0) (vka_pso.c pcl_open, the first launch\'s shader parts)',
+    'mem_fileback': 'game.tsv mem_fileback on (vka_mem.c fb_kinds)',
+    'pool_giveback_async': 'game.tsv pool_giveback async (vka_mem.c giveback_async)',
 }
 # Scalar macros whose call sites want an int (the field itself keeps its LAYOUT width): the #define casts, and the dump files print it as %d.
-INT_CAST = {'TEX_POOL_RANGE', 'AVC_REORDER', 'MOVIE_NV12_COLORSPACE'}
+INT_CAST = {'MOVIE_NV12_COLORSPACE', 'IKB_APPEAR_DELAY', 'DEPTH_MODE'}
 # The C declaration of every LAYOUT field that is not a plain u32 / u64 / char[N] / u32[N]: arrays and row arrays, whose row types and caps live in profile_rt.h.
 ARRAY_DECL = {
     'modules': 'char modules[DM_PROFILE_MODULES_CAP][32]',
@@ -529,9 +440,6 @@ ARRAY_DECL = {
     'mesh_prepass_cut': 'dm_pf_mesh_prepass_cut_t mesh_prepass_cut[DM_PROFILE_MESH_PREPASS_CUT_CAP]',
     'fps_steps': 'dm_pf_fps_steps_t fps_steps[DM_PROFILE_FPS_STEPS_CAP]',
     'drs_ctl': 'dm_pf_drs_ctl_t drs_ctl[DM_PROFILE_DRS_CTL_CAP]',
-    'res_levels': 'dm_pf_res_levels_t res_levels[DM_PROFILE_RES_LEVELS_CAP]',
-    'render_cfg': 'dm_pf_render_cfg_t render_cfg[DM_PROFILE_RENDER_CFG_CAP]',
-    'rt_pool': 'dm_pf_rt_pool_t rt_pool[DM_PROFILE_RT_POOL_CAP]',
 }
 REGION_BEGIN = '// BEGIN GENERATED by dm/peanuts/profile/gen_runtime_profile.py c-regions (edit SCALAR/LAYOUT there, then run `c-regions --write`): '
 REGION_END = '// END GENERATED: '
@@ -598,23 +506,23 @@ def splice(path, text, body):
     return '\n'.join(lines[:i + 1] + body + lines[j:])
 
 
-# the fields before rt_pool are packed one by one in build_profile_bytes; a key added there would not be packed, so new keys are appended after rt_pool
-FIXED_FIELDS = 78   # LAYOUT's fields up to and including rt_pool
+# the fields before drs_ctl are packed one by one in build_profile_bytes; a key added there would not be packed, so new keys are appended after drs_ctl
+FIXED_FIELDS = 57   # LAYOUT's fields up to and including drs_ctl
 
 
 def appended_field_problem(field, typ):
-    """Why a field appended after rt_pool cannot be packed by the loop in build_profile_bytes, or None"""
+    """Why a field appended after drs_ctl cannot be packed by the loop in build_profile_bytes, or None"""
     macro = FIELD_MACRO.get(field)
     if macro is None: return f'LAYOUT field {field} has no SCALAR row (add one: macro -> (field, kind))'
-    if typ not in ('u32', 'u64'): return f'LAYOUT field {field} is {typ}: a key appended after rt_pool is a number (u32 or u64); a string or array needs its own encoder'
+    if typ not in ('u32', 'u64'): return f'LAYOUT field {field} is {typ}: a key appended after drs_ctl is a number (u32 or u64); a string or array needs its own encoder'
     return None
 
 
 def layout_problems():
     names = [n for n, _ in LAYOUT]
     out = []
-    if 'rt_pool' not in names or names.index('rt_pool') + 1 != FIXED_FIELDS:
-        out.append('a field was inserted before rt_pool: append new keys at the end of LAYOUT (the fields before rt_pool are packed by hand)')
+    if 'drs_ctl' not in names or names.index('drs_ctl') + 1 != FIXED_FIELDS:
+        out.append('a field was inserted before drs_ctl: append new keys at the end of LAYOUT (the fields before drs_ctl are packed by hand)')
     else:
         out += [p for p in (appended_field_problem(f, t) for f, t in LAYOUT[FIXED_FIELDS:]) if p]
     return out

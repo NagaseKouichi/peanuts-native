@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.2.2	2026-12-07	0.1.11
+version	1.2.2	2026-12-07	0.2.0	9f6bcebb592012a3e65c3f45f005d9453da27568001dcbf76f08f7d030b80cc4
 fixed	The crowd no longer flickers during the opening stadium scene at 60 fps.	Filip722	1126
 version	1.2.1	2026-11-25	0.1.8	ac103b1194b29e99698674e673fdf70661148003b995359c0f4ec97a889ae643
 shaders	The first start stutters less, shaders of this game are prepared before you play.	igawa6

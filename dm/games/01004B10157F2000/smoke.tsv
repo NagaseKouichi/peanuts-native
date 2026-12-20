@@ -1,0 +1,8 @@
+# Fresh save: decline the Thieves Union prompt, select New Game, and advance the opening sequence.
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
+android_save	new
+android_keys	f600:Down,f630:A,f750:Down,f780:A,f900:Plus,f960:A,f1020:A,f1080:A,f1140:A*30/72,f4425:B~0.25,f4600:Left~0.25,f4775:A~0.25,f4975:A*48/72
+android_secs	142
+android_reach	6300@130
+android_window	111	19
+android_shots	72,82,103,125,138

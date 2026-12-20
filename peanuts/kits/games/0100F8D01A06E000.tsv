@@ -1,3 +1,5 @@
 # kit notes	format 1
+version	1.0.1	2026-12-10	0.2.0	e3965edb46ca5cb229e7ca8b8ce3b599c658373377a6e9fbf713567f2f09a9c6
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.0	2026-12-01	0.1.10	d386b3d8d8d302ceed61e453fc7cc8afdfed40c72d80ec6be9d6d2c4a2eb7e09
 new	Builds update 1.1.0. Textures of the game are not mixed up.	ydorb-design	895,896

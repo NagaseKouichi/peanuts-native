@@ -39,6 +39,10 @@ enum { E_WRAP = 0, E_CALL, ENC_FNS(ENC_ID) E_N };
 static struct { ENC_FNS(ENC_REAL) } R;   // the driver's entry points
 
 enum { RING = 8 << 20 };   // bytes; a frame's ~8,000 draws make ~2 MB of calls
+// Room past the ring's end that no record uses: Qualcomm's driver reads past the end of a call's arrays (vkCmdBindVertexBuffers2's, in pieces wider
+// than one binding's 8 bytes), so a record that ended at the ring's end had it read the page after the allocation: SIGSEGV in vulkan.adreno.so on this
+// thread, the fault address the ring's end. Zeroed, so such a read finds the same bytes in every run
+enum { RING_ROOM = 4096 };
 static uint8_t *g_ring;
 static _Atomic uint64_t g_head, g_tail;   // bytes made / taken (positions mod RING)
 static uint64_t g_ph;                      // the producer's head (published at each call's end)
@@ -497,7 +501,8 @@ void vka_enc_install(void) {   // vka_dev.c, once the device's entry points are 
 }
 static int up(void) {
     if (g_up) return g_up > 0;
-    g_ring = malloc(RING);
+    g_ring = malloc(RING + RING_ROOM);
+    if (g_ring) memset(g_ring + RING, 0, RING_ROOM);
     pthread_t th;
     if (!g_ring || pthread_create(&th, NULL, enc_main, NULL)) { VRED("cannot start the command encoder thread: the replay thread records directly"); g_up = -1; return 0; }
     pthread_detach(th); g_up = 1;

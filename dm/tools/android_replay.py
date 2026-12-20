@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The phone's frame replay loop (android/TESTING.md "Frame capture and replay"): build the replayer, push it, run it on a capture, pull its pictures.
+"""The phone's frame replay loop (peanuts-docs/development/android/TESTING.md "Frame capture and replay"): build the replayer, push it, run it on a capture, pull its pictures.
 
   android_replay.py build                      # cmake --build of libnxhost.so + nxreplay (NDK, the GAME profile) into --build
   android_replay.py push                       # both to /data/local/tmp/nxreplay on the phone (no APK install)

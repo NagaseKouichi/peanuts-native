@@ -18,8 +18,9 @@ import java.nio.charset.StandardCharsets;
 /**
  * The keyboard applet's input box (the host's nxhost_text_input_callback, through nxlaunch.c): a dialog over the game with the game's header as its title, its sub
  * text and guide text as the message and the guide as the field's hint, prefilled with the game's initial text and limited to its maximum length. OK or Enter, on
- * the soft keyboard or a physical one, confirms it, and only once the text has the game's minimum length. Cancel, Back (or B on a controller) cancels it, as the
- * console's keyboard always allows: the game decides what a cancel means (an optional box closes its menu, a box the game needs is simply shown again). A tap
+ * the soft keyboard or a physical one, confirms it, and only once the text has the game's minimum length. On a controller (its Button mapping) the game's A presses the
+ * focused OK or Cancel, and confirms when neither has the focus. Cancel, Back or the game's B cancels it, as the console's keyboard always allows: the game decides
+ * what a cancel means (an optional box closes its menu, a box the game needs is simply shown again). A tap
  * outside does nothing, so a stray touch on the game behind never cancels. (Before the box, the host answered every request with an instant cancel: a game
  * that needs the text asked again forever.)
  * {@link #ask} runs on a host thread and blocks until then; the game's screen ({@link #screen}) shows the box, and a screen created again shows it again with the
@@ -117,21 +118,38 @@ final class TextInput {
         field.setText(text);
         field.setSelection(field.getText().length());
         if (!r.guide.isEmpty()) field.setHint(r.guide);
-        float dp = a.getResources().getDisplayMetrics().density;
         FrameLayout box = new FrameLayout(a);
-        box.setPadding(Math.round(20 * dp), Math.round(8 * dp), Math.round(20 * dp), 0);
         box.addView(field);
 
         StringBuilder msg = new StringBuilder(r.sub);
         if (!r.guide.isEmpty()) msg.append(msg.length() > 0 ? "\n" : "").append(r.guide);
         if (min > 0) msg.append(msg.length() > 0 ? "\n" : "").append("At least ").append(min).append(min == 1 ? " character." : " characters.");
-        AlertDialog.Builder b = new PadFocus.Builder(a).setTitle(r.title.isEmpty() ? "Enter text" : r.title).setView(box)
+        AlertDialog.Builder b = new dev.peanuts.ui.Sheet(a).setTitle(r.title.isEmpty() ? "Enter text" : r.title).setView(box)
                 .setPositiveButton("OK", null).setNegativeButton("Cancel", (x, w) -> finish(r, null)).setCancelable(true);
         if (msg.length() > 0) b.setMessage(msg);
         AlertDialog d = b.create();
         d.setCanceledOnTouchOutside(false);
         d.setOnCancelListener(x -> finish(r, null));   // Back
         Runnable confirm = () -> { if (chars(field.getText()) >= min) finish(r, field.getText().toString()); };
+        // PEANUTS(upstream-candidate) begin: the A (the focused button, else confirm) and the B (cancel) of the controller that pressed, its own map over the game's Button mapping (InGamePanel.keys, as the in-game panel takes them), and each only on
+        // the release of a press the box saw. PadFocus took Android's BUTTON_B as Back on its release: with the right-hand button mapped to the game's A (DM_PAD_MAP=BUTTON_B=A, the by-position
+        // default) the press that selected a name field was let go over the box it had opened, which cancelled it at once (an accepted name was cancelled the same way); a confirm on that release
+        // would have accepted an empty name. The press that opened the box is not seen by it, so its release does nothing
+        PadPanel.Release okUp = new PadPanel.Release(), backUp = new PadPanel.Release();
+        d.setOnKeyListener((di, k, e) -> {
+            int role = PadPanel.role(InGamePanel.keys(a, e.getDeviceId()), k);   // this controller's own A and B (its map from the Controllers page over the game's; a keyboard the game's)
+            // a BUTTON_B with no role (a custom mapping) is kept too: unhandled, Android's key map turns it into Back and cancels the box
+            if (role == 0) return k == KeyEvent.KEYCODE_BUTTON_B;
+            boolean onButton = role > 0 && !PadPanel.aConfirms(d.getCurrentFocus(), d.getButton(AlertDialog.BUTTON_POSITIVE), d.getButton(AlertDialog.BUTTON_NEGATIVE));
+            if (role > 0 ? okUp.released(e.getAction()) : backUp.released(e.getAction())) {
+                // A on a focused OK or Cancel presses that button itself: handed to Android, the default layout's BUTTON_B would be read as Back and close the box as Cancel
+                if (role < 0) di.cancel();
+                else if (onButton) d.getCurrentFocus().performClick();
+                else confirm.run();
+            }
+            return true;
+        });
+        // PEANUTS(upstream-candidate) end
         d.setOnShowListener(x -> {
             d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> confirm.run());
             d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(chars(field.getText()) >= min);

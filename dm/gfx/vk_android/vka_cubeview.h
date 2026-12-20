@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 // NVN's texture view counts a cube view's layers in cubes, as the hardware's texture header does (target CUBEMAP / CUBEMAP_ARRAY with layers 0 + 1 over a six-layer
-// texture; "Cube views count their layers in cubes" in docs/reference/rendering.md, the rule nvn_mtl.m tex_by_id applies for Metal); Vulkan counts faces (CUBE: 6 layers,
+// texture; "Cube views count their layers in cubes" in peanuts-docs/reference/rendering.md, the rule nvn_mtl.m tex_by_id applies for Metal); Vulkan counts faces (CUBE: 6 layers,
 // CUBE_ARRAY: a multiple of 6). Only an explicit count that is not whole cubes of faces is read in cubes (a count of 6, 12, ... stays faces, as for Metal), and only over a
 // cube-compatible image whose faces hold that many cubes:
 // - a view whose NVN target is a cube: its first layer and count times 6 (1)

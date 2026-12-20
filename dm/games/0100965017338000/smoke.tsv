@@ -1,0 +1,9 @@
+# Boot smoke route for peanuts/scripts/device_smoke.py (phone-only; the Mac harness skips it): key <TAB> value
+# Fresh save through boot into the opening H.264 movie (about 3.5 min on a first start, unskippable until the first title).
+# Measured on Android (AYN Thor, Turnip_Gen8_V39, 2.3.0): 59.4 fps locked from frame 1, frame 2964 near 52 s and frame 26930 at 456 s.
+android_save	new
+android_secs	90
+android_reach	3600@75
+android_window	45	20
+android_shots	30,60,80
+android_hang	20

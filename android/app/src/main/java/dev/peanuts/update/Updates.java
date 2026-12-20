@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import dev.nxnative.android.BuildConfig;
 
 /**
- * The app's own update (peanuts/docs/UPDATES.md): the check at a start and on demand (upstream's Updater asks the sources and picks the release), the download
+ * The app's own update (peanuts-docs/development/UPDATES.md): the check at a start and on demand (upstream's Updater asks the sources and picks the release), the download
  * (ApkDownload), and the install (Install), as one state the screens draw. The state outlives a screen: a page that is made again finds the download where it
  * is, and a process that is made again finds its files. Nothing is downloaded or installed unless the player asked for it, and no failure is without words
  * (Problem). Main thread, except where a method says otherwise.

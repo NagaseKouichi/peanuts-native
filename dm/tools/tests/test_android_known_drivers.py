@@ -47,14 +47,14 @@ class Wiring(unittest.TestCase):
 
     def test_documented(self):
         self.assertIn('KnownDrivers', read(REPO / 'android/README.md'))
-        self.assertIn('Turnip v27.0.0-R3', read(REPO / 'peanuts/docs/FAQ.md'))
+        self.assertIn('Turnip v27.0.0-R3', read(REPO / 'peanuts-docs/players/faq/gpu-drivers.md'))
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class KnownDriversJvm(unittest.TestCase):
     def test_jvm(self):
         with tempfile.TemporaryDirectory() as d:
-            srcs = [SRC / f'{n}.java' for n in ('KnownDrivers', 'Recommend', 'Readiness')]
+            srcs = [SRC / f'{n}.java' for n in ('KnownDrivers', 'Recommend', 'Readiness')] + [REPO / 'android/app/src/main/java/dev/peanuts/online/OnlineEnv.java']   # PEANUTS: Readiness reads OnlineEnv
             r = subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, *map(str, srcs), str(TEST)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             r = subprocess.run(['java', '-cp', d, 'dev.nxnative.android.KnownDriversJvmTest'], capture_output=True, text=True)

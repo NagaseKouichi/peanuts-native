@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.0.2	2026-12-10	0.2.0	85a34d7925b73512a932dfdb2256bce7f6e2a95caeda8af8ef9e12dd96f4db43
+changed	Its settings come in the app's newer format. Nothing changes in play.
 version	1.0.1	2026-11-27	0.1.9	21965738336d4c692a67ac97a0d2a2111012898ead574f06bd4d39856689e731
 fixed	Depth is right in every pass on Qualcomm's own driver.	fireworksordie	252
 version	1.0.0	2026-11-25	0.1.8

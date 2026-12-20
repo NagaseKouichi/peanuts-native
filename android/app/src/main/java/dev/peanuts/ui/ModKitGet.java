@@ -3,7 +3,6 @@ package dev.peanuts.ui;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
-import android.widget.LinearLayout;
 
 import java.io.IOException;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -17,7 +16,7 @@ import dev.peanuts.build.ModKits;
 import dev.peanuts.mods.ModPort;
 
 /**
- * The mod kit of a mod that is being added or converted (peanuts/docs/BUILD-KITS.md, "Mod kits"): the newest one this app can run, from the releases when the player
+ * The mod kit of a mod that is being added or converted (peanuts-docs/development/BUILD-KITS.md, "Mod kits"): the newest one this app can run, from the releases when the player
  * allowed downloads, else from this device. Called by the worker that installs the mod, which waits here for the player's answer when there is something to ask:
  * whether to download (a kit is 64 KB), or what to do when that failed. Nothing is fetched before the yes.
  */
@@ -67,14 +66,13 @@ public final class ModKitGet {
         BlockingQueue<Answer> answer = new ArrayBlockingQueue<>(1);
         a.runOnUiThread(() -> {
             if (a.isFinishing() || a.isDestroyed()) { answer.offer(Answer.CANCEL); return; }
-            LinearLayout box = new LinearLayout(a);
-            box.setOrientation(LinearLayout.VERTICAL);
+            Sheet.Body box = new Sheet.Body(a);
             String size = BuildLogBundle.size(k.size);
-            PUi.add(box, PUi.body(a, here != null ? mod.name + " installs with its mod kit. Version " + here.version + " is on this device. Allow downloads to install with the newest one."
+            box.text(here != null ? mod.name + " installs with its mod kit. Version " + here.version + " is on this device. Allow downloads to install with the newest one."
                     : !ModKits.fetches() ? mod.name + " was made for another version of the game. Its mod kit converts it, and this app does not download kits. Pick the kit's file."
                     : !may ? mod.name + " was made for another version of the game. Its mod kit converts it for yours and is downloaded once, " + size + "."
-                    : "Version " + k.version + " of " + mod.name + "'s mod kit could not be downloaded" + (failed == null ? "." : " (" + failed + ").")), 0);
-            PUi.add(box, PUi.small(a, "Kits come from Peanuts Native's releases on GitHub, and Settings turns downloads off again. The mod itself is never downloaded."), 6);
+                    : "Version " + k.version + " of " + mod.name + "'s mod kit could not be downloaded" + (failed == null ? "." : " (" + failed + ")."));
+            box.note("Kits come from Peanuts Native's releases on GitHub, and Settings turns downloads off again. The mod itself is never downloaded.");
             AlertDialog.Builder d = PUi.sheet(a, here != null ? mod.name + "'s mod kit" : may ? "Mod kit not downloaded" : mod.name + " needs its mod kit", box);
             if (ModKits.fetches()) d.setPositiveButton(may ? "Try again" : "Allow downloads", Feel.confirm((x, w) -> answer.offer(may ? Answer.AGAIN : Answer.ALLOW)));
             if (here != null) d.setNegativeButton("Use " + here.version, (x, w) -> answer.offer(Answer.HERE));

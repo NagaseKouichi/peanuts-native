@@ -8,6 +8,7 @@ memory, so the crash came back at every start). The JVM part (PackCheckJvmTest w
  - the second path, Game.collapse at every start (GameList.collapse over BuildCheck.gameKey): the build ID of a big .nup module is read from the first pieces of its stored
    extent, not the whole extent, so two copies of a big game collapse under -Xmx24m where the extent (30 MB or more) does not fit;
  - a damaged extent is refused with an error that names the file;
+ - a program pack (program/n) finds its module in a .nup of program n alone, and not another program's (BuildCheck.mod);
  - the kept verdict (Verdict): read back, invalid after another size/time/APK version/install time, a corrupt or throwing store is ignored, unknown is never kept.
 Skipped without a JDK (the zstd parts without Python's zstd module, Python 3.14)."""
 import hashlib
@@ -78,6 +79,13 @@ class Jvm(unittest.TestCase):
     def test_hashto_equals_read_for_every_file(self):
         d = self.t / 'Game'; test_nup.dump(d)
         self.java('equal', test_nup.write_nup(d, self.t / 'Game.nup'))
+
+    @unittest.skipUnless(pyzstd, 'no zstd module (Python 3.14)')
+    def test_a_program_pack_of_a_nup_of_that_program_alone(self):
+        # nximport_cli nup --program 1 (Hotline Miami Collection): the pack says program/1, the .nup's packages are its own base and update; the launch was refused
+        d = self.t / 'Program1'; test_nup.dump(d)
+        for npd in d.glob('**/exefs/main.npdm'): npd.write_bytes(test_nup.npdm(test_nup.TID + 1))
+        self.java('program', test_nup.write_nup(d, self.t / 'Program1.nup'), 1)
 
     @unittest.skipUnless(pyzstd, 'no zstd module (Python 3.14)')
     def test_a_module_larger_than_the_heap(self):

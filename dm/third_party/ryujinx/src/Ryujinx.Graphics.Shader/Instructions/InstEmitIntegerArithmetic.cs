@@ -391,7 +391,15 @@ namespace Ryujinx.Graphics.Shader.Instructions
                 }
                 else if (mode == Lrs.RightShift)
                 {
+                    // PEANUTS: the hardware shifts the 33-bit sum, so the carry out of A + B becomes bit 16 (IMUL.HI emulated with XMADs lost it). Negated operands keep the old form.
+                    Operand carry = !negateA && !negateB ? context.INegate(context.ICompareLessUnsigned(res, srcA)) : null;
+
                     res = context.ShiftRightU32(res, Const(16));
+
+                    if (carry != null)
+                    {
+                        res = context.IAdd(res, context.ShiftLeft(carry, Const(16)));
+                    }
                 }
                 else
                 {

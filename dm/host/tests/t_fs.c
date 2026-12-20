@@ -75,7 +75,7 @@ static Result write_save(const char *path, const char *s) {           // open ->
 static int mnt_find(const char *name) { for (int i = 0; i < g_nmnt; i++) if (!strcmp(g_mnt[i].name, name)) return 1; return 0; }
 static int read_fs(const char *path, char *out, size_t n) { uint64_t h; size_t got = 0; if (h_fs_OpenFile(&h, path, MODE_READ)) return 0; Result r = h_fs_ReadFile(&got, h, 0, out, n - 1); h_fs_CloseFile(h); out[got] = 0; return !r; }
 
-// ---------- NUP container (nup_image.h, android/NUP.md) ----------
+// ---------- NUP container (nup_image.h, peanuts-docs/development/android/NUP.md) ----------
 // A .nup written here from SPEC.md's layout, independently of dm/tools/nup_pack.py: four packages (base, two updates, an add-on), raw, empty and
 // zstd files, and one extent shared by two files (dedup)
 #include "nup_fixture_zst.h"
@@ -436,15 +436,20 @@ int main(void) {
         CHECK(rm_tree(lnk) == -1 && errno == ENOTDIR && same(vf, "keep"), "rm_tree of a symlink to a directory refuses it (ENOTDIR) and leaves the target alone");
     }
 
-    printf("⑨ Unmount: a no-op with one user; with more, a save's entry is freed and the next save mount takes it\n");
+    printf("⑨ Unmount: with one user it keeps the save's entry and lets its name be mounted again; with more, a save's entry is freed and the next save mount takes it\n");
     {   extern int g_test_users; g_nmnt = 0;
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && write_save("save:/a", "keep") == RES_OK, "one user: mount, write a=keep without committing");
+        // the name is held until Unmount, as on Horizon: DOOM Eternal's save jobs retry their mount until it fails no more, one job at a time
+        CHECK(h_fs_MountSave("save", NULL) == RES_MOUNT_NAME_EXISTS && h_fs_MountDeviceSave("save") == RES_MOUNT_NAME_EXISTS && g_nmnt == 1, "one user: a second mount of the held name fails with 0x7802 (MountNameAlreadyExists)");
         h_fs_Unmount("save");
         CHECK(g_nmnt == 1 && !strcmp(g_mnt[0].name, "save") && read_fs("save:/a", got, sizeof got) && !strcmp(got, "keep"), "one user: Unmount leaves the mount and its uncommitted write (a = %s)", got);
+        CHECK(h_fs_MountSave("save", NULL) == RES_OK && g_nmnt == 1 && read_fs("save:/a", got, sizeof got) && !strcmp(got, "keep"), "one user: after Unmount the name mounts again, the same entry with its write (a = %s)", got);
+        CHECK(h_fs_MountSave("save", NULL) == RES_MOUNT_NAME_EXISTS, "and is held again");
         CHECK(h_fs_Commit("save") == RES_OK, "commit a=keep");
         g_test_users = 2; int i = 0;
         for (; i < MAX_MOUNT + 8; i++) { h_fs_Unmount("save"); if (h_fs_MountSave("save", NULL) != RES_OK) break; }
         CHECK(i == MAX_MOUNT + 8 && g_nmnt == 1 && g_mnt[0].txn_root == 0, "two users: %d Unmount + mount cycles keep one entry (table holds %d)", MAX_MOUNT + 8, g_nmnt);
+        CHECK(h_fs_MountSave("save", NULL) == RES_MOUNT_NAME_EXISTS && g_nmnt == 1, "two users: a second mount of the held name fails with 0x7802");
         CHECK(write_save("save:/a", "drop") == RES_OK, "write a=drop without committing"); h_fs_Unmount("save");
         CHECK(!g_mnt[0].name[0], "Unmount frees the save's name");
         CHECK(h_fs_MountSave("save", NULL) == RES_OK && g_nmnt == 1 && read_fs("save:/a", got, sizeof got) && !strcmp(got, "keep"), "the mount after Unmount starts from the committed save, in the same entry (a = %s)", got);
@@ -600,6 +605,20 @@ int main(void) {
         free(ef_want); free(ef_got);
     }
     // PEANUTS end
+
+    printf("⑪ Read-only mount of this program's save data (MountSaveDataReadOnly, IsSaveDataExisting)\n");
+    {   g_nmnt = 0;
+        CHECK(h_fs_SaveExisting(DM_GAME_PROGRAM_ID, NULL) == 1, "IsSaveDataExisting answers yes for this program");
+        CHECK(h_fs_SaveExisting(0, NULL) == 1, "IsSaveDataExisting treats app=0 as this program");
+        CHECK(h_fs_SaveExisting(DM_GAME_PROGRAM_ID + 1, NULL) == 0, "IsSaveDataExisting answers no for another program");
+        CHECK(h_fs_MountSaveRO("ro_other", DM_GAME_PROGRAM_ID + 1, NULL) == RES_TARGET_NOT_FOUND && !mnt_find("ro_other"), "MountSaveDataReadOnly refuses another program and leaves no mount");
+        CHECK(h_fs_MountSaveRO("savero", DM_GAME_PROGRAM_ID, NULL) == RES_OK && read_fs("savero:/a", got, sizeof got) && !strcmp(got, "pending"), "MountSaveDataReadOnly mounts this program's committed save read-only (a = %s)", got);
+        CHECK(write_save("savero:/a", "nope") != RES_OK, "writing through the read-only save mount fails");
+        h_fs_Unmount("savero");
+        CHECK(!mnt_find("savero"), "Unmount releases the read-only save mount");
+        CHECK(h_fs_MountSaveRO("savero0", 0, NULL) == RES_OK && read_fs("savero0:/a", got, sizeof got) && !strcmp(got, "pending"), "MountSaveDataReadOnly treats app=0 as this program");
+        h_fs_Unmount("savero0");
+    }
 
     char cmd[1200]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); system(cmd);
     printf("== %d checks, %d failed ==\n", checks, fails);

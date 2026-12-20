@@ -9,7 +9,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * What a build took from earlier builds (issue #120, peanuts/docs/INCREMENTAL-BUILD.md), for the ready message on the card and in the notification: "It took 1 min
+ * What a build took from earlier builds (issue #120, peanuts-docs/development/INCREMENTAL-BUILD.md), for the ready message on the card and in the notification: "It took 1 min
  * 16 s: 9,564 shaders, 3 parts of the game's code and 91 game files came from earlier builds." Read from the steps' logs in &lt;work&gt;/ondevice/logs, each only when this build's
  * job wrote it (a step that did not run leaves an earlier build's log) and only after its last "== " line (each run of a step starts one): the lines the reuse
  * tools print (dm/peanuts/reuse: shader_reuse.py "reuse check: …; N shaders kept", rewrite_reuse.py and pack_android.py "&lt;module&gt;: kept …" / "unchanged, kept",

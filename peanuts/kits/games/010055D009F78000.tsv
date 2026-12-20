@@ -1,7 +1,9 @@
 # kit notes	format 1
-version	1.2.4	2026-12-07	0.1.11
+version	1.2.5	2026-12-10	0.2.0	cd0fc60a897d30868aa27ddd6a80e0b53631c0b130d5bced524c69ae572c910a
+changed	Its settings use the app's newer names. Nothing changes in play.	igawa6	2349
+version	1.2.4	2026-12-07	0.2.0
 changed	The fix for black tiles in the lighting is part of the app for every game now, so this kit no longer sets it. The lighting stays the same.	igawa6	1995
-version	1.2.3	2026-12-06	0.1.11
+version	1.2.3	2026-12-06	0.2.0
 changed	The frame limiter waits through the app's own pacing instead of a change to the game's code. Frame times and power use stay the same.	igawa6	1984
 version	1.2.2	2026-11-29	0.1.10	5037fb48c0a11ed277638ff29b1aaac04ff4c9543ab77a12fdf9124e660120ef
 fixed	No more black tiles in the lighting while the camera moves.	JoeGeC,igawa6	833

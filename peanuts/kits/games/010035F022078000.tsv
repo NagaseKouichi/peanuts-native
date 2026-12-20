@@ -1,4 +1,6 @@
 # kit notes	format 1
+version	1.2.1	2026-12-10	0.2.0	c09510318398968f24b9cef6ac73cecb20e42e35c70d42c4a5fedb3b0caa19cc
+changed	Its game code fixes come with this kit now, so a later fix can reach you without an app update. The game's code is rewritten once at its next build; the shaders are kept. Nothing changes in play.	igawa6	1921
 version	1.2.0	2026-12-01	0.1.10	5fcfef4ee46605999e05a50ddb02cd7e79c444d1c308948bdc535b01ec0932ab
 about	The build IDs and shader list of update 2.0.76 come from nxnative.
 game	Builds update 2.0.76 too, at 60 fps.	Ezequiel-CE	1086
