@@ -1,5 +1,5 @@
-<!-- PEANUTS: Sifu title profile. -->
 # Sifu
+<!-- games table row: build=0.1 (experimental) | sdk=13.3.2 | engine=Unreal Engine | comment=Peanuts-only profile -->
 
 Experimental profile for the Switch build with SDK 13.3.2 and main build ID
 `4a5d86da05a4e7bb7551ab8de5510177` (display version 0.1). `v393216` identifies the
