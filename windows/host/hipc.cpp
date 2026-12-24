@@ -7,9 +7,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -23,6 +25,64 @@ constexpr uint32_t sfci = 0x49434653, sfco = 0x4f434653, special = 1u << 31;
 // Match the default local user in dm/host/hle_account.c.
 constexpr std::array<uint64_t, 2> local_user{0x78626c0000000001, 0x53574e4154495645};
 constexpr char utc_location[0x24] = "Etc/UTC";
+
+// Profile-selected calendar cells in a save header. Recover only the exact
+// Unix epoch written by older hosts, without changing the transaction files.
+struct SaveCalendar {
+    std::string name;
+    uint32_t size{};
+    std::array<uint32_t, 6> offsets{};
+
+    std::array<uint32_t, 6> recover(HANDLE file, std::string_view path) const
+    {
+        if (!size || path.substr(path.find_last_of('/') + 1) != name) return {};
+        LARGE_INTEGER length;
+        FILETIME modified;
+        if (!GetFileSizeEx(file, &length) || length.QuadPart != size ||
+            !GetFileTime(file, nullptr, nullptr, &modified)) return {};
+        uint32_t header[1024];
+        DWORD count;
+        const DWORD bytes = *std::max_element(offsets.begin(), offsets.end()) + 4;
+        // Guest reads and writes always seek to their explicit offset.
+        if (!ReadFile(file, header, bytes, &count, nullptr) || count != bytes) return {};
+        constexpr uint32_t epoch[] = {1970, 1, 1, 0, 0, 0};
+        for (size_t i = 0; i < offsets.size(); ++i)
+            if (header[offsets[i] / 4] != epoch[i]) return {};
+        const uint64_t ticks = uint64_t(modified.dwHighDateTime) << 32 | modified.dwLowDateTime;
+        const std::time_t seconds = int64_t(ticks / 10000000) - 11644473600LL;
+        std::tm local{};
+        if (seconds <= 0 || localtime_s(&local, &seconds)) return {};
+        return {uint32_t(local.tm_year + 1900), uint32_t(local.tm_mon + 1), uint32_t(local.tm_mday),
+                uint32_t(local.tm_hour), uint32_t(local.tm_min), uint32_t(local.tm_sec)};
+    }
+
+    void overlay(uint8_t *buffer, uint64_t start, DWORD count, const std::array<uint32_t, 6> &date) const
+    {
+        for (size_t i = 0; i < offsets.size(); ++i) {
+            const auto first = std::max<uint64_t>(start, offsets[i]);
+            const auto limit = std::min<uint64_t>(start + count, offsets[i] + 4);
+            if (first < limit)
+                std::memcpy(buffer + (first - start), reinterpret_cast<const uint8_t *>(&date[i]) +
+                            (first - offsets[i]), limit - first);
+        }
+    }
+};
+
+const SaveCalendar &save_calendar()
+{
+    static const SaveCalendar calendar = [] {
+        SaveCalendar rule{};
+        const char *value = std::getenv("DM_WINDOWS_SAVE_CALENDAR");
+        if (!value) return rule;
+        std::istringstream fields(value);
+        if (!(fields >> rule.name >> rule.size) || rule.size < 4) return SaveCalendar{};
+        for (auto &offset : rule.offsets)
+            if (!(fields >> offset) || offset % 4 || offset > 4092 || offset > rule.size - 4)
+                return SaveCalendar{};
+        return rule;
+    }();
+    return calendar;
+}
 std::array<std::atomic<uint32_t>, 2> performance_configurations{0x10000u, 0x10001u};
 struct UtcCalendar {
     uint16_t year;
@@ -446,8 +506,21 @@ HorizonIpc::HorizonIpc() : language_(system_language())
     auto save_root = environment_path(L"DM_HORIZON_SAVE");
     if (!save_root.empty()) {
         if (!directory_is_local(save_root)) throw std::runtime_error("DM_HORIZON_SAVE must name a local directory");
-        account_save_ = std::make_unique<SaveTransaction>(save_root + L"\\account");
-        device_save_ = std::make_unique<SaveTransaction>(save_root + L"\\device");
+        // Cache storage stays in the work directory. Android keeps a device-only
+        // save at the main path, and a second mount beside it for dual-save games.
+        const auto main = environment_path(L"DM_HORIZON_SAVE_MAIN");
+        if (main.empty()) {
+            account_save_ = std::make_shared<SaveTransaction>(save_root + L"\\account");
+            device_save_ = std::make_shared<SaveTransaction>(save_root + L"\\device");
+        } else {
+            const std::filesystem::path path(main);
+            if (!path.is_absolute() || !path.has_filename() || path.filename() == L"." ||
+                path.filename() == L".." || !directory_is_local(path.parent_path().wstring()))
+                throw std::runtime_error("Invalid game save directory");
+            account_save_ = std::make_shared<SaveTransaction>(main);
+            device_save_ = environment_path(L"DM_HORIZON_DEVICE_ONLY") == L"1"
+                ? account_save_ : std::make_shared<SaveTransaction>(main + L"_device");
+        }
         cache_prefix_ = save_root + L"\\cache-";
         for (const auto &entry : std::filesystem::directory_iterator(save_root)) {
             const auto name = entry.path().filename().wstring();
@@ -1257,8 +1330,12 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
                             } else {
                                 result = open_object(Service::save_file);
                                 if (result) CloseHandle(native);
-                                else if (domain) session->domain->files[child - 1] = {native, mode, transaction};
-                                else find(moved)->file = {native, mode, transaction};
+                                else {
+                                    auto &opened = domain ? session->domain->files[child - 1] : find(moved)->file;
+                                    opened = {native, mode, transaction};
+                                    if (account_save && (mode & 1))
+                                        opened.recovered_date = save_calendar().recover(native, path);
+                                }
                             }
                         }
                     } else if (command == 9 && args < end) { // OpenDirectory
@@ -1407,7 +1484,11 @@ uint32_t HorizonIpc::send(uint32_t handle, std::span<uint32_t, 64> m, GuestMemor
                 result = ok ? 0 : save_error(GetLastError());
                 if (ok && !read && transferred != size) result = 0x2ee02;
                 if (result && !read) save_file->transaction->write_error = result;
+                if (!read && transferred) save_file->recovered_date = {};
                 if (ok && read) {
+                    if (save_file->recovered_date[0])
+                        save_calendar().overlay(reinterpret_cast<uint8_t *>(buffer_address), offset.QuadPart,
+                                                transferred, save_file->recovered_date);
                     output = transferred;
                     output_size = sizeof(output);
                 }

@@ -979,6 +979,51 @@ private:
 
 thread_local Invocation *active;
 
+// The SDK's shared-memory fast path can succeed with a zero user clock
+// without sending ISystemClock::GetCurrentTime. Match the Android HLE.
+uint32_t standard_user_time(int64_t *out) noexcept
+{
+    if (!active || !windows_guest_writable(reinterpret_cast<uint64_t>(out), sizeof(*out))) return 0xcc01;
+    const auto seconds = std::time(nullptr);
+    if (seconds == -1) return 0xcc01;
+    std::memcpy(out, &seconds, sizeof(seconds));
+    return 0;
+}
+
+uint32_t local_calendar(void *date, void *info, const std::time_t *input) noexcept
+{
+    if (!active || !windows_guest_readable(reinterpret_cast<uint64_t>(input), sizeof(*input)) ||
+        (date && !windows_guest_writable(reinterpret_cast<uint64_t>(date), 8)) ||
+        (info && !windows_guest_writable(reinterpret_cast<uint64_t>(info), 24))) return 0xcc01;
+    std::time_t seconds;
+    std::memcpy(&seconds, input, sizeof(seconds));
+    std::tm local{};
+    if (localtime_s(&local, &seconds)) return 0xcc01;
+    if (date) {
+        const uint16_t year = local.tm_year + 1900;
+        const uint8_t fields[] = {uint8_t(year), uint8_t(year >> 8), uint8_t(local.tm_mon + 1),
+                                  uint8_t(local.tm_mday), uint8_t(local.tm_hour), uint8_t(local.tm_min),
+                                  uint8_t(local.tm_sec), 0};
+        std::memcpy(date, fields, sizeof(fields));
+    }
+    if (info) {
+        struct AdditionalInfo {
+            int32_t weekday, year_day;
+            char zone[8];
+            int32_t dst, offset;
+        } extra{local.tm_wday, local.tm_yday, "UTC", local.tm_isdst > 0, 0};
+        static_assert(sizeof(extra) == 24);
+        extra.offset = int32_t(_mkgmtime64(&local) - seconds);
+        if (extra.offset) {
+            const int minutes = std::abs(extra.offset / 60);
+            std::snprintf(extra.zone, sizeof(extra.zone), "%c%02d%02d",
+                          extra.offset < 0 ? '-' : '+', minutes / 60, minutes % 60);
+        }
+        std::memcpy(info, &extra, sizeof(extra));
+    }
+    return 0;
+}
+
 uint32_t standard_snapshot(uint8_t *out) noexcept
 {
     if (!active || !windows_guest_writable(reinterpret_cast<uint64_t>(out), 0xd0)) return 0xcc01;
@@ -2627,6 +2672,10 @@ static uint64_t invoke_nso(std::span<const std::filesystem::path> prefixes, uint
     if (game) {
         const auto graphics = windows_graphics_imports();
         host_imports.assign(graphics.begin(), graphics.end());
+        host_imports.push_back({"_ZN2nn4time23StandardUserSystemClock14GetCurrentTimeEPNS0_9PosixTimeE",
+                                reinterpret_cast<uint64_t>(standard_user_time)});
+        host_imports.push_back({"_ZN2nn4time14ToCalendarTimeEPNS0_12CalendarTimeEPNS0_22CalendarAdditionalInfoERKNS0_9PosixTimeE",
+                                reinterpret_cast<uint64_t>(local_calendar)});
         host_imports.push_back({"_ZN2nn4time13ClockSnapshot29CreateWithStandardSystemClockEPS1_",
                                 reinterpret_cast<uint64_t>(standard_snapshot)});
         host_imports.push_back({"_ZN2nn4time20CalculateSpanBetweenEPNS_8TimeSpanERKNS0_13ClockSnapshotES5_",

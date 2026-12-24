@@ -504,12 +504,6 @@ def launch_spec(settings, work, host):
         raise ValueError('Select a built Windows ARM64 host in Settings')
     root = work / 'windows-builds' / build['directory']
     save = Path(settings['save']) if settings.get('save') else work / 'windows-save'
-    save.mkdir(parents=True, exist_ok=True)
-    for kind in ('account', 'device'):
-        # A stopped transaction can have moved the committed save aside. The
-        # host restores it before accepting requests on that save mount.
-        if not (save / f'{kind}.nx-old').exists():
-            (save / kind).mkdir(exist_ok=True)
     upscaler = settings.get('upscaler', 'off')
     profile = game.load(build['id'])
     version = f"v{settings['version']}"
@@ -682,8 +676,43 @@ def launch_spec(settings, work, host):
                DM_HORIZON_PROGRAM_ID=hex(int(profile.get('program_id', build['id']), 16)))
     frequency = '31250000' if build['id'].startswith('04') else '19200000'
     main, *dependencies = (str(root / 'nso' / name) for name in build['modules'])
+    # Save headers are build-specific. Verify the module actually being run,
+    # including a fixed-view override, before passing any field offsets.
+    env.pop('DM_WINDOWS_SAVE_CALENDAR', None)
+    calendars = profile.values('windows_save_calendar')
+    if calendars:
+        expected = profile.builds().get(f'v{settings["version"]}', {}).get('main')
+        metadata = Path(main_override or main).with_suffix('.fixups.tsv')
+        if expected and metadata.is_file():
+            with metadata.open(encoding='utf-8') as stream:
+                actual = next((line.rstrip() for line in stream if line.startswith('# BUILD_ID\t')), '')
+            if actual == f'# BUILD_ID\t{expected}':
+                for revision, *fields in calendars:
+                    if revision == expected and len(fields) == 8:
+                        env['DM_WINDOWS_SAVE_CALENDAR'] = ' '.join(fields)
+                        break
     import windows_lsfg
     windows_lsfg.configure(env, settings, work, host)
+    env.pop('DM_HORIZON_SAVE_MAIN', None)
+    env.pop('DM_HORIZON_DEVICE_ONLY', None)
+    if settings.get('save_root') or settings.get('save_override'):
+        import windows_saves
+        path, only = windows_saves.prepare(settings, work, build['id'],
+            Path(main_override or main).with_suffix('.patched.bin'), host, save_json)
+        if not save.is_dir():
+            save = work / 'windows-save'
+            save.mkdir(exist_ok=True)
+        env['DM_HORIZON_SAVE'] = str(save)
+        env['DM_HORIZON_SAVE_MAIN'] = str(path)
+        env['DM_HORIZON_DEVICE_ONLY'] = '1' if only else '0'
+        print(f'Save folder: {path}', flush=True)
+    else:
+        # Older command-line clients and isolated test runners supply a
+        # Windows container, not a global saves folder.
+        save.mkdir(parents=True, exist_ok=True)
+        for kind in ('account', 'device'):
+            if not (save / f'{kind}.nx-old').exists():
+                (save / kind).mkdir(exist_ok=True)
     return [str(host), '--run-game', str(main_override or main), hex(heap), frequency, *dependencies], env
 
 

@@ -44,7 +44,12 @@ private:
                          apm_manager, apm_session, pctl_factory, pctl_service_uninitialized, pctl_service,
                          cache_reader, cache_storage };
     struct SaveTransaction;
-    struct SaveFile { void *handle = nullptr; uint32_t mode = 0; SaveTransaction *transaction = nullptr; };
+    struct SaveFile {
+        void *handle = nullptr;
+        uint32_t mode = 0;
+        SaveTransaction *transaction = nullptr;
+        std::array<uint32_t, 6> recovered_date{};
+    };
     struct SaveDirectory;
     struct Storage {
         const void *view = nullptr;
@@ -102,7 +107,7 @@ private:
     Storage romfs_;
     std::map<uint64_t, Storage> addons_;
     uint64_t addon_base_ = 0;
-    std::unique_ptr<SaveTransaction> account_save_, device_save_;
+    std::shared_ptr<SaveTransaction> account_save_, device_save_;
     std::wstring cache_prefix_;
     std::map<uint16_t, std::unique_ptr<SaveTransaction>> caches_;
 };

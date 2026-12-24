@@ -26,7 +26,7 @@ FIELDS = (
     ('fonts', 'Shared fonts folder', 'folder'),
     ('shaders', 'Shader folder (optional)', 'folder'),
     ('shader_info', 'Shader metadata library', 'file'),
-    ('save', 'Save folder', 'folder'),
+    ('save_override', 'Save folder (override)', 'folder'),
 )
 CONSOLE_FIELDS = (
     ('keys', 'Console keys file', (('Keys file', '*.keys'), ('All files', '*.*'))),
@@ -76,6 +76,8 @@ class Launcher:
         self.state = json.loads(state_file.read_text(encoding='utf-8')) if state_file.is_file() else {'games': []}
         self.host = tk.StringVar(value=str(host or self.state.get('host') or DEFAULT_HOST))
         self.games = self.state['games']
+        self.default_saves = state_file.absolute().parent / 'saves'
+        self.save_root = tk.StringVar(value=self.state.get('save_root') or str(self.default_saves))
         self.index = None
         self.bridge = None
         self.bridge_generation = 0
@@ -242,8 +244,14 @@ class Launcher:
             self.path_row(preferences, row, label, self.console[key], 'file', filetypes=filetypes)
         ttk.Button(preferences, text='Select firmware folder', command=self.pick_firmware_folder).grid(
             row=4, column=1, sticky='w', pady=5)
+        self.path_row(preferences, 5, 'Global saves folder', self.save_root, 'folder')
+        ttk.Button(preferences, text='Use default folder', command=lambda: self.save_root.set(
+            str(self.default_saves))).grid(row=6, column=1, sticky='w', pady=5)
+        ttk.Label(preferences, text='Each game uses its application ID here unless a game folder is set. '
+                  'Existing saves are copied on next launch. Originals are kept.',
+                  wraplength=460).grid(row=7, column=0, columnspan=3, sticky='w', pady=5)
         ttk.Label(preferences, text='Direction pad to navigate, A to select, B to return, L / R to switch tabs.',
-                  wraplength=360).grid(row=5, column=0, columnspan=3, sticky='w', pady=16)
+                  wraplength=360).grid(row=8, column=0, columnspan=3, sticky='w', pady=8)
         self.log = tk.Text(output, bg='#152128', fg='#edf6ee', insertbackground='white',
                            font=('Consolas', 10), state='disabled', wrap='word', height=10, takefocus=False)
         self.log.pack(fill='both', expand=True)
@@ -258,9 +266,9 @@ class Launcher:
         return selector
 
     def path_row(self, frame, row, label, variable, kind, changed=None, filetypes=None):
-        ttk.Label(frame, text=label).grid(row=row, column=0, sticky='w', padx=(0, 12), pady=5)
+        ttk.Label(frame, text=label).grid(row=row, column=0, sticky='w', padx=(0, 12), pady=2)
         entry = ttk.Entry(frame, textvariable=variable)
-        entry.grid(row=row, column=1, sticky='ew', pady=5)
+        entry.grid(row=row, column=1, sticky='ew', pady=2)
 
         def browse():
             pick = filedialog.askdirectory if kind == 'folder' else filedialog.askopenfilename
@@ -271,7 +279,7 @@ class Launcher:
                 if changed:
                     changed()
 
-        ttk.Button(frame, text='Browse', command=browse).grid(row=row, column=2, padx=(8, 0))
+        ttk.Button(frame, text='Browse', command=browse, padding=(13, 3)).grid(row=row, column=2, padx=(8, 0))
 
     def pick_firmware_folder(self):
         folder = filedialog.askdirectory(parent=self.root, title='Select a firmware folder')
@@ -471,6 +479,7 @@ class Launcher:
         self.capture()
         self.state['lsfg_dll'] = self.lsfg_dll.get().strip()
         self.state['host'] = self.host.get().strip()
+        self.state['save_root'] = self.save_root.get().strip() or str(self.default_saves)
         self.state['console'] = self.console_settings()
         library.save_json(self.state_file, self.state)
 
@@ -488,7 +497,8 @@ class Launcher:
         if self.index is None or self.process is not None or self.reading:
             return
         self.capture()
-        game = dict(self.games[self.index], lsfg_dll=self.lsfg_dll.get().strip())
+        game = dict(self.games[self.index], lsfg_dll=self.lsfg_dll.get().strip(),
+                    save_root=self.save_root.get().strip() or str(self.default_saves))
         work = Path(game['work']) if game['work'] else library.default_work(Path(game['source']), game['id'])
         host = Path(self.host.get()).resolve()
         try:

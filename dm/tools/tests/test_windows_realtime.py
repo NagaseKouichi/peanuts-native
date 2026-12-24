@@ -385,6 +385,7 @@ class RealtimePreset(unittest.TestCase):
             'mem_alias\t0x10000000\nmem_reserve\t0x80000000\n'
             'build\tv0\t1.0\tmain=old\nbuild\tv1\t1.1\tmain=current\n'
             'windows_fsr3\tv1\thandheld\n'
+            'windows_save_calendar\tcurrent\tinfo.sav\t128\t0\t4\t8\t12\t16\t20\n'
             'windows_fsr3\tv0\tdocked\n'
             'windows_fsr3_scene\tv0\tdocked\tav\tap\tbv\tbp\t0.8\t0.70588235\t0.6\n'
             'windows_fsr3_direct\tv0\tdocked\tcv\tcp\n'
@@ -410,6 +411,17 @@ class RealtimePreset(unittest.TestCase):
             _, env = library.launch_spec(settings, self.work, self.host)
             self.assertNotIn('DM_HORIZON_FPS_PLAN', os.environ)
             return env
+
+    def test_save_calendar_requires_matching_module(self):
+        key = 'DM_WINDOWS_SAVE_CALENDAR'
+        self.assertNotIn(key, self.launch(1, True, DM_WINDOWS_SAVE_CALENDAR='inherited'))
+        metadata = self.work / 'windows-builds/test/nso/main.fixups.tsv'
+        metadata.parent.mkdir(parents=True, exist_ok=True)
+        metadata.write_text('# BUILD_ID\told\n', encoding='utf-8')
+        self.assertNotIn(key, self.launch(1, True))
+        metadata.write_text('# BUILD_ID\tcurrent\n', encoding='utf-8')
+        self.assertNotIn(key, self.launch(0, False))
+        self.assertEqual(self.launch(1, True)[key], 'info.sav 128 0 4 8 12 16 20')
 
     def test_pipeline_recovery_modes(self):
         for mode in ('full', 'background', 'history', 'off'):

@@ -52,7 +52,7 @@ int windows_launcher_input(DWORD launcher_pid);
 
 namespace {
 
-void test_service_ipc()
+void test_service_ipc(bool android_layout, bool device_only)
 {
     wchar_t temp[MAX_PATH]{}, name[MAX_PATH]{};
     const auto temp_length = GetTempPathW(MAX_PATH, temp);
@@ -67,10 +67,13 @@ void test_service_ipc()
             std::filesystem::remove_all(path, error);
         }
     } root{name};
-    std::filesystem::create_directories(root.path / "device.nx-old" / "last-commit");
-    std::filesystem::create_directories(root.path / "device.nx-new" / "interrupted");
-    std::filesystem::create_directories(root.path / "device.nx-work" / "uncommitted");
-    std::filesystem::create_directory(root.path / "device"); // An older launcher may recreate it before recovery.
+    const auto main_save = root.path / "0100000000000000";
+    const auto device = android_layout ? (device_only ? main_save : root.path / "0100000000000000_device")
+                                       : root.path / "device";
+    std::filesystem::create_directories(std::filesystem::path(device.wstring() + L".nx-old") / "last-commit");
+    std::filesystem::create_directories(std::filesystem::path(device.wstring() + L".nx-new") / "interrupted");
+    std::filesystem::create_directories(std::filesystem::path(device.wstring() + L".nx-work") / "uncommitted");
+    std::filesystem::create_directory(device); // An older launcher may recreate it before recovery.
     const auto romfs_path = root.path / L"romfs.bin";
     constexpr uint32_t bulk_size = 256 * 1024;
     std::vector<uint8_t> romfs_bytes(bulk_size + 128);
@@ -90,7 +93,10 @@ void test_service_ipc()
                 throw std::runtime_error("Cannot preserve the IPC environment for self-test");
         }
         ~TestEnvironment() { SetEnvironmentVariableW(name, *previous ? previous : nullptr); }
-    } environment(L"DM_HORIZON_SAVE"), romfs_environment(L"DM_HORIZON_ROMFS");
+    } environment(L"DM_HORIZON_SAVE"), romfs_environment(L"DM_HORIZON_ROMFS"),
+      main_environment(L"DM_HORIZON_SAVE_MAIN"), device_environment(L"DM_HORIZON_DEVICE_ONLY");
+    SetEnvironmentVariableW(main_environment.name, android_layout ? main_save.c_str() : nullptr);
+    SetEnvironmentVariableW(device_environment.name, device_only ? L"1" : nullptr);
     if (!SetEnvironmentVariableW(L"DM_HORIZON_SAVE", name))
         throw std::runtime_error("Cannot set the save environment for self-test");
     if (!SetEnvironmentVariableW(L"DM_HORIZON_ROMFS", romfs_path.c_str()))
@@ -231,7 +237,7 @@ void test_service_ipc()
            call(save, 5, {}, "/first/sample", "/../outside") != 0, "reject replacement and path escape");
     expect(call(save, 5, {}, "/first/sample", "/first/changed") == 0 &&
            call(save, 6, {}, "/first", "/second") == 0, "rename file and directory");
-    const auto committed_file = root.path / "device" / "second" / "changed";
+    const auto committed_file = device / "second" / "changed";
     expect(!std::filesystem::exists(committed_file), "hide writes before commit");
     expect(call(save, 8, {3}, "/second/changed") == 0, "open a writable file across commit");
     const auto open_file = message[3];
@@ -2976,7 +2982,9 @@ int wmain(int argc, wchar_t **argv)
             test_windows_alias_access();
             test_guest_code();
             test_hid_ring();
-            test_service_ipc();
+            test_service_ipc(false, false);
+            test_service_ipc(true, false);
+            test_service_ipc(true, true);
             test_windows_amiibo();
             if (std::getenv("DM_WINDOWS_TEST_AUDIO")) test_windows_audio_out();
             test_windows_graphics_locks();

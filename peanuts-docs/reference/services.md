@@ -18,6 +18,14 @@ SDK calls and system services the host answers (`dm/host/hle_*.c`). Each entry: 
 - **Fix:** Build the snapshot from the guest clock, compare steady clock source IDs before calculating elapsed time and use network time when the sources differ. Account for automatic correction when measuring user clock adjustments.
 - **Found on:** [Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md#windows-arm64).
 
+### Windows user clock and save dates
+
+The SDK can report success with zero POSIX seconds through its shared
+clock path without asking the system clock service. The Windows host
+handles `StandardUserSystemClock::GetCurrentTime` directly and converts
+`ToCalendarTime` using the host's local time zone at that instant.
+Explicit UTC conversion and the offline network clock remain separate.
+
 ### SDK calls that open a system service through sm
 
 - **Symptom:** `sm::Initialize` aborts right after `ConnectToNamedPort` (SVC 0x1F) and `SendSyncRequest` (0x21); abort inside `nn::sm::Initialize`, the log showing `SVC 0x1f` (ConnectToNamedPort, port name `sm:`) and `SVC 0x21` answered by placeholders, then an `nn::diag` abort; abort with no message at start-up in a service call the host has no hook for (`Break` from `sdk+…` with an `nn::diag` backtrace).
@@ -88,6 +96,31 @@ SDK calls and system services the host answers (`dm/host/hle_*.c`). Each entry: 
 - **Cause:** the SDK enumerates qualified users separately from all users. The Windows implementation served the latter entry and the preselected account.
 - **Fix:** use the same offline account list for the qualified-user query, matching the other hosts.
 - **Found on:** [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md).
+
+### Windows and Android save folders
+
+In the Windows launcher, **Settings → Global saves folder** defaults to
+`saves` alongside the library file. **Game → Save folder (override)**
+selects a specific game's directory directly. Clear it to inherit the
+global folder. Changing either setting takes effect at the next launch
+of each affected game and does not require rebuilding the game.
+
+The main directory is named after the uppercase application ID. Like
+Android, a game importing only the device mount uses the main directory.
+When the game imports both mounts the device data lives in a sibling
+named `<application ID>_device`. Copy only the committed directories
+between stopped devices. Windows uses its own `.nx-*` transaction files
+and keeps indexed caches in the Windows container. These do not travel
+with the save.
+
+On first use the launcher looks for the old `account` and `device`
+directories in the game's former save container. Later moves use the
+last selected path recorded under the game data folder. The launcher
+locks the mounts and verifies a staged copy before publishing it. It
+keeps the original. If the destination holds different progress, both
+copies remain in place. Select an empty destination or move the
+conflicting copy aside after backing it up. An unavailable active save
+must be reconnected before switching folders.
 
 ### Application save provisioning on Windows
 
