@@ -35,7 +35,30 @@ CONSOLE_FIELDS = (
 )
 
 
+def activate_host_window(line):
+    """Hand the launcher's foreground position to the requesting native window."""
+    import ctypes
+    fields = line.split()
+    if len(fields) != 4 or not all(s.isdecimal() and len(s) <= 20 for s in fields[2:]):
+        return
+    pid, handle = map(int, fields[2:])
+    user = ctypes.windll.user32
+    user.GetForegroundWindow.restype = ctypes.c_void_p
+    foreground = ctypes.c_void_p(user.GetForegroundWindow())
+    owner = ctypes.c_ulong()
+    if not user.GetWindowThreadProcessId(foreground, ctypes.byref(owner)) or owner.value != os.getpid():
+        return
+    window = ctypes.c_void_p(handle)
+    if not user.GetWindowThreadProcessId(window, ctypes.byref(owner)) or owner.value != pid:
+        return
+    name = ctypes.create_unicode_buffer(64)
+    user.GetClassNameW(window, name, len(name))
+    if name.value in ('PeanutsNativeGame', 'PeanutsPipelineProgress') and user.IsWindowVisible(window):
+        user.SetForegroundWindow(window)
+
+
 class Launcher:
+    PIPELINE_MODES = {'full': 'Full', 'history': 'History only', 'background': 'Background', 'off': 'Off'}
     WINDOWED = 'Windowed'
     BORDERLESS = 'Borderless fullscreen'
     SPATIAL_UPSCALER = 'FSR 1'
@@ -81,6 +104,7 @@ class Launcher:
         self.lsfg_target = tk.StringVar(value='Auto')
         self.lsfg_dynamic = tk.BooleanVar(value=True)
         self.show_fps = tk.BooleanVar(value=False)
+        self.pipeline_mode = tk.StringVar(value=self.PIPELINE_MODES['full'])
         self.dynamic_resolution = tk.BooleanVar(value=True)
         self.resolution = tk.StringVar(value='1080p')
         self.upscaler = tk.StringVar(value=self.UPSCALE_OFF)
@@ -202,6 +226,7 @@ class Launcher:
         self.native_hint = ttk.Label(display, text='Temporal upscaling requires a lower scene resolution. Select 720p or enable dynamic resolution.',
                                      wraplength=430)
         self.native_hint.grid(row=7, column=0, columnspan=3, sticky='w', pady=5)
+        self.choice(display, 8, 'Pipeline warmup', self.pipeline_mode, tuple(self.PIPELINE_MODES.values()))
         self.dynamic_resolution.trace_add('write', self.update_upscalers)
         self.resolution.trace_add('write', self.update_upscalers)
         self.upscaler.trace_add('write', self.update_upscale_controls)
@@ -346,6 +371,7 @@ class Launcher:
         self.mode.set(game.get('mode', 'handheld'))
         self.display_mode.set(self.BORDERLESS if game.get('display_mode') == 'borderless' else self.WINDOWED)
         self.show_fps.set(game.get('show_fps') is True)
+        self.pipeline_mode.set(self.PIPELINE_MODES.get(game.get('pipeline_mode'), self.PIPELINE_MODES['full']))
         # Older docked profiles used native output unless temporal scaling was selected.
         native = any('native' in choices.values() for choices in self.resolution_modes.values())
         self.dynamic_resolution.set(game.get('dynamic_resolution', not native or game.get('upscaler') in ('fsr3', 'sgsr2')))
@@ -429,6 +455,7 @@ class Launcher:
         game.update(version=int(self.version.get()), mode=self.mode.get(), realtime=self.realtime.get(),
                     display_mode='borderless' if self.display_mode.get() == self.BORDERLESS else 'windowed',
                     show_fps=self.show_fps.get(),
+                    pipeline_mode=next(k for k, v in self.PIPELINE_MODES.items() if v == self.pipeline_mode.get()),
                     upscaler={self.SPATIAL_UPSCALER: 'fsr1', self.TEMPORAL_UPSCALER: 'fsr3',
                               self.SGSR2_UPSCALER: 'sgsr2', self.SGSR_UPSCALER: 'sgsr', self.HEXAGON_UPSCALER: 'hexagon'}.get(self.upscaler.get(), 'off'),
                     upscale_quality=self.upscale_quality.get().lower(),
@@ -486,10 +513,19 @@ class Launcher:
                     process.stdin.write(request)
             except BrokenPipeError:
                 pass
+            # Buffered timing output can follow a fatal stderr message and
+            # push it out of the visible Activity area on process exit.
+            last_error = ''
+            line = ''
             for line in process.stdout:
+                if '[RED]' in line:
+                    last_error = line[line.index('[RED]'):].rstrip()
                 self.inbox.put(('log', line))
             process.stdout.close()
-            self.inbox.put(('done', command, process.wait()))
+            code = process.wait()
+            if code and last_error and last_error not in line:
+                self.inbox.put(('log', '\n' + last_error + '\n'))
+            self.inbox.put(('done', command, code))
 
         threading.Thread(target=read, args=(self.process,), daemon=True).start()
 
@@ -589,6 +625,9 @@ class Launcher:
                 delay = 25
                 break
             if kind == 'log':
+                if data[0].startswith('[window] activate '):
+                    activate_host_window(data[0])
+                    continue
                 lines.append(data[0])
                 if data[0].strip() == 'Starting game':
                     self.status.set('Playing game…')

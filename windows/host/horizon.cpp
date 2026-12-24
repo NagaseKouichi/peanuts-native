@@ -2714,6 +2714,7 @@ static uint64_t invoke_nso(std::span<const std::filesystem::path> prefixes, uint
                                 reinterpret_cast<uint64_t>(Invocation::guest_controller_support)});
     }
     for (auto *module : modules) module->link(modules, host_imports);
+    if (game) windows_prewarm_graphics();
     Invocation invocation(modules, slots, memory, tick_hz);
     return invocation.run(game);
 }

@@ -165,6 +165,20 @@ std::map<uintptr_t, samp_par> sampler_descriptors;
 constexpr size_t descriptor_size = 32;
 GuestShaders shader_cache;
 
+// The launcher starts the host through a separate preparation process.
+// Windows can leave foreground permission with the launcher, especially
+// after the progress window closes. Ask it for a one-time handoff if needed.
+void show_game_window(HWND window)
+{
+    ShowWindow(window, SW_SHOWNORMAL);
+    SetWindowPos(window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    if (GetForegroundWindow() != window && !SetForegroundWindow(window)) {
+        std::printf("[window] activate %lu %llu\n", GetCurrentProcessId(),
+                    static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(window)));
+        std::fflush(stdout);
+    }
+}
+
 class GameWindow {
 public:
     ~GameWindow() { close(); }
@@ -399,7 +413,7 @@ private:
         SetEvent(ready);
         if (!handle) return 0;
         windows_raw_gamepads_register(handle);
-        ShowWindow(handle, SW_SHOWNORMAL);
+        show_game_window(handle);
         if (owner->show_fps_) {
             owner->fps_sample_time_ = GetTickCount64();
             SetTimer(handle, fps_timer, 500, nullptr);
@@ -421,8 +435,23 @@ private:
         if (message == WM_NCCREATE) {
             const auto *create = reinterpret_cast<const CREATESTRUCTW *>(lparam);
             SetWindowLongPtrW(handle, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(create->lpCreateParams));
+            static_cast<GameWindow *>(create->lpCreateParams)->borderless_ = (create->style & WS_POPUP) != 0;
         }
         const auto owner = reinterpret_cast<GameWindow *>(GetWindowLongPtrW(handle, GWLP_USERDATA));
+        if (owner && owner->borderless_) {
+            // SetCursor affects this window's input queue without changing
+            // the ShowCursor counter or confining the pointer to a monitor.
+            if (message == WM_SETCURSOR && LOWORD(lparam) == HTCLIENT && GetForegroundWindow() == handle) {
+                SetCursor(nullptr);
+                return TRUE;
+            }
+            if (message == WM_SETFOCUS) {
+                POINT point{};
+                if (GetCursorPos(&point) && WindowFromPoint(point) == handle) SetCursor(nullptr);
+            } else if (message == WM_KILLFOCUS || message == WM_DESTROY) {
+                SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)));
+            }
+        }
         if (owner && message == pipeline_message) {
             owner->notice_posted_.store(false);
             owner->update_notice(handle);
@@ -471,6 +500,7 @@ private:
     }
 
     std::atomic<HWND> window_ = nullptr;
+    bool borderless_ = false;
     std::atomic<unsigned> pipelines_ = 0;
     std::atomic<uint64_t> notice_until_ = 0;
     std::atomic<bool> notice_posted_ = false;
@@ -670,6 +700,121 @@ nvn_d3d12::GraphicsShader translated_shader(const GuestDxil &shader, bool nvn2)
             shader.gather_code, shader.gather_extents};
 }
 
+// Lives only on the boot thread, before the game owns Raw Input.
+class PipelineProgress {
+    HWND window_ = nullptr;
+    HMODULE xinput_ = nullptr;
+    decltype(&XInputGetState) state_ = nullptr;
+    ULONGLONG refresh_ = 0;
+    size_t done_ = 0, total_ = 1, ready_ = 0;
+    bool skip_ = false, held_ = true;
+
+    void paint(HWND window)
+    {
+        PAINTSTRUCT paint{};
+        auto dc = BeginPaint(window, &paint);
+        RECT area{};
+        GetClientRect(window, &area);
+        auto fill = [&](RECT r, COLORREF color) {
+            SetDCBrushColor(dc, color);
+            FillRect(dc, &r, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        };
+        fill(area, RGB(19, 26, 40));
+        SetBkMode(dc, TRANSPARENT);
+        auto label = [&](int y, int size, const wchar_t *text, COLORREF color) {
+            auto font = CreateFontW(-size, 0, 0, 0, size > 20 ? 600 : 400, 0, 0, 0, DEFAULT_CHARSET,
+                                    0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+            auto old = SelectObject(dc, font);
+            SetTextColor(dc, color);
+            RECT rect{0, y, area.right, area.bottom};
+            DrawTextW(dc, text, -1, &rect, DT_CENTER | DT_SINGLELINE);
+            SelectObject(dc, old);
+            DeleteObject(font);
+        };
+        wchar_t text[128];
+        swprintf(text, std::size(text), L"Compiling graphics pipelines   %zu%%", done_ * 100 / total_);
+        label(32, 26, text, RGB(245, 248, 255));
+        RECT bar{42, 90, area.right - 42, 99};
+        fill(bar, RGB(52, 65, 87));
+        bar.right = bar.left + LONG((bar.right - bar.left) * done_ / total_);
+        fill(bar, RGB(96, 221, 184));
+        swprintf(text, std::size(text), L"%zu / %zu checked     %zu ready", done_, total_, ready_);
+        label(115, 18, text, RGB(197, 211, 232));
+        label(171, 17, L"Press START (+) or Esc to skip", RGB(96, 221, 184));
+        EndPaint(window, &paint);
+    }
+
+    static LRESULT CALLBACK dispatch(HWND window, UINT msg, WPARAM w, LPARAM l)
+    {
+        if (msg == WM_NCCREATE)
+            SetWindowLongPtrW(window, GWLP_USERDATA, LONG_PTR(reinterpret_cast<CREATESTRUCTW *>(l)->lpCreateParams));
+        auto *self = reinterpret_cast<PipelineProgress *>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (self && msg == WM_PAINT) { self->paint(window); return 0; }
+        if (self && (msg == WM_CLOSE || (msg == WM_KEYDOWN && w == VK_ESCAPE))) {
+            self->skip_ = true;
+            return 0;
+        }
+        if (msg == WM_INPUT) windows_raw_gamepads_input(reinterpret_cast<HRAWINPUT>(l));
+        if (msg == WM_INPUT_DEVICE_CHANGE)
+            windows_raw_gamepads_device_change(reinterpret_cast<HANDLE>(l), w == GIDC_ARRIVAL);
+        return DefWindowProcW(window, msg, w, l);
+    }
+
+public:
+    bool update(size_t done, size_t total, size_t ready)
+    {
+        const auto now = GetTickCount64();
+        if (now < refresh_ && done != total) return true;
+        refresh_ = now + 16;
+        done_ = done;
+        total_ = total;
+        ready_ = ready;
+        if (!window_) {
+            WNDCLASSW wc{};
+            wc.lpfnWndProc = dispatch;
+            wc.hInstance = GetModuleHandleW(nullptr);
+            wc.lpszClassName = L"PeanutsPipelineProgress";
+            wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+            RegisterClassW(&wc);
+            window_ = CreateWindowExW(0, wc.lpszClassName, L"Peanuts Native", WS_CAPTION | WS_SYSMENU,
+                (GetSystemMetrics(SM_CXSCREEN) - 560) / 2, (GetSystemMetrics(SM_CYSCREEN) - 260) / 2,
+                560, 260, nullptr, nullptr, wc.hInstance, this);
+            if (!window_) return false;
+            windows_raw_gamepads_register(window_);
+            xinput_ = LoadLibraryExW(L"xinput1_4.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+            if (xinput_) state_ = reinterpret_cast<decltype(state_)>(GetProcAddress(xinput_, "XInputGetState"));
+            show_game_window(window_);
+        }
+        MSG msg{};
+        while (PeekMessageW(&msg, window_, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+        WORD buttons = 0;
+        for (DWORD i = 0; state_ && i < XUSER_MAX_COUNT; ++i) {
+            XINPUT_STATE state{};
+            if (!state_(i, &state)) buttons |= state.Gamepad.wButtons;
+        }
+        for (const auto &pad : windows_raw_gamepads_snapshot())
+            if (pad.connected) buttons |= pad.controls.wButtons;
+        const bool pressed = buttons & XINPUT_GAMEPAD_START;
+        if (pressed && !held_ && GetForegroundWindow() == window_) skip_ = true;
+        held_ = pressed;
+        InvalidateRect(window_, nullptr, FALSE);
+        UpdateWindow(window_);
+        return !skip_;
+    }
+
+    ~PipelineProgress()
+    {
+        if (window_) {
+            windows_raw_gamepads_register(nullptr);
+            windows_raw_gamepads_neutral(true);
+            DestroyWindow(window_);
+        }
+        if (xinput_) FreeLibrary(xinput_);
+    }
+};
+
+thread_local PipelineProgress *boot_progress = nullptr;
+
 void initialize_graphics(void *, uint64_t size) noexcept
 {
     const GraphicsGuard lock(__func__);
@@ -701,7 +846,10 @@ void initialize_graphics(void *, uint64_t size) noexcept
                 if (shader.stage != stage) throw std::runtime_error("Unexpected pipeline history shader stage");
                 return translated_shader(shader, false);
             }, [](bool active) noexcept { display_layer.window.pipeline_creation(active); },
-            [] { if (submission_updates.accepting) submission_updates.finish_recording(); }});
+            [] { if (submission_updates.accepting) submission_updates.finish_recording(); },
+            [](size_t done, size_t total, size_t ready) {
+                return !boot_progress || boot_progress->update(done, total, ready);
+            }});
         std::printf("[nvn] Windows D3D12 device ready for guest graphics (%llu-byte guest pool)\n",
                     static_cast<unsigned long long>(size));
         std::fflush(stdout);
@@ -2878,7 +3026,11 @@ void command_sample_mask(NVNcommandBuffer *, int mask)
 
 void command_line_width(NVNcommandBuffer *, float width)
 {
-    if (width != 1.f) unsupported_nvn("nvnCommandBufferSetLineWidth non-unit width");
+    // Match Android replay's fixed line rasterization. Setting this state
+    // can also precede draws that never use a line primitive.
+    static std::atomic_flag warned{};
+    if (width != 1.f && !warned.test_and_set(std::memory_order_relaxed))
+        std::printf("[nvn] SetLineWidth requested %g, using 1 pixel on D3D12\n", width);
 }
 
 void command_viewport_swizzles(NVNcommandBuffer *, int first, int count, const NVNviewportSwizzle *swizzles)
@@ -3553,10 +3705,16 @@ void test_windows_graphics_locks()
     get_texture_swizzle<tex_builder_t>(&tex, &red, nullptr, &blue, nullptr);
     if (red != NVN_TEXTURE_SWIZZLE_B || blue != NVN_TEXTURE_SWIZZLE_R)
         throw std::runtime_error("NVN builder swizzle query failed");
+    const auto set_width = reinterpret_cast<decltype(&command_line_width)>(
+        lookup_nvn(&device, "nvnCommandBufferSetLineWidth"));
     for (unsigned round = 0; round < 2; ++round) {
         command_memory(&command, reinterpret_cast<NVNmemoryPool *>(&pool), 0, 32);
         if (command_memory_size(&command) != 32) throw std::runtime_error("NVN command capacity changed");
         command_begin(&command);
+        set_width(&command, 1.f);
+        set_width(&command, 2.f);
+        set_width(&command, 0.5f);
+        set_width(&command, 1.f);
         command_record(&command, OP_CLEAR_BUF, sizeof(p_clear_buf));
         const auto handle = command_end(&command);
         const auto &first = recordings.at(handle);
@@ -3675,6 +3833,17 @@ void test_windows_fsr3()
     queue_finalize(&queue);
     command_finalize(&command);
     finalize_graphics();
+}
+
+void windows_prewarm_graphics()
+{
+    const auto *mode = std::getenv("DM_D3D12_STARTUP_PIPELINES");
+    if (!mode || (std::string_view(mode) != "full" && std::string_view(mode) != "history") ||
+        !_wgetenv(L"DM_D3D12_PIPELINE_CACHE_FILE")) return;
+    PipelineProgress progress;
+    boot_progress = &progress;
+    initialize_graphics(nullptr, 0);
+    boot_progress = nullptr;
 }
 
 std::span<const HostImport> windows_graphics_imports() noexcept

@@ -17,7 +17,7 @@ def run():
 
     with tempfile.TemporaryDirectory(prefix='nvn-warmup-') as folder:
         def check(name, recipe=None, native=None, ahead=False, scan=False, speculative=False, storage=False, textures=False, startup=False,
-                  predict=False, coverage=False, mapped=False):
+                  predict=False, coverage=False, mapped=False, threaded=True):
             library = Path(folder) / name
             history = library.with_suffix('.warm-v1')
             if recipe is not None:
@@ -35,6 +35,7 @@ def run():
             # each history scenario on a single replay and native cache.
             env.pop('DM_D3D12_ASYNC_GAME', None)
             if coverage:
+                env['DM_D3D12_RECORD_THREAD'] = '1' if threaded else '0'
                 env.update(DM_D3D12_TEST_FEEDBACK_PREDICATE='1', DM_D3D12_GROUP_FEEDBACK='1',
                            DM_D3D12_TEST_DISPATCH_RUN='1', DM_D3D12_EARLY_SUBMIT='adaptive6',
                            DM_D3D12_PREFIX_PROGRESS='1', DM_D3D12_SUBMIT_DRAWS='600 10 20 200 340 440 550',
@@ -54,14 +55,19 @@ def run():
                            DM_HORIZON_TIMING='1', DM_D3D12_HITCH_TIMING='1')
             if ahead:
                 env.update(DM_D3D12_TEST_PRESENT='1', DM_D3D12_PIPELINE_LOOKAHEAD='1',
-                           DM_D3D12_STARTUP_PIPELINES='1' if startup else '0',
+                           DM_D3D12_STARTUP_PIPELINES=startup if isinstance(startup, str) else '1' if startup else '0',
                            DM_HORIZON_TIMING='1', DM_D3D12_HITCH_TIMING='1')
+                if isinstance(startup, str):
+                    env['DM_D3D12_PROFILE_DIR'] = folder
                 if startup:
                     env.update(DM_D3D12_DEFER_PRESENT_COPY='1', DM_D3D12_SEPARATE_PRESENT='1',
                                DM_D3D12_OVERLAP_PRESENT='1')
                     env.pop('DM_D3D12_DISPLAY_TIMING', None)
             result = subprocess.run([args.host.resolve(), '--self-test'], env=env, check=True,
                                     stdout=subprocess.PIPE, text=True)
+            if (result.stdout.count('[nvn] SetLineWidth requested') != 1 or
+                    '[nvn] SetLineWidth requested 2, using 1 pixel on D3D12' not in result.stdout):
+                raise RuntimeError('NVN line width fallback should report only the first non-unit width')
             if ahead and startup and 'DXGI presentation worker started' not in result.stdout:
                 raise RuntimeError('Missing concurrent DXGI presentation checks')
             if ahead and startup and result.stdout.count('Reused presentation copy for buffer') < 2:
@@ -72,6 +78,8 @@ def run():
                 raise RuntimeError('Missing compact geometry checks')
             if 'NVN signed packed vertex mutation and restoration passed' not in result.stdout:
                 raise RuntimeError('Missing packed vertex checks')
+            if 'NVN RGBA8 I2F and UI2F vertex conversion passed' not in result.stdout:
+                raise RuntimeError('Missing integer-to-float vertex checks')
             if 'Reflected NVN compute and guest storage readback passed' not in result.stdout:
                 raise RuntimeError('Missing compute storage checks')
             if 'NVN shared and dedicated storage uploads and reuse passed' not in result.stdout:
@@ -102,9 +110,15 @@ def run():
         if 'queued 3 upcoming pipelines' not in scanned:
             raise RuntimeError('Expected three future states including the new color and depth pass')
         first, state = check('learn')
-        log, _ = check('feedback-coverage', coverage=True)
+        log, recorded = check('feedback-coverage', coverage=True)
+        direct_log, direct = check('feedback-direct', coverage=True, threaded=False)
+        marker = 'Recording long segment on worker'
+        if marker not in log or marker in direct_log or direct != recorded:
+            raise RuntimeError('Threaded recording selection or pipeline history mismatch')
         if 'dispatch split at draw 56' not in log:
             raise RuntimeError('Missing mid-compute submission')
+        if 'Long segment submissions from draw 500 to 2580' not in log:
+            raise RuntimeError('Missing scaled submission schedule for 3000 draws')
         if 'NVN masked depth visibility and color preservation passed' not in log:
             raise RuntimeError('Missing masked depth visibility checks')
         if ('NVN feedback predicate visible, occluded and clear checks passed' not in log or
@@ -251,7 +265,8 @@ def run():
         log, after = check('extend-history', old_full)
         if 'D3D12 warmup loaded 2048 pipeline states' not in log or after != old_full + state:
             raise RuntimeError('Full legacy pipeline history stopped learning')
-        full = old_full + b''.join(variant(i) for i in range(2048, 4096))
+        # Exercise the largest supported RAM budget, including on smaller hosts.
+        full = old_full + b''.join(variant(i) for i in range(2048, 32768))
         log, after = check('bounded-history', full, scan=True)
         if after != full or 'queued 3 upcoming pipelines' not in log:
             raise RuntimeError('Full history grew or prevented live pipeline scanning')
@@ -302,6 +317,53 @@ def run():
             if ('Frame 0 preparing history pipeline' not in log or
                     log.count('preparing history pipeline') != 1 or after != state):
                 raise RuntimeError('Expected one pre-present lookup with unchanged history')
+            log, after = check('full-slopes', bytes(slopes), ahead=True, startup='full')
+            if 'startup history=4 profile=0' not in log or after != slopes + state:
+                raise RuntimeError('Full startup filtered distinct historical bias values')
+            log, after = check('full-history', state, ahead=True, startup='full')
+            if 'startup complete checked=2/2 ready=2 history_ready=2' not in log or after != state:
+                raise RuntimeError('Full history did not finish before presentation')
+            record = bytearray(440)
+            record[:18] = b'0123456789abcdef_b'
+            record[24:42] = b'fedcba9876543210_b'
+            record[49] = 1
+            record[104] = 70
+            record[144] = 1
+            record[152] = 15
+            rows = ['C\t0123456789abcdef_b', 'R\tbroken', 'R\t' + record.hex(), 'R\t' + record[:432].hex()]
+            record[51] = 1
+            rows.append('R\t' + record.hex())
+            (Path(folder) / 'pso_manifest.tsv').write_text('\n'.join(rows), encoding='ascii')
+            (Path(folder) / 'shader_pairs.tsv').write_text('0123456789abcdef fedcba9876543210\n', encoding='ascii')
+            log, after = check('full-profile', ahead=True, startup='full')
+            if 'startup complete checked=2/2 ready=2 history_ready=0' not in log or after != state:
+                raise RuntimeError('Profile prewarm failed or speculative entries leaked into history')
+            # Persisted recipes must work even without the source tables. A
+            # synthetic compute history overlaps the seed and takes priority.
+            index = Path(folder) / 'full-profile.seeds-v1'
+            saved = index.read_bytes()
+            (Path(folder) / 'pso_manifest.tsv').unlink()
+            (Path(folder) / 'shader_pairs.tsv').unlink()
+            (Path(folder) / 'restore.seeds-v1').write_bytes(saved)
+            log, after = check('restore', state[:mid], ahead=True, startup='full')
+            if ('seed index=2 overlap=1' not in log or 'startup history=1 profile=1' not in log or
+                    'startup complete checked=2/2 ready=2 history_ready=1' not in log or after != state):
+                raise RuntimeError('Seed descriptors were lost or duplicated a real history entry')
+            for mode in ('history', 'background', 'off'):
+                (Path(folder) / (mode + '.seeds-v1')).write_bytes(saved)
+                log, after = check(mode, state[:mid], ahead=True, startup=mode)
+                if after != state:
+                    raise RuntimeError(f'{mode} changed recorded history')
+                if mode == 'history' and 'startup complete checked=1/1 ready=1 history_ready=1' not in log:
+                    raise RuntimeError('History-only mode did not isolate the live record')
+                if mode == 'off' and ('D3D12 startup history=' in log or 'D3D12 warmup served' in log):
+                    raise RuntimeError('Off mode scheduled proactive work')
+                if mode == 'background' and ('startup complete' in log or 'startup history=1 profile=1' not in log):
+                    raise RuntimeError('Background restore blocked startup or missed the index')
+            (Path(folder) / 'truncated.seeds-v1').write_bytes(saved[:-1])
+            log, after = check('truncated', state, ahead=True, startup='full')
+            if 'startup history=2 profile=0' not in log or after != state:
+                raise RuntimeError('Truncated seeds prevented independent history recovery')
             stale = bytearray(state)
             stale[32] ^= 1  # Keep the compute name but change its signature.
             log, after = check('stale-compute', stale, ahead=True, startup=True)

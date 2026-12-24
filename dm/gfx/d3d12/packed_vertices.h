@@ -10,6 +10,20 @@
 
 namespace nvn_d3d12 {
 
+// NVN I2F inputs preserve integer magnitudes, including -128. Reading
+// through a normalized DXGI format would change the shader's inputs.
+template<class Component>
+inline void unpack_rgba8_float(std::byte *dst, const std::byte *src, size_t stride, size_t count)
+{
+    static_assert(sizeof(Component) == 1);
+    for (size_t i = 0; i < count; ++i) {
+        Component channels[4];
+        std::memcpy(channels, src + i * stride, sizeof(channels));
+        const float vertex[]{float(channels[0]), float(channels[1]), float(channels[2]), float(channels[3])};
+        std::memcpy(dst + i * sizeof(vertex), vertex, sizeof(vertex));
+    }
+}
+
 // The input can be unaligned. The output is write-combined upload memory.
 inline void unpack_rgb10a2_snorm(std::byte *dst, const std::byte *src, size_t stride, size_t count)
 {

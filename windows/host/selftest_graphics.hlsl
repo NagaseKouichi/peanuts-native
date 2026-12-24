@@ -10,7 +10,10 @@ float4 vertex_color(uint id : SV_VertexID, float4 color : TEXCOORD0) : SV_Positi
 {
     // Only the exact per-vertex byte pattern keeps this triangle visible.
     float4 expected = float4(50 + id, 80, 123, 255);
-    return all(round(color * 255) == expected) ? vertex_main(id) : float4(4, 4, 0, 1);
+    bool normalized = all(round(color * 255) == expected);
+    bool signedBytes = all(color == float4(50 + id, -128, 127, -1));
+    bool unsignedBytes = all(color == float4(50 + id, 128, 127, 254));
+    return normalized || signedBytes || unsignedBytes ? vertex_main(id) : float4(4, 4, 0, 1);
 }
 
 float4 fragment_main() : SV_Target

@@ -411,6 +411,19 @@ class RealtimePreset(unittest.TestCase):
             self.assertNotIn('DM_HORIZON_FPS_PLAN', os.environ)
             return env
 
+    def test_pipeline_recovery_modes(self):
+        for mode in ('full', 'background', 'history', 'off'):
+            env = self.launch(1, True, display={'pipeline_mode': mode})
+            self.assertEqual(env['DM_D3D12_STARTUP_PIPELINES'], mode)
+            self.assertEqual('DM_D3D12_SEED_VERSION' in env, mode in ('full', 'background'))
+            self.assertEqual(env['DM_D3D12_PIPELINE_LOOKAHEAD'], '0' if mode == 'off' else '1')
+            if mode == 'off':
+                for key in ('SCAN_PIPELINES', 'PREFETCH_COMPUTE', 'PREDICT_GRAPHICS'):
+                    self.assertEqual(env['DM_D3D12_' + key], '0')
+        original = self.launch(1, False)['DM_D3D12_SEED_VERSION']
+        (self.work / 'pso_manifest.tsv').touch()
+        self.assertNotEqual(original, self.launch(1, False)['DM_D3D12_SEED_VERSION'])
+
     def test_sgsr_uses_spatial_scene_without_a_dsp(self):
         with patch.object(library, 'hexagon_available', return_value=False):
             env = self.launch(0, False, mode='docked', display={'upscaler': 'sgsr'})
@@ -612,7 +625,7 @@ class RealtimePreset(unittest.TestCase):
         self.assertEqual(env['DM_D3D12_WARM_DECODERS'], '1')
         self.assertEqual(env['DM_D3D12_SMALL_ASTC'], '1')
         self.assertEqual(env['DM_D3D12_HISTORY_HELPERS'], '1')
-        self.assertEqual(env['DM_D3D12_STARTUP_PIPELINES'], '1')
+        self.assertEqual(env['DM_D3D12_STARTUP_PIPELINES'], 'full')
         self.assertEqual(env['DM_D3D12_PREDICT_GRAPHICS'], '1')
         self.assertEqual(env['DM_D3D12_BURST_SUBMIT'], '1')
         self.assertEqual(env['DM_D3D12_ASTC_HELPERS'], '3')
@@ -630,7 +643,9 @@ class RealtimePreset(unittest.TestCase):
         key = 'DM_D3D12_PIPELINE_CACHE_FILE'
         self.assertEqual(self.launch(1, True, cache)[key], str(cache))
         self.assertEqual(self.launch(1, True, cache, **{key: str(override)})[key], str(override))
-        self.assertNotIn(key, self.launch(1, False, cache))
+        self.assertEqual(self.launch(1, False, cache)[key], str(cache))
+        self.assertEqual(self.launch(1, False)['DM_D3D12_PROFILE_DIR'], str(self.work.resolve()))
+        self.assertNotIn(key, self.launch(1, False, DM_D3D12_PIPELINE_CACHE='0'))
         self.assertEqual(self.launch(1, True, '')[key], str(self.work / 'windows-pipeline-library-v2.bin'))
 
     def test_dxil_override_applies_to_a_prepared_game(self):
@@ -755,7 +770,7 @@ class RealtimePreset(unittest.TestCase):
         env = self.launch(1, False, DM_D3D12_EARLY_SUBMIT='0')
         self.assertEqual(env['DM_D3D12_EARLY_SUBMIT'], '0')
         self.assertNotIn('DM_D3D12_PLACE_SAMPLED', env)
-        self.assertEqual(env['DM_D3D12_STARTUP_PIPELINES'], '1')
+        self.assertEqual(env['DM_D3D12_STARTUP_PIPELINES'], 'full')
         self.assertEqual(env['DM_D3D12_ASYNC_GAME'], '1')
         self.assertEqual(self.launch(1, False, DM_D3D12_ASYNC_GAME='0')['DM_D3D12_ASYNC_GAME'], '0')
         self.assertNotIn('DM_D3D12_ASYNC_GAME', self.launch(0, False))
@@ -765,7 +780,7 @@ class RealtimePreset(unittest.TestCase):
         self.assertEqual(self.launch(1, False, DM_D3D12_POOL_SAMPLED_SLICES='0')['DM_D3D12_POOL_SAMPLED_SLICES'], '0')
         self.assertIn('DM_D3D12_PIPELINE_CACHE_FILE', env)
         self.assertNotIn('DM_HORIZON_FPS_PLAN', env)
-        self.assertNotIn('DM_D3D12_STARTUP_PIPELINES', self.launch(0, False))
+        self.assertEqual(self.launch(0, False)['DM_D3D12_STARTUP_PIPELINES'], 'full')
 
     def test_versioned_mutex_spin_can_be_overridden(self):
         with (self.work / 'game.tsv').open('a', encoding='utf-8') as file:

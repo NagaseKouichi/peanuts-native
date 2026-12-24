@@ -66,6 +66,8 @@ struct GuestAccess {
     // All guest commands in this queue submission have been recorded.
     // GPU access and guest writeback may still be pending.
     void (*queue_recorded)() = nullptr;
+    // Return false to stop waiting and hand control to the game.
+    bool (*startup_progress)(size_t done, size_t total, size_t ready) = nullptr;
 };
 
 // Synchronous replay of one bounded, linear NVN command stream. During this

@@ -317,7 +317,6 @@ REALTIME_DEFAULTS = {
     'DM_HORIZON_POLL_YIELDS': '1', 'DM_HORIZON_PROGRESS_YIELDS': '1',
     'DM_D3D12_DXGI_VSYNC': '1', 'DM_D3D12_EARLY_SUBMIT': 'adaptive',
     'DM_D3D12_DEFER_PRESENT_COPY': '1', 'DM_D3D12_SEPARATE_PRESENT': '1',
-    'DM_D3D12_PIPELINE_CACHE': '1', 'DM_D3D12_PIPELINE_WARMUP': '1',
     'DM_D3D12_INDEPENDENT_PREFETCH': '1', 'DM_D3D12_ASTC_REFILL': '1',
     'DM_D3D12_PLACE_SAMPLED': '1',
     'DM_D3D12_BLOCK_SPARE': '1',
@@ -329,8 +328,7 @@ REALTIME_DEFAULTS = {
     'DM_D3D12_SCAN_PIPELINES': '1', 'DM_D3D12_PREFETCH_COMPUTE': '1',
     'DM_D3D12_BURST_SUBMIT': '1',
     'DM_D3D12_PREDICT_GRAPHICS': '1',
-    'DM_D3D12_STARTUP_PIPELINES': '1',
-    'DM_D3D12_HISTORY_HELPERS': '1', 'DM_D3D12_PIPELINE_LOOKAHEAD': '1', 'DM_D3D12_REUSE_SAMPLED_VIEWS': '1',
+    'DM_D3D12_HISTORY_HELPERS': '1', 'DM_D3D12_REUSE_SAMPLED_VIEWS': '1',
     'DM_D3D12_PREFETCH_ASTC': '7', 'DM_D3D12_PREFETCH_ARRAY_COPIES': '3',
     'DM_D3D12_RETIRE_UPLOADS': '1', 'DM_D3D12_OVERLAP_POOL_RELEASE': '1',
     'DM_D3D12_RETAIN_TARGETS': '2', 'DM_D3D12_REUSE_LAYERED_TARGETS': '1',
@@ -343,10 +341,8 @@ D3D12_PIPELINED_KEYS = (
     'DM_D3D12_REUSE_SAMPLED_VIEWS', 'DM_D3D12_RETAIN_PACKED', 'DM_D3D12_POOL_TEXTURE_UPLOADS',
     'DM_D3D12_DEFER_PRESENT_COPY', 'DM_D3D12_SEPARATE_PRESENT', 'DM_D3D12_EARLY_SUBMIT',
     'DM_D3D12_BURST_SUBMIT', 'DM_D3D12_OVERLAP_POOL_RELEASE',
-    'DM_D3D12_POOL_STORAGE', 'DM_D3D12_PLACE_TARGETS', 'DM_D3D12_PIPELINE_CACHE',
-    'DM_D3D12_PIPELINE_WARMUP', 'DM_D3D12_STARTUP_PIPELINES', 'DM_D3D12_HISTORY_HELPERS',
+    'DM_D3D12_POOL_STORAGE', 'DM_D3D12_PLACE_TARGETS', 'DM_D3D12_HISTORY_HELPERS',
     'DM_D3D12_PREDICT_GRAPHICS', 'DM_D3D12_SCAN_PIPELINES', 'DM_D3D12_PREFETCH_COMPUTE',
-    'DM_D3D12_PIPELINE_LOOKAHEAD',
 )
 D3D12_PIPELINED_DEFAULTS = {
     **{name: REALTIME_DEFAULTS[name] for name in D3D12_PIPELINED_KEYS},
@@ -647,7 +643,21 @@ def launch_spec(settings, work, host):
     if settings.get('realtime') and supports_realtime(profile, settings['version']):
         for name, value in REALTIME_DEFAULTS.items():
             env.setdefault(name, value)
-    if env.get('DM_D3D12_PIPELINE_CACHE') == '1':
+    if env.setdefault('DM_D3D12_PIPELINE_CACHE', '1') == '1':
+        choice = settings.get('pipeline_mode', 'full')
+        mode = env.setdefault('DM_D3D12_STARTUP_PIPELINES', choice if choice in (
+            'full', 'history', 'background', 'off') else 'full')
+        env.setdefault('DM_D3D12_PIPELINE_WARMUP', '1')
+        env.setdefault('DM_D3D12_PIPELINE_LOOKAHEAD', '0' if mode == 'off' else '1')
+        if mode == 'off':
+            for option in ('SCAN_PIPELINES', 'PREFETCH_COMPUTE', 'PREDICT_GRAPHICS'):
+                env['DM_D3D12_' + option] = '0'
+        if mode in ('full', 'background'):
+            env['DM_D3D12_PROFILE_DIR'] = str(profile.dir.resolve())
+            # Invalidate candidate metadata when the game, translation or source tables change.
+            files = (dxil / 'dxil.tsv', profile.table('pso_manifest.tsv'), profile.table('shader_pairs.tsv'))
+            stamps = [p.stat().st_mtime_ns if p.is_file() else 0 for p in files]
+            env['DM_D3D12_SEED_VERSION'] = '-'.join(map(str, (build['id'], settings['version'], *stamps)))
         cache = settings.get('pipeline_cache') or work / 'windows-pipeline-library-v2.bin'
         env.setdefault('DM_D3D12_PIPELINE_CACHE_FILE', str(cache))
     env.pop('DM_HORIZON_FPS_PLAN', None)

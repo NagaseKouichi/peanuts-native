@@ -2437,6 +2437,21 @@ void test_nvn_replay()
                 replay.forget_queue(queue);
                 if (timestamp.counter != 57 * samples || values != std::array<uint32_t, 4>{42, 42, 42, 42})
                     throw std::runtime_error("NVN dispatch split lost samples or storage writes");
+
+                // Start fresh so the first long segment supplies the full draw estimate.
+                work.assign(3000, bytes);
+                replay.submit_batch(work, false, queue, index);
+                values.fill(0);
+                work.insert(work.begin(), clear);
+                work.insert(work.begin() + 1751, 7, std::as_bytes(std::span(&dispatch, 1)));
+                work.push_back(read);
+                replay.submit_batch(work, false, queue, index);
+                replay.forget_queue(queue);
+                if (timestamp.counter != 3000 * samples || values != std::array<uint32_t, 4>{42, 42, 42, 42})
+                    throw std::runtime_error("NVN long segment lost samples or storage writes");
+                if (pixel(8, 8) != std::array<uint8_t, 4>{255, 0, 0, 255} ||
+                    pixel(0, 0) != std::array<uint8_t, 4>{0, 0, 255, 255})
+                    throw std::runtime_error("NVN long segment produced incorrect pixels");
             }
             const std::array empty{clear, read};
             replay.submit_batch(empty, false, 0, index);
@@ -2598,6 +2613,25 @@ void test_nvn_replay()
                 if (pixel(8, 8) != expected)
                     throw std::runtime_error("Incorrect signed packed vertex after guest update");
             }
+            // Same binding and bytes, different interpretation. A retained
+            // signed decode must not be used for an unsigned attribute.
+            std::array<uint32_t, 256> scaled{};
+            inputs.binding = {0, sizeof(scaled), reinterpret_cast<uint64_t>(scaled.data())};
+            for (unsigned alpha : {255u, 254u, 255u}) {
+                for (unsigned i = 0; i < 3; ++i)
+                    scaled[i] = (alpha << 24) | 0x007f8000u | (50 + i);
+                for (auto type : {NVN_FORMAT_RGBA8_I2F, NVN_FORMAT_RGBA8_UI2F}) {
+                    const va_st attr{static_cast<unsigned>(type), 0, 0};
+                    std::memcpy(&inputs.attributes.st[0], &attr, sizeof(attr));
+                    index = 0;
+                    replay.submit_batch(batch, false, 0, index);
+                    const bool match = (type == NVN_FORMAT_RGBA8_I2F) == (alpha == 255);
+                    const std::array<uint8_t, 4> expected{uint8_t(match ? 255 : 0), 0, uint8_t(match ? 0 : 255), 255};
+                    if (pixel(8, 8) != expected)
+                        throw std::runtime_error("Incorrect RGBA8 integer-to-float vertex");
+                }
+            }
+            std::puts("NVN RGBA8 I2F and UI2F vertex conversion passed");
             frame.clear_payload = saved_clear;
             std::puts("NVN signed packed vertex mutation and restoration passed");
             constexpr unsigned input_size = 65536;
