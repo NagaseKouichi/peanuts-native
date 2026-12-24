@@ -54,6 +54,7 @@ fps_step_elapsed	1
 windows_d3d12_preset	v720896	pipelined
 windows_d3d12_preset	v720896	dense
 windows_d3d12_preset	v720896	native_view
+windows_save_calendar	277178b7dba1b6d4949a84778d4abc58	caption.sav	21620	124	108	132	140	148	116
 windows_resolution	v720896	docked	1080p	native
 windows_resolution	v720896	docked	720p	fixed:0.66666667
 windows_gather_extents	v720896	2337417158a6a0bb	258x1920x1080,259x960x540,260x960x540

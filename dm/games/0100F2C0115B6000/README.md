@@ -98,6 +98,156 @@ Game-specific findings. The general host changes they led to are listed under [F
 
 ## Windows ARM64
 
+**Load menu dates, 1.4.3.** Each slot stores a calendar in `caption.sav`.
+Fixing the [user clock](../../../peanuts-docs/reference/services.md#windows-user-clock-and-save-dates)
+only corrects future saves. For this main build, `windows_save_calendar`
+lists the filename, byte size and offsets of the year, month, day, hour,
+minute and second. When all six fields match midnight on 1 January 1970,
+the host substitutes the file's local last-write time in the guest read
+buffer. Copies that lost their modification times can show the copy date.
+
+**Clouds below the ledge, 1.4.3.** Use a copy of the second save
+at the ledge outside the cave. On AC power with Snapdragon 8cx
+Gen 3 and system Adreno 30.0.3611.3300, use docked 720p, no
+upscaler, LSFG 2× and a 120 Hz desktop. Tilting the camera down
+changed the workload from about 706 draws to 6960. The earlier
+manually positioned view averaged 4992 draws. Keep these views
+separate from the measurements near the sword.
+
+Alternate four schedules within the same stationary view in blocks
+of 80 frames. Exclude the first two intervals of each 20-frame
+window. On frames 3201–4480 the original schedule typically spent
+six slots by draw 680, followed by a gap of about 30 ms before
+the next list. With [long segment scheduling](../../../peanuts-docs/reference/rendering.md#windows-gpu-waits-between-early-command-lists)
+the mean sum of GPU gaps fell from 33.954 to 8.072 ms. Mean host
+frame time fell from 76.513 to 57.870 ms and P95 from 82.64 to
+63.11 ms. A second comparison measured 76.816 to 58.684 ms
+and P95 from 84.67 to 66.58 ms. All 16 blocks improved in each
+run. These probes used GPU timestamps, input and binding samples,
+and CPU hitch logging. A later first submission shortens the
+measured GPU span, so the gap reduction overstates the frame gain.
+
+At this angle the retained geometry page repeatedly filled. Reducing
+the minimum watched range from 16 to 4 KiB filled the 64 MiB page
+every frame and raised mean time from 58.458 to 63.330 ms. In a
+separate capacity sweep, the 16 KiB threshold with 96 MiB retained
+about 70 MiB of geometry. It reduced uploads of inputs at least
+16 KiB from 15.13 to 0.89 MiB per frame and mean frame time from
+58.875 to 57.843 ms.
+
+Repeat without GPU timestamps, hitch logging or binding samples.
+Use 16 blocks of four 40-frame windows over 3201–5760 and discard
+the first three intervals of each window. Clear the input cache on
+policy changes and use the same backing allocation for both capacities.
+
+| Schedule and geometry policy | Draws/frame | Mean ms | P95 ms |
+|---|---:|---:|---:|
+| Original, 64 MiB | 6971 | 73.003 | 77.68 |
+| Spread, 64 MiB | 6968 | 54.792 | 58.91 |
+| Spread, keep a full page if at least half was used | 6970 | 54.005 | 57.15 |
+| Spread, 96 MiB | 6969 | 53.604 | 56.27 |
+
+At the same spread schedule, 96 MiB saved 1.188 ms over 64 MiB
+(paired standard error 0.225 ms, all 16 blocks improved).
+
+With the new schedule, compare graphics driver constants by stage,
+storage ranges and base instance before constructing the block.
+Try write tracking on packed vertex sources starting at 16 KiB
+instead of 64 KiB. A changed source still requires byte comparison
+and a mismatch invalidates its ticket. Alternate both switches over
+24 blocks of four 20-frame windows from 3201 through 5120, excluding
+the first two intervals per window. Invert both switches on the repeat.
+
+| Extra CPU changes | Mean / P95 ms | Repeat mean / P95 ms |
+|---|---:|---:|
+| Neither | 54.430 / 58.11 | 53.889 / 56.63 |
+| Driver constants | 54.046 / 57.24 | 53.646 / 56.20 |
+| Packed vertices | 55.082 / 60.20 | 52.851 / 55.09 |
+| Both | 53.684 / 58.91 | 52.263 / 54.49 |
+
+The pair reduced the mean in 20 and 24 blocks respectively. The
+first run had a higher P95. Neither change alone gave a consistent
+large gain. A separate trial of skipping repeated viewport, raster,
+pipeline and root bindings was inconclusive under memory pressure.
+Leave those calls intact.
+
+Integrated trace on main build `277178b7dba1b6d4949a84778d4abc58`
+(pack metadata, matching the listed v720896 build). Only the test
+input supplied a camera tilt at presents 3060–3120. The geometry
+page grew once. Over 3361–4560 at 6961 draws per frame, recording
+took 42.38 ms including 10.69 ms for reflected bindings and 7.21 ms
+for vertices. GPU work took 39.27 ms with 5.91 ms of list gaps.
+These overlap. Guest intervals had median 54.91 ms, P95 57.38 ms
+and P99 65.19 ms, with 10 of 1200 exceeding 66.67 ms. Elapsed
+game time was 66.17 s in 66.31 s of wall time. The host submitted
+non-silent audio. These checks do not assess perceived audio quality.
+
+With detailed timing disabled, the integrated run completed frames
+3361–5760 without a crash in 126.10 s. The 20 windows of 120 real
+frames ranged from 18.48 to 19.19 FPS. The total was 2400 real plus
+2356 generated frames, or 19.03 real and 37.72 displayed FPS. The
+windows ending at 4200 and 4320 generated 95 and 101 frames. This
+was a separate run from the alternating schedule measurements.
+The unmodified input build passed the pipeline history and GPU pixel
+checks, including the 3000-draw sample counter and storage readback.
+
+**Threaded recording at the same ledge.** Repeat the second-save
+camera tilt on the same device and driver. Alternate policies every
+20 frames from 3201 through 5120, excluding the first two intervals
+after each switch. The first worker prototype drained the queue for
+large vertex arrays and texture copies. At about 8350 waits per frame
+it took 69.66–70.89 ms against 52.39 ms direct. Copying those arguments
+into the queue cut waits to 65–84. In a shorter 17-block run through
+4560, batches of 64, 192 and 512 commands took 51.03, 51.08 and
+51.10 ms against 54.00 ms direct.
+
+With compact command storage, the worker won all 24 blocks at
+50.21 ms versus 53.87 ms (P95 53.53 versus 58.00 ms). Densely
+remapping the input layout saved only another 0.14 ms despite
+binding about 21k used slots out of 111k supplied per frame. Keep
+the existing pipeline layout and cache signatures.
+
+Separate probes found no repeatable gain from caching adjacent
+descriptor tables. Roughly 6306 of 6654 sampler tables matched, but
+only 462 of 6837 view tables did. With the worker, sampler reuse
+alone took 50.17 ms against 49.78 ms. Allowing converted vertex
+streams into the consecutive instance check still combined only
+about two draws per frame after the other safety checks.
+
+On present 3241 the three longest 1280×720 passes had 3296, 1971
+and 693 draws and took 14.79, 11.69 and 5.62 ms including list gaps.
+The corresponding durations at 3481 were 13.93, 11.58 and 5.31 ms.
+In all nine samples from 3241 to 5161 at 240-frame intervals, the
+four longest passes shared one color attachment with nine uses in
+the frame. These timings do not identify a separate cloud surface
+that could be scaled independently of the scene.
+In 69 long segment samples, each had pending queries and five events,
+which prevent deferring publication under the current fence rules.
+With GPU timestamps on, three other six-split schedules took 53.30,
+53.94 and 53.17 ms against 53.24 ms. The last reduced mean gaps
+from 3.71 to 3.20 ms but improved only nine of 24 frame-time blocks.
+
+With detailed timing disabled, alternate the integrated
+[recording worker](../../../peanuts-docs/reference/rendering.md#windows-d3d12-recording-worker)
+and direct recording in 48 pairs of 20-frame windows. Both averaged
+6960 draws. Over 864 measured intervals per policy the worker improved
+45 pairs, saving 2.683 ms on average (paired standard error 0.254 ms).
+Mean time fell from 52.983 to 50.300 ms (18.87 to 19.88 real FPS).
+P95 fell from 55.81 to 53.43 ms. P99 rose from 62.63 to 64.34 ms
+and the count over 60 ms rose from ten to eleven.
+Packing graphics root state and output state into two larger commands
+also gave no gain. Directly comparing those groups individually and
+together gave 50.31, 50.11 and 50.37 ms against 50.07 ms.
+
+With the worker enabled continuously on eligible segments and timing
+probes off, presents 3361–5760 ran for 120.47 s without a crash.
+The host logged non-silent PCM. The 2400 real and 2379 generated
+frames gave 19.92 real and 39.67 output FPS. Real rates across the
+20 windows of 120 frames were 19.51–20.11 FPS. One window generated
+99 frames. Only the test host supplied camera input. The normal input
+build passed pipeline history, GPU pixels, sample counts and storage
+checks with recording enabled and disabled.
+
 **Recovery from a display stall near the sword, measured on 1.4.3.**
 The docked scene rendered at 1920×1080. The 120 Hz desktop window
 and LSFG 2x output measured 1463×914 in both the 512-page baseline
