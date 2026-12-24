@@ -289,8 +289,27 @@ def launch(settings, work, host, console=None):
             settings = dict(settings, fonts=str(fonts))
     command, env = launch_spec(settings, work, host)
     env.pop('NX_KEYS', None)
-    print('Starting game', flush=True)
-    return subprocess.run(command, env=env).returncode
+
+    def start():
+        print('Starting game', flush=True)
+        return subprocess.run(command, env=env).returncode
+
+    if settings.get('cloud', {}).get('enabled') and settings.get('cloud_sync', True):
+        import windows_cloud
+        try:
+            cloud = cloud_session(settings, env)
+        except Exception as error:
+            windows_cloud.announce(windows_cloud.safe_error(error))
+            return 73
+        return windows_cloud.run_game(cloud, start)
+    return start()
+
+
+def cloud_session(settings, env):
+    from windows_cloud import Cloud
+    return Cloud(settings['cloud'], env['DM_GAME'], settings['version'],
+                 env['DM_HORIZON_SAVE_MAIN'], env['DM_HORIZON_DEVICE_ONLY'] == '1',
+                 settings['cloud_state'], save_json)
 
 
 def supports_realtime(profile, version):

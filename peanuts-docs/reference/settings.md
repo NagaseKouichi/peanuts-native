@@ -198,6 +198,66 @@ Turn off **Show this window at launch** to start the game at once with your choi
 
 ## Cloud saves
 
+### Windows WebDAV
+
+Open **Cloud saves → Connection** in the Windows launcher. Set the HTTP or HTTPS
+WebDAV collection URL, username, password, remote folder and save profile.
+Use the same profile on the devices that share progress and a different
+device name on each. Choose **Test connection**, check **Enable WebDAV**
+and choose **Save settings**. Sync defaults to off. A blank password reuses
+the existing login only for the same username and URL. The Windows user
+protects the stored password with DPAPI. Use a trusted server because the
+server can read the snapshots. HTTP sends login credentials and save data
+without encryption. Prefer HTTPS, especially on shared networks.
+
+The server needs Basic authentication or anonymous access, MKCOL, GET,
+PUT and DELETE. **Test connection** creates and removes a temporary probe.
+Strict mode has priority. It checks strong ETags, rejection of stale
+`If-Match` and `If-None-Match` writes and a valid conditional update.
+If the server cannot enforce conditional writes, the launcher asks before
+allowing compatibility mode. Decline to keep strict protection. A network,
+authentication or certificate failure does not grant permission to fall back.
+
+Choose **Yes** and then **Save settings** for a new connection. Approval
+applies to the current URL, username, folder and profile. Clear **Allow
+fallback** and save to require strict mode again. New upload sessions test
+strict support first even when fallback is allowed.
+
+In compatibility mode, sync one device at a time. The client checks the
+index before and after publishing, but a simultaneous upload can still
+overwrite the index. If the last uploaded revision disappears, check both
+copies before resolving the conflict. Only the configured number of versions
+appears in history. Compatibility mode leaves older snapshot files on the
+server to avoid deleting another device's data. Monitor free space.
+
+Use an existing writable collection as the
+URL. The launcher creates the remote folder below it. Each application has
+one `<folder>/v1/<profile>/<application ID>/latest.json` and immutable
+`versions/<id>.dmsync` objects. Snapshots include committed game and device
+data, preserve file times to the second and exclude caches and transaction
+directories. The limit is 256 MiB and 100,000 entries per snapshot. Guest
+name aliases and names that cannot be represented on Windows are rejected.
+
+**Sync and history** controls the selected prepared game. **Sync now**
+compares both copies with their last shared contents. If both changed,
+choose which to keep or cancel to keep both. **Sync all** skips disabled
+games and reports conflicts in **Activity**. **Upload** and **Download**
+explicitly choose a direction. **Load history** lists the newest snapshot
+first. Check the game version before using **Restore selected**. Restoring
+a previous version changes the local save and the next sync can publish it.
+Before replacing local progress, the launcher backs it up under
+`cloud-state` beside the library file. Keep 2–50 versions (default 10).
+
+Automatic sync checks before play, waits for a quiet period of 15 seconds
+after a commit during play and checks again on exit. The interval between
+background transfers defaults to 60 seconds. Only uploads are allowed during
+play and at exit. The next check compares the local files again after an
+outage. Choose **Play offline once** to skip all transfers for one session.
+Wait for exit sync to finish before switching devices. The Android launcher
+does not yet connect to this WebDAV store.
+
+### Apple platforms
+
 The Mac app and the iPhone app of one game can share a save through iCloud Drive. Choose the same iCloud Drive folder on both: **Cloud saves** › **Choose a folder…** in the Mac settings window, and **Cloud saves** in the iPhone launcher (any folder, for instance one named **nxnative Saves**). Each game keeps one file there, `<title ID>/save.dmsync`, which holds the whole save.
 
 When the game starts, it brings the save from iCloud Drive in if that one is the one to keep; a few seconds after the game saves, it sends its save. The iPhone app also sends when it goes to the background, and the Mac app once the game has quit. If you played on both without the save getting across in between, the newer save wins.

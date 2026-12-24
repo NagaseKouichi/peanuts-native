@@ -16,6 +16,7 @@ from tkinter import filedialog, messagebox, ttk
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'dm/tools'))
 import windows_library as library
+from windows_cloud_ui import CloudPanel
 
 LANGUAGES = ('System default', 'en-US', 'en-GB', 'ja', 'zh-Hans', 'zh-Hant', 'ko', 'fr', 'fr-CA',
              'de', 'it', 'es', 'es-419', 'nl', 'pt', 'pt-BR', 'ru', 'pl', 'th')
@@ -206,6 +207,7 @@ class Launcher:
         self.frame_generation.trace_add('write', update_generation)
         update_generation()
         ttk.Label(fg, textvariable=hint, wraplength=420).grid(row=6, column=0, columnspan=3, sticky='w')
+        self.cloud = CloudPanel(self)
         self.tabs.add(output, text='Activity')
         game.columnconfigure(1, weight=1)
         preferences.columnconfigure(1, weight=1)
@@ -356,6 +358,8 @@ class Launcher:
         self.game_list.focus_set()
 
     def select_game(self, _event=None):
+        if self.reading:
+            return
         selection = self.game_list.curselection()
         if selection and selection[0] != self.index:
             self.capture()
@@ -364,6 +368,7 @@ class Launcher:
     def show_game(self, index):
         self.index = index
         game = self.games[index] if index is not None else {}
+        self.cloud.select(game)
         self.title.set(game.get('name', 'Game library'))
         self.source.set(game.get('source', ''))
         for key, var in self.fields.items():
@@ -457,6 +462,7 @@ class Launcher:
         if self.index is None:
             return
         game = self.games[self.index]
+        game['cloud_sync'] = self.cloud.per_game.get()
         if self.resolution_modes:
             game.update(dynamic_resolution=self.dynamic_resolution.get(), resolution=self.resolution.get())
         game.update({key: var.get().strip() for key, var in self.fields.items()})
@@ -493,7 +499,7 @@ class Launcher:
         self.log.see('end')
         self.log.configure(state='disabled')
 
-    def action(self, command):
+    def action(self, command, offline=False):
         if self.index is None or self.process is not None or self.reading:
             return
         self.capture()
@@ -503,6 +509,11 @@ class Launcher:
         host = Path(self.host.get()).resolve()
         try:
             self.persist()
+            if command == 'launch' and not offline:
+                game.update(cloud=self.state.get('cloud', {}), cloud_state=self.cloud.directory)
+            self.running_game = self.games[self.index]
+            self.cloud_request = game.get('cloud', {}).copy()
+            self.cloud_capability_error = None
             request = json.dumps({'game': game, 'console': self.console_settings()})
             args = [sys.executable, '-X', 'utf8', '-u', str(REPO / 'dm/tools/windows_library.py'),
                     command, '-', str(work), '--host', str(host)]
@@ -635,6 +646,14 @@ class Launcher:
                 delay = 25
                 break
             if kind == 'log':
+                if data[0].startswith('[cloud-compat] '):
+                    self.cloud_capability_error = data[0].partition('] ')[2].strip()
+                    continue
+                if data[0].startswith('[cloud] '):
+                    message = data[0][8:].strip()
+                    self.cloud.status.set(message)
+                    if getattr(self, 'running_game', None) is not None:
+                        self.running_game['cloud_status'] = message
                 if data[0].startswith('[window] activate '):
                     activate_host_window(data[0])
                     continue
@@ -645,7 +664,16 @@ class Launcher:
             if lines:
                 self.write_log(''.join(lines))
                 lines.clear()
-            if kind == 'add':
+            if kind == 'cloud-result':
+                work, title, result = data
+                for game in self.games:
+                    if game['id'] == title and game['work'] == work:
+                        game['cloud_status'] = result
+                        self.write_log(f"[cloud] {game['name']}: {result}\n")
+                        break
+            elif kind == 'cloud':
+                self.cloud.finish(*data)
+            elif kind == 'add':
                 self.reading = False
                 self.add_game(*data)
             elif kind == 'add-error':
@@ -662,9 +690,20 @@ class Launcher:
             elif kind == 'done':
                 self.process = None
                 command, code = data
+                if command == 'launch' and code == 73:
+                    self.tabs.select(self.cloud.frame)
+                    self.cloud.tabs.select(self.cloud.game)
+                    self.cloud.status.set('Sync needs attention. Choose Sync now to resolve, or Play offline once.')
                 self.status.set(('Game ready.' if command == 'prepare' else 'Game closed.') if code == 0
                                 else f'Process exited with code {code}. See Activity.')
                 self.buttons()
+                if command == 'launch' and self.cloud_capability_error and self.cloud_request:
+                    self.tabs.select(self.cloud.frame)
+                    if self.cloud.offer_fallback(self.cloud_request, self.cloud_capability_error):
+                        if code == 73 and self.index is not None and self.games[self.index] is self.running_game:
+                            self.action('launch')
+                        else:
+                            self.cloud.status.set('Fallback allowed. Use Sync now to retry the pending save.')
                 if code == 0 and command == 'prepare':
                     self.play.focus_set()
         if lines:
